@@ -1,0 +1,29 @@
+# 自有调查服务和新装存储。推理和 tokenizer 复用现场已有的内网端点。
+platform = "linux/amd64"
+installation = "standalone"
+output_directory = "../../.local/offline-images-socai2"
+repository_prefix = "socai2-offline"
+components = ["investigation-http", "dispatcher", "fusion", "litellm", "ueba", "workbench"]
+# Only used with --include-workbench-handoff.
+workbench_handoff_files = [
+  "api.py", "models.py", "web/viewer.js", "web/viewer_state.mjs",
+  "web/execution_flow.mjs", "web/artifact_content.mjs",
+  "tests/test_run_task_view.mjs", "tests/test_ledger.py", "tests/test_proxy.py",
+  "tests/test_envelope_reply_view.mjs", "tests/test_artifact_directory_view.mjs",
+  "tests/test_artifact_content.mjs", "tests/test_viewer.py",
+]
+
+[socai2]
+repository = "../.."
+ref = "HEAD"
+
+[vendor]
+litellm = "ghcr.io/berriai/litellm@sha256:032817a17e58103834385125db8be1bdb20a5acb12c3cbf540b6705e1f6e2706"
+
+[infrastructure]
+postgres = "postgres@sha256:075f7ba66bc9b3ce7d6b8b635208ff61cd7cf1a67d71ec530eec5d7ae0cbe571"
+redis = "redis@sha256:1db42ccef14898aa29bae778452d567534b59c107129cbc1163fb552de184d3c"
+# 同一 Confluent Platform 7.5.0 的 linux/amd64 清单。
+zookeeper = "confluentinc/cp-zookeeper@sha256:d18e7b3a81326dd278a5f2121b29a7f009582e0b0f5552165eb5efc83533a52b"
+kafka = "confluentinc/cp-kafka@sha256:69022c46b7f4166ecf21689ab4c20d030b0a62f2d744c20633abfc7c0040fa80"
+clickhouse = "clickhouse/clickhouse-server@sha256:019d2c43a77a09e3905f81fa4d3625afbff8f293ddb5b174725f302e00fc44bd"

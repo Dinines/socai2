@@ -1,0 +1,28 @@
+# 路径相对于本文件。提交变更后，重复运行同一条打包命令。
+platform = "linux/amd64"
+output_directory = "../../.local/offline-images"
+repository_prefix = "socai2-offline"
+components = ["investigation-http", "dispatcher", "fusion", "litellm", "platform-api", "platform-web", "ueba", "workbench"]
+
+[socai2]
+repository = "../.."
+ref = "HEAD"
+
+[spirithub]
+repository = "../../../SpiritHub"
+ref = "refs/remotes/origin/main"
+
+[vendor]
+# 公开网关 Compose 锁定的多架构索引中，linux/amd64 对应的镜像。
+litellm = "ghcr.io/berriai/litellm@sha256:032817a17e58103834385125db8be1bdb20a5acb12c3cbf540b6705e1f6e2706"
+
+# 新现场需要自建时使用 --with-infrastructure。选择已有服务时可删去对应行。
+# 均为 linux/amd64 镜像，换架构时需一并替换。
+[infrastructure]
+postgres = "postgres@sha256:075f7ba66bc9b3ce7d6b8b635208ff61cd7cf1a67d71ec530eec5d7ae0cbe571"
+redis = "redis@sha256:1db42ccef14898aa29bae778452d567534b59c107129cbc1163fb552de184d3c"
+kafka = "confluentinc/cp-kafka@sha256:69022c46b7f4166ecf21689ab4c20d030b0a62f2d744c20633abfc7c0040fa80"
+clickhouse = "clickhouse/clickhouse-server@sha256:019d2c43a77a09e3905f81fa4d3625afbff8f293ddb5b174725f302e00fc44bd"
+opensearch = "opensearchproject/opensearch@sha256:63c91c1ee930cab4968609c6e85a3a3bd24c2d2559ed6e0d8d4c9df0d5d63798"
+# 父 Compose 采用 Redpanda 的站点使用这一项；复用同一 Kafka 时按现场配置选择。
+redpanda = "redpandadata/redpanda@sha256:c92efc32ef56efe3ea50610bb963ab8634e4aad8d58d934d4fd1943bada279a2"

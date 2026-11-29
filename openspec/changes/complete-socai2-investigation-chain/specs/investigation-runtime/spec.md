@@ -1,5 +1,42 @@
 ## ADDED Requirements
 
+### Requirement: Standalone configuration generation preserves existing settings
+
+The standalone configuration entry SHALL derive caller files from the private unified site configuration. It SHALL preserve existing credentials, certificates, image selections and unchanged runtime settings during updates, and SHALL never invoke fresh-install password generation to update an existing site. Unmanaged runtime parameters SHALL be represented in the master without duplicating common connection or credential fields.
+
+#### Scenario: A site is generated and updated locally
+- **WHEN** an operator generates a new site or edits an imported site's connection, listener or concurrency settings and explicitly applies the configuration
+- **THEN** each affected caller receives the selected values in its native format, unchanged files remain unchanged, and supplied credentials or previously generated credentials are retained
+- **AND** a repeated application with no changes performs no rewrite or password rotation
+
+#### Scenario: Saved files conflict with the last applied configuration
+- **WHEN** derived files have drifted, common fields are duplicated in runtime settings, or an update changes saved credentials
+- **THEN** the entry stops before replacing runtime files and reports field/file categories without disclosing values
+- **AND** generation does not restart services, initialize external databases, publish records or modify Kafka offsets
+
+#### Scenario: An auxiliary command uses an already generated site
+- **WHEN** the operator selects a workbench-only image upgrade or initializes Compose-owned dependencies
+- **THEN** pending master edits or derived-file drift are rejected before the operation
+- **AND** initialization checks the selected dependency targets and binds Compose interpolation to the checked site's values instead of inherited values for the same variables
+
+#### Scenario: A credential cannot be represented faithfully in a generated env file
+- **WHEN** a value includes unsupported control characters or an imported double-quoted value uses escapes outside the generator's literal encoding
+- **THEN** generation or import rejects the field without rewriting its value or leaking its contents
+
+### Requirement: An installed standalone site can import its effective configuration without changing runtime files
+
+The offline configuration entry SHALL consolidate an existing generated site's saved connection settings and credentials into its private site.json only after checking caller consistency. It SHALL retain original files and credentials, make an owner-only backup, and keep the resulting master file owner-readable and owner-writable only. This import SHALL NOT deploy, rotate credentials, initialize databases or alter Kafka data or offsets.
+
+#### Scenario: A consistent installed site is imported again
+- **WHEN** the saved service env files, credential files, role exports and runtime profiles identify consistent connections
+- **THEN** import records the actual PG, Redis, ClickHouse, Kafka and model/HTTP settings with their existing identities, and an identical subsequent import leaves files unchanged
+- **AND** all previously generated caller files and ClickHouse role exports remain byte-for-byte unchanged
+
+#### Scenario: Saved callers disagree about shared settings
+- **WHEN** existing caller files conflict on a shared connection, credential, role or topic
+- **THEN** import reports the field category without disclosing its value and stops before writing the master configuration or backup
+- **AND** the older fresh-install helper rejects the new master format; the public unified entry uses the dedicated renderer and never calls fresh generation for an existing site
+
 ### Requirement: Model call exceptions preserve local end and dispatch facts
 
 系统 MUST 在已创建并保存请求的实际模型调用边界保存异常结束回执，复用既有错误分类、模型响应工件、阶段交付与读取合同。发送事实 MUST 为有依据的 `true`、`false` 或未确认的 `null`，不能由模型步骤存在或一般异常分类推断。调用建立前的准备失败 MUST NOT 伪造模型调用回执；取消和新增捕获的非预期异常 MUST 在保存后继续向外传播，不成为业务成功。
@@ -61,6 +98,16 @@
 
 - **WHEN** 出现其他 RuntimeError、响应信封解码错误、TimeoutError 或发送后的结果未知
 - **THEN** 不套用本条 guard 拒绝逻辑，不根据异常名称统一改判为未发送，不扩大自动重试、纠正或续写
+
+### Requirement: Standalone Fusion rejection and shared behavior input
+
+The standalone database installation MUST provide nullable integer `topic_partition` and nullable bigint `kafka_offset` on `public.aisoc_dead_letters` and verify that the configured Fusion role can insert both. Upgrading an installed site MUST preserve existing rows and their original coordinates. A behavior smoke test on the topic shared by Fusion and UEBA MUST use a normalized event envelope accepted by both consumers.
+
+#### Scenario: Retain a rejected message position and process a shared behavior event
+
+- **WHEN** Fusion rejects an invalid message on a freshly installed site
+- **THEN** its rejection record retains the actual Kafka partition and offset, and the consumer can continue
+- **AND** a valid shared test envelope is traceable in the lake and processed by UEBA
 
 ### Requirement: 21 Kafka internal client transport
 

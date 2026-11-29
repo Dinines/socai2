@@ -4,6 +4,8 @@
 
 第 1–11 节保留 2026-11-27 D1/D2/D3 演练原件，**其中“当前基线”、新空库、容器名和恢复结论仅适用于该历史批次**。该批部署、一次 Case 测试及原服务恢复已执行，恢复独验通过，Case 因容量超限未通过；后续修正与实际结果见 [PROGRESS](../../PROGRESS.md)。本轮沿现有库升级，不额外建库。[历史阶段安排](../../openspec/changes/complete-socai2-investigation-chain/deployment-readiness-20261127.md) · [D1 准备](evidence/investigation-manual-d1-20261127-01/README.md) · [D2/D3 回执](evidence/investigation-manual-d2d3-20261127-01/README.md)
 
+准备新离线环境时，先填写[当前版本配置总清单](offline-deployment-configuration-20261129.md)：端口/Origin、PG/Redis/Kafka/湖、模型/代理/tokenizer、任务并发、调用/Token/时间/字节预算、路径及可选依赖均有精确字段与附录。真实值留受控配置；离线介质另须包含完整镜像、嵌套策略文件、模型资源及适用迁移。
+
 ## 1. 部署什么
 
 | 组件 | 本次操作 | 对外入口与职责 |
@@ -365,6 +367,8 @@ python3 deploy/investigation-test/build.py build --profile "$RELEASE_WORKBENCH_P
 Fusion 主服务显式运行 `uvicorn app.main:app --host <profile bind> --port <profile port>`；独立交付运行 `python -m app.workers.lake_alert_delivery --profile <绝对路径>`，两者使用各自配置和同版源码。`--once` 会实际交付一批，不能当健康检查。LiteLLM 不需要重编业务代码，用本批经审的 Compose 和已备镜像定向启动 `litellm`。
 
 ### 12.3 必须对齐的配置
+
+本节列跨组件关系；全部配置分类、填写表、模板与源码默认的区别，以及离线前准备清单见[当前版本离线部署配置](offline-deployment-configuration-20261129.md)。不能只填写下表六类连接而遗漏引用的策略/secret 文件。
 
 | 连接 | 需要绑定的配置 |
 | --- | --- |

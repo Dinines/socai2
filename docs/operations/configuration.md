@@ -1,6 +1,15 @@
 # 当前配置索引
 
-更新于2026-11-19。部署统一从[全模块入口](../../deploy/README.md)开始；只说明当前目标版本，不把旧分阶段样例、已结束发布或开发默认作为另一套操作方案。
+新环境先按[调查服务离线部署指南](offline-deployment-configuration-20261129.md)填写基础设施连接和各模块必填项，沿用适合的模板值，再配置平台 HTTP。镜像打包命令与每个模块的最小测试也在同一指南。单机离线站点的新装、已有配置导入及显式更新使用[统一站点配置入口](../../deploy/offline/standalone/README.md#已有站点导入及更新统一配置)，沿用既有密码和未修改参数；U1/U2 的 10 项本地检查、限定源码独审及 U3 原站点加载/连接独立验收通过，见[公开记录](evidence/unified-site-config-20261129/README.md)。本次源码提交复用既有验证，不重复部署与测试。下表保留逐字段查询入口。
+
+| 当前配置字典 | 范围 |
+| --- | --- |
+| [平台](offline-platform-config-20261129.md) | SpiritHub 前端/后端、Origin、bridge、离线 Web |
+| [HTTP 与工作台](offline-http-workbench-config-20261129.md) | 调查监听、读写连接、可信上下文、查询/日志、可选 4177 |
+| [核心与模型](offline-core-model-config-20261129.md) | dispatcher、任务/Case 策略、模型路由、预算、tokenizer、知识 |
+| [Fusion 与数据存储](offline-fusion-datastore-config-20261129.md) | 入湖、Kafka、PG/Redis/CH、接收和独立交付 |
+
+下方原有条目保留详细说明和历史批次入口；其中“候选”“未发布”和运行数值仅适用于对应日期，不能代替 [PROGRESS](../../PROGRESS.md) 或新环境的实际加载核验。
 
 ## 先区分是否需要填写
 
@@ -11,7 +20,7 @@
 | 启用时必填 | 启用对应功能才准备，例如知识embedding/Qdrant、情报provider、Kafka TLS等 |
 | 程序生成/只读核对 | 镜像ID、配置hash、实际容器/Run/状态由构建和运行产生，不能手填为成功 |
 
-负责人已确认PG采用用户名密码，**应用不再需要CA、客户端证书或私钥配置**。当前目标默认`sslmode=require`，保留服务器TLS而不要求客户端校验服务器证书；连接信息仍必须显式选择。这个修改尚未统一部署，历史运行清单中的verify-full只表示原实际状态。Kafka的TLS配置属于另一条连接，不随PG调整删除。
+PG 当前安装模板采用用户名密码及 `sslmode=require`，不要求应用另配客户端证书；连接信息仍必须显式选择。历史运行清单中的 verify-full 只表示原批次状态，Kafka TLS 属于另一条连接，不随 PG 口径调整删除。
 
 ## 唯一配置说明位置
 

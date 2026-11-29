@@ -1,0 +1,57 @@
+{
+  "schema_version": "socai2.site.v1",
+  "project": "socai2-site",
+  "bind_address": "127.0.0.1",
+  "http_port": 18024,
+  "workbench_port": 4177,
+  "database": "socai2_investigation",
+  "ueba_database": "socai2_ueba",
+  "lake_database": "aisoc",
+  "roles": {
+    "owner": "socai2_owner", "reader": "socai2_reader", "writer": "socai2_writer",
+    "ueba_owner": "ueba_owner", "ueba": "ueba_app",
+    "lake_admin": "lake_admin", "lake_reader": "lake_reader", "lake_writer": "lake_writer"
+  },
+  "tenant_id": null,
+  "actor_id": null,
+  "actor_name": "socai2-operator",
+  "actor_email": "operator@socai2.invalid",
+  "source_namespace": "lyc-offline-acceptance",
+  "dispatch_namespace": "socai2-analysis",
+  "max_running_tasks": 1,
+  "model": {
+    "api_base": "http://model.internal.invalid/v1",
+    "tokenizer_url": "http://model.internal.invalid/tokenize",
+    "served_model": "replace-with-deployed-model",
+    "context_tokens": 65536,
+    "extra_allowed_hosts": []
+  },
+  "connections": {
+    "postgres": {
+      "host": "postgres", "port": 5432, "options": {"sslmode": "require"}, "sslmode_environment": ["http", "dispatcher", "ueba"],
+      "tls_environment": {"http": {}, "dispatcher": {}, "fusion": {}, "ueba": {}}
+    },
+    "redis": {
+      "scheme": "redis", "host": "redis", "port": 6379, "username": "", "options": {},
+      "databases": {"fusion": 2, "dispatcher": 3}
+    },
+    "clickhouse": {"host": "clickhouse", "port": 9000},
+    "kafka": {
+      "transport": {"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092", "KAFKA_SECURITY_PROTOCOL": "PLAINTEXT", "AISOC_ALLOW_CLEARTEXT_KAFKA": "true"},
+      "topics": {"alerts.raw": "socai2.alerts.raw", "alerts.fused": "socai2.alerts.fused", "raw_events": "socai2.raw_events", "ueba.anomalies": "socai2.ueba.anomalies"},
+      "groups": {"fusion": "socai2-fusion", "ueba": "socai2-ueba"}
+    },
+    "llm_gateway": {
+      "OPENAI_BASE_URL": "http://litellm:4000/v1", "OPENAI_MODEL": "aisoc-investigation",
+      "SOCAI2_MODEL_PROTOCOL": "chat_completions", "SOCAI2_MODEL_SCHEMA_PROFILE": "vllm_grammar_v1",
+      "request_timeout_seconds": 300
+    },
+    "investigation_http": {"base_url": "http://investigation-http:8000"},
+    "workbench": {"host": "0.0.0.0", "port": 4177}
+  },
+  "credentials": {
+    "database_roles": {"owner": null, "reader": null, "writer": null, "ueba_owner": null, "ueba": null, "lake_admin": null, "lake_reader": null, "lake_writer": null},
+    "redis_password": null, "kafka": {}, "gateway_master_key": null, "upstream_api_key": null,
+    "application": {"AISOC_CREDENTIAL_KEY": null, "SECRET_KEY": null, "JWT_SECRET": null, "METRICS_TOKEN": null, "REALTIME_INTERNAL_TOKEN": null, "AISOC_REALTIME_JWT_SECRET": null}
+  }
+}

@@ -1,6 +1,6 @@
 # 当前进度
 
-已完成两个 main 的源码交付与远端读回：socai2 `789faaa365e1c291ca49069815cda19fd1320059`（main/V1.1），SpiritHub `63688c2883c731cf78e5aff65e9b7b5c918e5556`（main），父树 `server` 指向该 socai2 提交。源码核对见 [完整 main 交付记录](docs/operations/evidence/main-integration-20261128-01/README.md)。负责人随后明确授权按这两个固定提交部署 21 六组件并验一笔已有材料 Case；现按 [完整部署安排](openspec/changes/complete-socai2-investigation-chain/main-pinned-release-21-20261128.md) 逐组件推进。调查 HTTP 已切换，统筹独立核对新镜像、完整 app/investigation_http 源码、健康及 Q34/Q35/Case POST 注册通过。第 06 份获准回执确认 Fusion、调查执行器、LLM 代理实际加载独立核验通过，平台数据库原生迁移及后端切换完成；正式 Web 在就绪等待时限内未通过，8181 和单笔 Case 仍受该前置阻断。实际切换按依赖串行，保留原容器和配置作为恢复点。
+本轮收口离线站点统一配置：U1/U2 的 10 项本地直接检查及限定源码独审、U3 准备机与原站点实际加载/连接的限定独立验收均已通过。按负责人要求整理配置工具、部署手册和公开验收记录，同步 socai2 main 与 SpiritHub main 的 server 子模块引用；复用既有验证，不重复测试或部署。21 完整发布的分步记录继续保留在[部署安排](openspec/changes/complete-socai2-investigation-chain/main-pinned-release-21-20261128.md)，本轮原站点配置验收不替代其他目标或未完成业务验收。
 
 原有逐轮内容已保留到 [完整 main 交付前快照](docs/handoff/history/2026-11-28-main-integration/README.md)，历史失败、授权范围和未验项不改写为通过。当前入口仍为 [OpenSpec 任务](openspec/changes/complete-socai2-investigation-chain/tasks.md) 和 [前后端交接](FRONTEND_BACKEND_HANDOFF.md)。
 
@@ -12,6 +12,8 @@
 | SpiritHub | 实际 8181 源树已冻结为提交 `837ea616`，在普通独立工作树与远端 main `83a4f5ef` 合并；保留主线扫描、PDF、助手及其他模块更新。前端与平台 bridge/合同/配置一起整合，类型由最终 OpenAPI 生成。见 [整合计划](openspec/changes/complete-socai2-investigation-chain/spirithub-frontend-precommit-audit-20261128.md)、[前端交接](openspec/changes/complete-socai2-investigation-chain/spirithub-frontend-release-handoff-20261128.md)。 |
 | 配置与包 | 实际凭据、运行 profile、原始材料、模型原答和生成的工作台快照留本机受控位置；生产源码、配置结构/模板、依赖、迁移及手册入 Git。4173 本机录制与混合演示修改整组保留，不作为生产实现提交；生产组件不依赖该组原型文件。 |
 | 最新版本发布 | [21 完整 main 部署手册 §12](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)给出组件产物、构建入口、监听/连接字段、依赖顺序、最小验收与回退。本轮沿现有库升级，不额外建库；历史 D1/D2/D3 新库演练仅保留为记录。 |
+
+[统一站点配置](openspec/changes/complete-socai2-investigation-chain/site-configuration-20261129.md)已在原 1.42 用 `20261129t103630298778z-amd64` 工具执行导入和显式更新。运维维护私密 `~/socai2-42-site/site.json`。本批部署只读核验了现有模块、依赖和原 Case，操作中没有重建容器或投递消息。准备机与现场的合并报告已获负责人审阅脱敏及限定读取确认，统筹独立复核通过：模块加载、依赖连接、原 Case 的 HTTP/4177 一致性及密码、配置、容器、卷、Kafka 位点保留均通过。代码、部署手册及[公开验收记录](docs/operations/evidence/unified-site-config-20261129/README.md)按本轮授权同步两个 main，复用已有验证，不重复测试。[操作手册](deploy/offline/standalone/README.md#已有站点导入及更新统一配置) · [本批操作及报告位置](openspec/changes/complete-socai2-investigation-chain/site-configuration-20261129.md#u3-原站点部署与最小验证)
 
 整合中发现的实际阻断按最小范围修正：原生 HTTP 日志接入回到 adapter 边界，保持真实日志和错误响应；合同测试精确识别已确认的事件判定与既有描述增量，不改告警合同。平台合同以当前原生注册为准，保留事件详情已发布诊断/最近尝试；不能复活已经退役的公开 prepare/start 或手动告警执行入口。没有新增按测试样本分支、虚构默认值或用于伪装成功的业务实现。
 
@@ -36,6 +38,6 @@
 | 后续模型与数据功能 | 事件输出方案、按环节提取/向量查询、两轮多行为数据、知识适用与后轮影响等依原任务推进。已决定后置的模型正文质量不追加采样追认；程序阻断继续按实际问题修复。 |
 | OpenSpec 收口 | `complete-socai2-investigation-chain`、流式范围及内部可信 HTTP 仍保留未完成任务。本批是负责人明确要求的完整源码阶段交付，不归档未完成的 change。 |
 
-本轮下一步：提交已通过的 Web 打包修正与两边部署文档，再按保存的原配置只切换正式 Web，完成平台及8181读回。负责人已授权读取报告 10：上一笔独立读取在取得文件前失败；沿已绑定引用重新读回后，全部公共文件与冻结制品一致，前后镜像身份保持，独立候选验收通过。报告 09 的构建、原 UID 配置/静态读取、公共权限与 recipe 核对继续有效，不再重建候选。原 Web 已恢复，API 保持；旧失败保留，迁移/API及其他已通过组件不重放。两边文档与最小 Dockerfile 补丁已通过限定源码独审，自有文档首笔提交为 `1c53ae5b7`，本次提交补齐复验回执和父修正。实际过程见 [本批阶段回执](docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)。
+本轮交付后，由部署规划继续负责实际部署与必要业务验证；统一配置已通过部分不重复执行。后续更新仍从私密 site.json 派生，保留原密码和未修改参数。当前工作区中的其他页面、工作台及 OCSF 投递/清理草稿不混入本轮统一配置提交。
 
 8181 和单笔 Case 尚未完成本批验收。Case 条件入口源码独审已通过，正式平台、dispatcher 及四组就绪必须与实际读回同源；原有条件释放/只读跟踪目录保留。Web 成功后用新回执与新本地步骤目录接续，业务操作沿已冻结的 operation key，先查既有 send-intent 与跟踪绑定，不重发未知请求。原型及其他并行修改不混入本批提交。

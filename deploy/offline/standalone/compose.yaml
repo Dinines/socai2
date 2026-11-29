@@ -1,0 +1,201 @@
+name: ${COMPOSE_PROJECT_NAME:?set the site project}
+
+x-local: &local
+  platform: ${IMAGE_PLATFORM:?}
+  pull_policy: never
+
+x-app: &app
+  <<: *local
+  user: ${APP_UID:?}:${APP_GID:?}
+  init: true
+
+services:
+  zookeeper:
+    <<: *local
+    image: ${IMG_ZOOKEEPER:?}
+    environment:
+      ZOOKEEPER_CLIENT_PORT: '2181'
+      ZOOKEEPER_TICK_TIME: '2000'
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    volumes:
+      - zk-data:/var/lib/zookeeper/data
+      - zk-log:/var/lib/zookeeper/log
+      - zk-secrets:/etc/zookeeper/secrets
+    healthcheck:
+      test: [CMD, cub, zk-ready, localhost:2181, '5']
+      interval: 5s
+      timeout: 8s
+      retries: 24
+  kafka:
+    <<: *local
+    image: ${IMG_KAFKA:?}
+    depends_on:
+      zookeeper: {condition: service_healthy}
+    environment:
+      KAFKA_BROKER_ID: '1'
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: '1'
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: '1'
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+      - kafka-secrets:/etc/kafka/secrets
+    healthcheck:
+      test: [CMD, kafka-broker-api-versions, --bootstrap-server, kafka:9092]
+      interval: 10s
+      timeout: 10s
+      retries: 24
+  postgres:
+    <<: *local
+    image: ${IMG_POSTGRES:?}
+    env_file: ["${SITE_DIR:?}/postgres.env"]
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        cp /site-tls/server.key /tmp/socai2-pg.key
+        cp /site-tls/server.crt /tmp/socai2-pg.crt
+        chown postgres:postgres /tmp/socai2-pg.key
+        chmod 600 /tmp/socai2-pg.key
+        chmod 644 /tmp/socai2-pg.crt
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/socai2-pg.crt -c ssl_key_file=/tmp/socai2-pg.key
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ${SITE_DIR:?}/tls:/site-tls:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  redis:
+    <<: *local
+    image: ${IMG_REDIS:?}
+    env_file: ["${SITE_DIR:?}/redis.env"]
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        umask 077
+        redis_password_escaped=$$(printf '%s' "$$REDISCLI_AUTH" | sed 's/[\\"]/\\&/g')
+        printf 'appendonly yes\nmaxmemory-policy noeviction\nrequirepass "%s"\n' "$$redis_password_escaped" >/tmp/socai2-redis.conf
+        chown redis:redis /tmp/socai2-redis.conf
+        exec docker-entrypoint.sh redis-server /tmp/socai2-redis.conf
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  clickhouse:
+    <<: *local
+    image: ${IMG_CLICKHOUSE:?}
+    env_file: ["${SITE_DIR:?}/clickhouse.env"]
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - ./source/deploy/local-investigation/clickhouse-local.xml:/etc/clickhouse-server/config.d/socai2.xml:ro
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: [CMD-SHELL, 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  litellm:
+    <<: *app
+    image: ${IMG_LITELLM:?}
+    command: [--config, /config/litellm.yaml, --port, '4000']
+    env_file: [../litellm-offline.env, "${SITE_DIR:?}/gateway.env"]
+    volumes:
+      - ./source/deploy/aisoc21/litellm.config.yaml:/config/litellm.yaml:ro
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  investigation-http:
+    <<: *app
+    image: ${IMG_INVESTIGATION_HTTP:?}
+    command: [python, -m, uvicorn, investigation_http.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1']
+    env_file: ["${SITE_DIR:?}/http.env"]
+    volumes:
+      - ${SITE_DIR:?}/config:/app/config:ro
+    ports: ["${BIND_ADDRESS:?}:${HTTP_PORT:?}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  dispatcher:
+    <<: *app
+    image: ${IMG_DISPATCHER:?}
+    env_file: ["${SITE_DIR:?}/dispatcher.env"]
+    command: [python, -m, app.socai2.analysis_dispatch_runtime, --profile, /app/config/dispatcher.json]
+    volumes:
+      - ${SITE_DIR:?}/config:/app/config:ro
+      - ${SITE_DIR:?}/dispatch-secrets:/run/secrets:ro
+      - ${SITE_DIR:?}/state:/app/state
+      - ${SITE_DIR:?}/logs:/app/logs
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      litellm: {condition: service_healthy}
+  ueba:
+    <<: *app
+    image: ${IMG_UEBA:?}
+    env_file: ["${SITE_DIR:?}/ueba.env"]
+    volumes: ["${SITE_DIR:?}/config:/app/config:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/readyz',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  fusion:
+    <<: *app
+    image: ${IMG_FUSION:?}
+    env_file: ["${SITE_DIR:?}/fusion.env"]
+    volumes: ["${SITE_DIR:?}/config:/app/config:ro"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/readyz',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  workbench:
+    <<: *app
+    image: ${IMG_WORKBENCH:?}
+    command: [serve, --config, /site/service.json, --upstream-config, /site/upstream.json, --viewer-config, /site/viewer.json]
+    ports: ["${BIND_ADDRESS:?}:${WORKBENCH_PORT:?}:4177"]
+    volumes:
+      - ${SITE_DIR:?}/workbench:/site:ro
+      - ${SITE_DIR:?}/ledger:/ledger
+    depends_on:
+      investigation-http: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4177/viewer/',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+volumes:
+  pg-data:
+  ch-data:
+  redis-data:
+  kafka-data:
+  kafka-secrets:
+  zk-data:
+  zk-log:
+  zk-secrets:

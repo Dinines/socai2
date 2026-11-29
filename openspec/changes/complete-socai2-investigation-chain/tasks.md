@@ -323,6 +323,14 @@ Spirit Hub new web 按[逐页联调与完整验收计划](design.md#逐页联调
 
 ## 直接证据入口
 
+### 统一站点配置（2026-11-29）
+
+负责人经部署规划会话指定统筹负责代码，沿[统一配置方案](site-configuration-20261129.md)按步推进；现场仍由规划会话安排。
+
+- [x] U1：核已有站点的实际连接与凭据，导入私密 `site.json`，保留原文件和密码；四项受控本地检查、包清单接线及限定源码独审通过。独审指出的覆盖/实际绑定/原子备份问题均已修正，不代表 U2/U3 或现场已更新。
+- [x] U2：新装和更新统一从主配置派生，保留已有凭据、证书和未改参数；依赖/角色/入口/并发接线、基准与入口核对及编码修正通过 10 项受控本地检查和限定独立源码复审，手册和包清单同步；未进行现场部署或真实连接。
+- [x] U3：准备机与原站点导入、无变更更新、模块实际加载、依赖连接及原 Case 的 HTTP/4177 读回已完成。统筹按负责人获准范围独立复核通过，原密码、配置、容器、卷和 Kafka 位点保持；本次提交复用既有验证，不再重测。[公开验收记录](../../../docs/operations/evidence/unified-site-config-20261129/README.md)
+
 - [当前程序功能交付](../archive/2026-11-11-ground-case-conclusions/validation.md)、[Case 来源范围与纠正](../archive/2026-11-10-fix-case-evidence-scope-and-recovery/validation.md)、[Finding 角色参照批次](../archive/2026-11-10-align-case-finding-evidence-roles/validation.md)。
 - [Case 实际流程与 H 传递](../../../docs/handoff/history/2026-11-14-investigation-cleanup/documents/openspec/changes/complete-socai2-investigation-chain/case-current-flow-20261110.md)、[发布与交接核验](../../../docs/handoff/history/2026-11-14-investigation-cleanup/documents/openspec/changes/complete-socai2-investigation-chain/release-current-20261110.md)、[4177 节点详情](../../../docs/handoff/history/2026-11-14-investigation-cleanup/documents/openspec/changes/complete-socai2-investigation-chain/workbench-node-inspector-20261110.md)。
 - [事件接入](../../../docs/handoff/history/2026-11-14-investigation-cleanup/evidence/incident-boundary-integration-20261108-01/summary.json)、[字段及模型交接](../../../FRONTEND_BACKEND_HANDOFF.md)。

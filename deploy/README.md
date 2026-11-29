@@ -1,8 +1,8 @@
 # 全模块部署与配置入口
 
-更新于2026-11-16。本入口只按本轮最新目标版本组织：告警自动分诊、事件异步诊断、Case首轮/持续更新共同使用一个A/I/Case调度器，外部HTTP提交任务并读取结果。第8–10步人工定向/手动综合和知识后台调度后置；已有知识查询保持其已实现范围。旧分阶段包、旧启动接口和参考工程不作为并列部署方案。
+新环境从[调查服务离线部署指南](../docs/operations/offline-deployment-configuration-20261129.md)开始，按基础依赖、服务和平台接线填写配置。指南包含[一条命令打包镜像](../docs/operations/offline-deployment-configuration-20261129.md#构建机上一条命令出镜像包)及[分模块最小测试](../docs/operations/offline-deployment-configuration-20261129.md#5-每个模块怎么做最小测试)。21 的具体切换与恢复见[完整 main 部署手册](../docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)。
 
-**当前：21完整r4已部署，历史业务数据按清单清理并核零。** [实际发布](../docs/operations/evidence/streaming-release-20261116-04/README.md)包含唯一Fusion/联合调度、完整HTTP18024、Swagger18080和4177 r6。正式aisoc为32表521列；新[完整链02](../docs/operations/evidence/streaming-fullflow-20261116-02/README.md)正在执行。D5/D6整体、模型正文质量及change结束审计仍待，当前以[PROGRESS](../PROGRESS.md)为准。
+告警、事件与 Case 使用同一 A/I/Case 调度入口，对外调查 HTTP 受理任务和读取结果；前端/平台 API、Fusion 和 LLM 代理各有自己的配置。实际运行状态以 [PROGRESS](../PROGRESS.md)为准。[11-16 r4](../docs/operations/evidence/streaming-release-20261116-04/README.md)是历史记录，不能重放其清理或按其中的端口、表数、启用状态部署当前环境。未实施的人工定向/手动综合和知识后台调度不因本文列出而启用。
 
 ## 配置分四类
 
@@ -20,17 +20,17 @@
 | 模块 | 部署与逐项配置 | 本轮边界 |
 | --- | --- | --- |
 | 核心A/I/Case、调度/队列/重试、入站/Fusion、Case容量 | [处理链](../docs/operations/deployment-processing.md) | 唯一联合工厂；默认示例不启用 |
-| 对外HTTP、任务/Run/结果读取、写连接和查询策略 | [HTTP服务](http-service/README.md) | 当前源码80操作；异步提交和pending内部透明 |
+| 对外HTTP、任务/Run/结果读取、写连接和查询策略 | [当前 HTTP 配置附录](../docs/operations/offline-http-workbench-config-20261129.md)、[HTTP服务](http-service/README.md) | 以同版 OpenAPI 注册为准；异步提交和 pending 内部透明 |
 | Swagger | [API文档服务](api-docs/README.md) | 与同批HTTP OpenAPI一起冻结，不混旧静态文件 |
-| LiteLLM、上游模型、tokenizer、预算与输入合同 | [模型配置](../docs/operations/deployment-models.md) | A/I/Deep=8192、C3/C6=16384，按实际上下文计量；最多5发现、一次七部分 |
+| LiteLLM、上游模型、tokenizer、预算与输入合同 | [当前核心/模型附录](../docs/operations/offline-core-model-config-20261129.md) | 模板预算与实际模型窗口分开；输入实际计量，不用总 Run 预算替代单次上下文 |
 | Ollama嵌入、Qdrant知识集合与C2检索 | [模型与知识配置](../docs/operations/deployment-models.md) | 维度/集合/来源适用条件必须一致 |
 | PostgreSQL、Redis、Kafka、ClickHouse湖、Qdrant、Neo4j、OpenSearch | [数据湖与数据库](../docs/operations/deployment-datastores.md) | 连接与服务端参数分开，保留已有数据 |
 | UEBA、Enrichment、ThreatIntel、Actions、Agents保留配置 | [支持服务](../docs/operations/deployment-support-services.md) | 不因列出配置就启用采集、自动响应或旧消费者 |
-| 测试账本/只读API | [测试服务](investigation-test/README.md) | W1–W5各步证据保留；当前0.6.0/r6在4177运行，新02批次沿实际读回发布账本 |
+| 测试账本/只读API | [工作台配置附录](../docs/operations/offline-http-workbench-config-20261129.md)、[测试服务](investigation-test/README.md) | 可选内部查阅；历史 W1–W5 回执不是当前实例状态 |
 | Docker验收CLI | [专用镜像/Compose/操作说明](investigation-test/acceptance-docker.md) | 本机3d封装八个命令；材料/配置只读、结果持久、默认禁网，仅显式run/append可执行。最终验收见3d回执；未部署21或启动任务4 |
 | 4177/静态查阅与本地预览 | [支持服务中的查阅说明](../docs/operations/deployment-support-services.md#工作台测试api与swagger) | 实际4177为HTTP只读工作台；旧4173静态演示停止，历史快照不作为活动数据 |
-| PG新装/增量与reader | [数据库当前入口](database/CURRENT.md) | 当前正式123–129，32表521列；空库与增量入口不可混用 |
-| 21资源、候选及统一发布顺序 | [21部署](aisoc21/README.md) | 本轮按明确授权分阶段发布r4，整体change独审仍待 |
+| PG新装/增量与reader | [数据库当前入口](database/CURRENT.md) | 版本依所选源码及迁移账本核对；空库与共享业务库增量入口不可混用 |
+| 21资源、候选及统一发布顺序 | [21部署](aisoc21/README.md) | 本轮六组件逐项发布，业务验收及未完成 change 边界见 PROGRESS |
 | 本机隔离环境与证据 | [本机说明](local-investigation/README.md) | 中间程序验证；不代替21 Kafka整体验收 |
 
 配置全量导航为[configuration.md](../docs/operations/configuration.md)。逐项覆盖“本轮选用配置+保留支持服务”，不把未使用的平台功能、历史模型示例或数据库厂商所有可选项复制为第二套操作说明。
@@ -74,6 +74,6 @@ PG按负责人最新确认只用账号密码，应用不配置CA或客户端私�
 
 ## 发布、验证和回退
 
-顺序为依赖身份/迁移→完整包与显式配置→候选实际TCP→Kafka最小完整链→同批HTTP/查阅→交接与独立结束审计→统一正式发布与实际读回。本轮r4已按用户明确指令完成完整服务发布/清理，新02整链正在验收；实际清单见21发布目录，不重放历史清单。各步骤沿[OpenSpec同一任务树](../openspec/changes/schedule-streaming-investigation-updates/tasks.md)，不另建并行发布流程。
+顺序沿[完整部署手册 §12](../docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)：明确依赖及适用迁移、准备完整包与显式配置、按依赖切换、核实际版本与普通读取，再按本批授权做一笔业务验收。离线目标不临时拉依赖。历史清理、批次投递和演练命令不直接重放；仍沿现有 OpenSpec 任务推进。
 
 保留上一版镜像、冻结profile与回执。回退只针对本批服务/入口，先停止新的消费和派发并按实际执行状态收尾，再切换已核验配置；不删数据库/卷，不重派结束批次，不用旧代码强行读取不支持的新合同。文档整理没有重启服务、恢复消费者或新模型调用。
