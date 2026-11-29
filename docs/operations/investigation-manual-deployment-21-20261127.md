@@ -321,6 +321,12 @@ docker compose --env-file "$RELEASE_PLATFORM_ENV" -f docker-compose.yml build ap
 
 `SPIRITHUB_IMAGE_TAG` 在该环境文件绑定父 SHA。生成的 live/mock 类型须与合并后的 Schema 一致；若重新生成产生非预期源码差异，先解决差异并重新冻结提交，不发布未经提交的临时后像。保留父项目 Dockerfile 所需的其他模块资源、字体和许可证。
 
+已有经过生产构建验证的 `dist/` 需要离线封装时，使用父项目 `web/offline.Dockerfile`，构建上下文只含该 Dockerfile、完整 `dist/` 以及同一父提交的 `deploy/nginx/default.conf`、`deploy/nginx/go-routes.conf`。`BASE_IMAGE` 显式指定发布清单中已准备并核对的运行镜像；不使用缺省 `scratch` 或可变 `latest` 进行正式构建。保留同版其他平台代理路由，不用旧配置覆盖新配置。
+
+公共 Web 制品的目录须允许运行用户遍历，文件须允许读取：目录 0755、普通文件 0644，两份公共 Nginx 配置为 0644。受控工作目录使用 `umask 077` 时，复制或解包可能将这种权限带入镜像；只核内容 hash 无法发现该问题。权限整理只针对构建上下文或镜像内这些明确的公共路径，不能对私密批次根、环境文件、凭据、备份或挂载执行递归放宽。镜像仍用 Dockerfile 声明的原非 root 用户运行。
+
+导出前核对镜像架构、固定基础镜像与源码标记，完整静态文件及两份配置与发布清单逐文件 hash 一致；再以镜像默认用户做一次 `nginx -t` 和静态文件读取检查。检查所需的内网解析/上游连接沿显式测试配置，失败先区分配置语法、文件权限和解析原因，不修改生产路由来让检查通过。镜像可构建或 root 可读取，均不能代替原运行用户检查。实际服务更新后还需普通页面读取；文件检查通过不等于部署或业务验收通过。SpiritHub 的 `docs/离线交付目录.md` 同步维护这套 Web 交付要求。
+
 child 发布检出目录，调查 HTTP 使用覆盖完整 app 和 investigation_http 的 profile：
 
 ```sh
@@ -339,7 +345,7 @@ python3 manage.py --profile profile.json start
 
 profile 必须显式包含完整目录、runtime 环境文件、配置挂载、日志挂载、预期路径/方法/Schema 与源码指纹。`start` 包含校验，但不自动回滚。`prepare` 创建独立文件，不盲目重复覆盖。HTTP 管理器不执行数据库迁移，也不启动 dispatcher。
 
-调查执行沿已验完整打包/传输入口，不使用历史 18 文件局部候选代替：
+调查执行必须使用已验的完整源码包，不使用历史 18 文件局部候选代替。下面是仓库既有打包/传输入口参考，**不能直接照此生成本批完整发布包**；先按下段说明核对完整打包适配和产物清单：
 
 ```sh
 python3 deploy/aisoc21/prepare_processing_release.py --profile "$RELEASE_CORE_BUILD_PROFILE"
@@ -347,7 +353,7 @@ python3 deploy/aisoc21/rollout_transport.py --config "$RELEASE_CORE_TRANSPORT_PR
 python3 deploy/aisoc21/rollout_transport.py --config "$RELEASE_CORE_TRANSPORT_PROFILE" processing build
 ```
 
-准备器会读取当前检出源码，因此检出必须与本批 child SHA 一致且没有源码修改。其 processing 镜像默认是单次 job；dispatcher 的受控运行定义须覆盖 entrypoint 为 `python -B -m app.socai2.analysis_dispatch_runtime`，command 为 `--profile <绝对路径>`。独立 HTTP 包与 processing 包分别冻结，不能互相代替。
+准备器会读取当前检出源码，因此检出必须与本批 child SHA 一致且没有源码修改。**本次完整发布不能直接使用该准备器的默认文件枚举**：固定提交中应用目录的默认枚举仅复制 `.py/.json`，且读取符号分支，不覆盖完整资源或 detached 发布检出；它另带的辅助脚本、Dockerfile 和策略文件不能补齐遗漏的应用资源。本批适配入口是受控批次 `main-pinned-release-21-20261128-01/core/prepare_packages.py`，按逐文件 Git 清单纳入完整 `app`、SQL 等资源、`pyproject.toml` 与锁文件；源码目录 755/文件 644，私密配置仍 700/600。运维交付应携带该批已冻结完整包和清单；仅克隆仓库并运行上方默认命令不能复现本批完整包。打包后核完整清单及实际用户的无网络导入，不能仅凭文件数判断。该适配只影响本批发布材料，不改固定业务源码。其 processing 镜像默认是单次 job；dispatcher 的受控运行定义须覆盖 entrypoint 为 `python -B -m app.socai2.analysis_dispatch_runtime`，command 为 `--profile <绝对路径>`。独立 HTTP 包与 processing 包分别冻结，不能互相代替。
 
 Fusion 镜像和 4177 包的现有入口：
 
@@ -377,9 +383,11 @@ Fusion 主服务显式运行 `uvicorn app.main:app --host <profile bind> --port 
 2. 先核现有 PG、Redis、ClickHouse、模型上游和 LiteLLM，完成必要的兼容增量。HTTP 及模型代理可读不代表消费者已启用。
 3. 定向切换调查 HTTP，核 `/readyz`、OpenAPI 和实际加载源码。Q34/Q35 必须精确包含 `GET /api/v1/socai2/cases/{case_id}/investigations` 及 `GET .../investigations/{run_id}`，不能用通用 Run 详情替代 Case 定位后声称通过。
 4. 按本批配置切换 Fusion/独立湖交付及唯一 dispatcher。保持原有启用范围，记录实际进程和加载版本；不能同时留下两个同范围 dispatcher 消费任务。
-5. 再更新平台 api 和 web。对已备镜像可沿父 Compose 定向执行 `up -d --no-deps --no-build --pull never api`、再执行同命令的 `web`；不重启扫描、知识、数据库等无关服务。需要展示新回执时按同版 profile 更新内部 4177。
+5. 再更新平台 api 和 web。对已备镜像可沿父 Compose 定向执行 `up -d --no-deps --no-build --pull never api`、再执行同命令的 `web`；不重启扫描、知识、数据库等无关服务。运维就绪检查须按本批 Compose project/service 读取 `docker ps -a` 及实际容器状态，覆盖已退出容器；明确退出或启动失败时停止等待并保存对应日志，不只查运行中容器直到超时。旧批冻结入口仍只查询运行中容器，本段是运维检查要求，不表示旧入口已经实现失败即停；续接入口需落实此项后另行源审。需要展示新回执时按同版 profile 更新内部 4177。
 6. 使用已有批准批次做一次正常页面→平台→原生 HTTP→PG 的读回，核 Case 资料、历史目录、固定 Run/Result 与错误空态。只在发布验收范围要求新业务执行时派一笔，跟踪原任务到真实终态，保留历史失败；不以 HTTP 202、readyz 或有工件代替模型质量和业务完成。
 
 任何切换失败先核实际状态，停止当前后续步骤。恢复本轮保存的同一组件旧镜像/Compose/配置并做对应健康与读取检查；若已切多个依赖组件，按本批清单恢复兼容组合。保留业务数据、任务/attempt/Run、原答和回执，不执行 `down -v`、清空队列或数据库回灌。数据库增量不默认有 downgrade，应用回退必须先核旧代码兼容性。
+
+若只有 Web 失败而平台迁移和 API 已通过，先核旧 Web 与当前 API 的兼容性，再用保存的原镜像/Compose 定向恢复 Web；前后核 API 身份保持，不能重跑迁移或把已通过 API 一并回退。修正 Web 后的新候选、切换和读回使用新记录，原失败与恢复结果保留。代码修正提交后重新绑定对应源码提交和制品摘要，不能仍宣称由旧父提交单独构建。
 
 本节提供可执行入口与检查顺序，具体已发布 SHA、镜像及在线验收结果由该批回执填写。[HTTP 完整交接](../../openspec/changes/complete-socai2-investigation-chain/http-complete-delivery-handoff-20261128.md) · [核心/Fusion/代理完整交接](../../openspec/changes/complete-socai2-investigation-chain/core-fusion-model-git-handoff-20261128.md) · [前端完整交接](../../openspec/changes/complete-socai2-investigation-chain/spirithub-frontend-release-handoff-20261128.md)。尚未实施的事件输出精简不写成此次代码或部署已生效。

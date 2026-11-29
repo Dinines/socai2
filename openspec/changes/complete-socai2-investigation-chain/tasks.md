@@ -395,3 +395,14 @@ Spirit Hub new web 按[逐页联调与完整验收计划](design.md#逐页联调
 - [x] P3：3 项原生受理→本地文件存读、真实正文改变拒绝，以及既有 PG 工件的一次本地重放和独立结束审计通过；范围是本地读取修正，不代表新的生产 Case 或模型质量通过。
 
 [统筹独审](../../../docs/operations/evidence/previous-analysis-normalization-coordinator-20261128-01/review.json)通过本步限定范围；16 项既有检查通过，1 项旧夹具 profile 漂移在修正前后同点失败，保留后置。本步不新增真实模型任务或部署；运行原件继续留私密文件，整个 change 和发布验收尚未收口。
+
+## 固定 main 完整部署与单笔 Case（2026-11-28）
+
+负责人已明确授权按刚推送的两个提交部署 21 全部相关组件。沿 [本批分步安排](main-pinned-release-21-20261128.md) 实施，已结束的局部发布记录保留，不代替本批结果。
+
+- [x] D1 固定两个 SHA，完成现役只读盘点、恢复点和逐组件完整部署准备。第 05 份获准回执确认核心候选配置修正、新 D3 定义及平台完整 API/Web 候选、制品与原生迁移接续证明通过；当时的 Fusion 标签校验失败作为历史记录保留，后续切换见 D3。[阶段回执](../../../docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)
+- [x] D2 完整调查 HTTP 部署及实际加载/原生路径核对。新镜像完整 app/investigation_http、健康、Q34/Q35/Case POST 注册通过；既有 Case 的 Q31/Q34/Q35 同案同 Run 读取由统筹独立核对。见 [本批阶段回执](../../../docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)。
+- [x] D3 Fusion、调查执行、LLM 代理逐项切换及实际加载核对。第 06 份获准回执确认 Fusion/dispatcher 同版切换、唯一 dispatcher、全部实际源码/配置及 gateway 核对通过；旧失败保留。[阶段回执](../../../docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)
+- [ ] D4 正式 SpiritHub 平台后端和前端部署，核8181实际入口。平台迁移/API 已通过；报告 07 确认候选 Web 权限错误、原 Web 恢复且 API 保持。当前只修打包权限并同步两边部署说明，候选、正式 Web 和 8181 仍须分别验证。
+- [ ] D5 既有材料的一笔新 Case rerun，保存与 HTTP/PG 同源核对。
+- [ ] D6 独立实际版本及8181页面验收、最小报告和当前交接。

@@ -1,8 +1,12 @@
 # 21部署：当前运行与统一交付
 
-本轮手工重装以[2026-11-27调查服务部署与恢复手册](../../docs/operations/investigation-manual-deployment-21-20261127.md)为入口：只操作调查 HTTP 与联合执行器，经现有 SSH 跳板连接；新空验收库、完整候选和恢复原服务的步骤已列，尚未实际执行。下列旧批次的清理、全栈发布和资源名不作为本轮执行指令。
+当前完整版本发布以[部署手册第 12 节](../../docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)为入口，覆盖前端、平台 API、调查 HTTP、Fusion、唯一调查执行器和 LLM 代理。使用现有业务库，经 `sting-infra21` 的 SSH 接入；不沿旧演练另建库。实际状态与待办以 [PROGRESS](../../PROGRESS.md) 和 [本批分步回执](../../docs/operations/evidence/main-pinned-release-21-20261128-01/README.md) 为准。手册前段及下列日期章节为历史操作记录，不直接重放其中清理、投递或停启命令。
 
 ## 当前发布
+
+本批固定来源为 socai2 `789faaa365e1c291ca49069815cda19fd1320059`、SpiritHub `63688c2883c731cf78e5aff65e9b7b5c918e5556`。报告 06 已确认调查 HTTP、Fusion、执行器、代理核验与平台迁移/API 切换；报告 07 确认候选 Web 因权限错误退出、原 Web 恢复，API 保持。当前修复 Web 打包并同步部署说明，8181 与单笔 Case 未完成验收；不能据候选镜像已生成称整栈发布成功。
+
+## 2026-11-27 手册核对记录
 
 2026-11-27手册核对时，当前调查HTTP容器为`socai2-http-incident-saved-diagnosis-read-20261126-01`（83操作），平台API为`spirithub-backend:incident-saved-diagnosis-read-20261126-01`；唯一联合调度仍为`socai2-analysis-incident-diagnosis-live-20261125-01`，已发布容量修正保持。web/Swagger/4177沿原版本。本次没有发布；实际运行与候选范围见[只读评估](../../docs/operations/evidence/investigation-release-readiness-20261127-01/README.md)。
 

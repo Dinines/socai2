@@ -157,6 +157,10 @@ Content-Type: application/json
 
 ## 2 当前运行环境
 
+当前六组件整栈发布沿 [部署手册第 12 节](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)，实际完成范围见 [PROGRESS](PROGRESS.md) 与 [本批分步回执](docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)。使用现有业务库和 SSH 接入；以下按日期保留的端口、镜像和演练状态只代表当时快照，不作为此次加载版本或新建库指令。
+
+### 2026-11-27 环境记录
+
 2026-11-27核对：21当前HTTP 18024为`socai2-http-incident-saved-diagnosis-read-20261126-01`（83操作），唯一联合调度为`socai2-analysis-incident-diagnosis-live-20261125-01`；Swagger 18080仍使用旧`c173-release-20261121-04`（82操作）。业务前缀为`/api/v1/socai2`，正式调查库为`aisoc.socai2`。本轮先出[21调查服务手工部署与恢复手册](docs/operations/investigation-manual-deployment-21-20261127.md)，经现有SSH跳板接入；新库、候选和人工停启尚未执行，平台只交代码。实际模块边界及未验项见[发布评估](docs/operations/evidence/investigation-release-readiness-20261127-01/README.md)。
 
 ### 2026-11-18 环境记录
