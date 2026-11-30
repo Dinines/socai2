@@ -2,6 +2,8 @@
 
 离线部署接线统一见[当前版本配置总清单](docs/operations/offline-deployment-configuration-20261129.md)：平台 Origin/bridge、调查 HTTP 监听、数据库/Redis/来源一致性、模型与任务预算及全部私密文件引用分别填写；单机站点另提供[统一生成与更新入口](deploy/offline/standalone/README.md#已有站点导入及更新统一配置)，各模块仍读取原生派生文件，现有密码和未改参数保留；10 项本地文件检查及限定独审通过，规划已完成 U3 原站点导入、更新及实际加载/连接核验，统筹限定独立验收通过。[公开验收记录](docs/operations/evidence/unified-site-config-20261129/README.md)保留本批范围；未新增模型或业务测试。
 
+当前完整部署以 [PROGRESS](PROGRESS.md) 和 [21 手册 §12](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)为准。2026-11-29 负责人指定直接发布并验收正式 8080；本机 8181 不再作为本批切换目标。下列日期批次中的端口、版本与“当前”仅代表当时快照，不替代本轮六组件的实际加载回执。
+
 **21 调查 HTTP 当前为 `c173-alert-attck-readback-20261125-01`，83 个业务操作。** 正式 web 和平台 API 已随告警候选发布；独立 Swagger 18080 保持 82 操作的旧版本，现网完整合同以调查 HTTP `/openapi.json` 为准。[告警发布回执](docs/operations/evidence/alert-git-21-release-20261125-01/README.md)
 
 告警本批：Q04 负责人目录、E48–E51 管理/反馈和 E54 勾选导出按已确认合同交付；无理由改派、单条标签、明确选中批量、最后成功保存及显式字段更新保持。固定 Run 的 Q27–Q29 已接平台代理；同轮 ATT&CK 随最近已发布 AI 分诊展示，新鲜度与采用资格单独返回。规则名称/ID、OCSF 源置信度、Fusion 分数和 AI 自评各保留来源及空值含义。现有 8181 业务验收复用，本次发布独立核版本、源码和接口状态，未采集正式页面业务正文。
@@ -111,6 +113,8 @@ Content-Type: application/json
 2026-11-20产品采用范围已对齐：[125项功能逐项现行HTTP/存取映射](docs/integration/product-api-data-requirements-20261114.md#7-125项逐项归属)及[结构清单](docs/integration/product-api-data-requirements-20261114.coverage.json)是本轮接入入口。稳定F编号保留；请求/返回Schema、端口和来源表可逐项追到，旧71操作包仅作历史参考。115项非整行暂缓功能已定位76个操作，不等于产品全部接好；风险132及任务时间133仍属未发布候选；S6文件日志候选已验；SF05候选建议展示已验，4173 Alert实时服务入口不在本步完成范围；SF06人工版本/工件来源已补task_id/run_id并候选验证；SF04已验证候选保存和返回。取数及跳转参数已通过候选验收。业务后端供给接口和最终版本联验见下节。正式80操作、候选82操作及同路径字段差异须按部署版本选择，不用候选字段宣称正式已支持。
 
 ### 本期产品取数与跳转
+
+现有“询问 AI”入口可以接入的三类问法、对应接口、参数和主要返回字段，见[页面助手功能清单](docs/integration/page-assistant-read-api.md)。
 
 表内路径均为 `/api/v1/socai2` 下的 GET。使用响应中的业务 ID 和链接。告警、事件和 Case 的取数与跳转已在候选 HTTP 和隔离 PostgreSQL 对照验证。[告警取数与跳转验收](docs/operations/evidence/product-http-navigation-20261120-01/README.md)
 
