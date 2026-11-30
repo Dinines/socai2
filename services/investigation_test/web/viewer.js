@@ -1,6 +1,7 @@
-import {active, businessGate, boundResults, pageUrl, runPath, subjectPath, subjectListPath, subjectEntry, subjectHistory, resumeVisible, readPart, readPagePart, ReadScope, VisiblePoll} from './viewer_state.mjs';
+import {active, businessGate, boundResults, pageUrl, runPath, subjectPath, subjectListPath, subjectEntry, subjectHistory, checkTaskIdentity, readRunTask, resumeVisible, readPart, readPagePart, ReadScope, VisiblePoll} from './viewer_state.mjs';
 
-import {executionFlow, matchingAttempt, matchingExchange, stateLabel, timeLabel} from './execution_flow.mjs';
+import {executionFlow, matchingExchange, stateLabel, timeLabel} from './execution_flow.mjs';
+import {artifactContent} from './artifact_content.mjs';
 import {readClosingReport, closingTitle, localEndLabel} from './delivery_view.mjs';
 import {checkArtifact, loadCaseSources, readSourceExecution} from './frozen_sources.mjs';
 import {classifySources, classifyRunSources, registeredRun, sourceCaption} from './test_sources.mjs';
@@ -195,7 +196,7 @@ async function openSubject(group, scroll = false, preferredRun = null) {
       activityPage={...response.data,items:[...(activityPage?.items??[]),...response.data.items]};
       historyBox.replaceChildren(riskActivityList(mapping,activityPage.items,riskUi,runId=>{
         const entry=history.find(item=>item.run?.id===runId);
-        const target={...mapping,run_id:runId};
+        const target={...mapping,...entry?.mapping,run_id:runId};
         return selectDetail({kind:'run',mapping:target,url:entry?.url??runPath(target),history,scroll:true});
       }));
       if(activityPage.next_offset!=null)historyBox.append(button('更多变化',loadActivity));
@@ -446,6 +447,7 @@ async function refreshDetail() {
 async function fetchSelection(s) {
   if (s.kind === 'task') {
     const response = await read(detailScope, `${subjectPath(s.mapping)}/analysis-tasks/${s.mapping.task_id}`, true);
+    checkTaskIdentity(s.mapping, response.data);
     return {...response, isActive: active('task', response.data.status)};
   }
   if (s.kind === 'run') {
@@ -468,12 +470,9 @@ async function fetchSelection(s) {
       });
       result=parts.result.data;
     }
-    parts.task=await readPart(async()=>{
-      if(s.task && matchingAttempt(s.task,response.data.run.id))return s.task;
-      const tasks=await allPages(detailScope,`${subjectPath(s.mapping)}/analysis-tasks`);
-      const candidate=tasks.find(t=>t.latest_run_id===response.data.run.id);
-      return candidate?(await read(detailScope,`${subjectPath(s.mapping)}/analysis-tasks/${candidate.task_id}`,true)).data:null;
-    });
+    parts.task=await readPart(()=>readRunTask({mapping:s.mapping,runId:response.data.run.id,task:s.task,
+      readTask:async taskId=>(await read(detailScope,`${subjectPath(s.mapping)}/analysis-tasks/${encodeURIComponent(taskId)}`,true)).data,
+      readTasks:()=>allPages(detailScope,`${subjectPath(s.mapping)}/analysis-tasks`)}));
     const task=parts.task.data;
     let report=null;
     if(!result && s.mapping.subject_type==='case') {
@@ -720,25 +719,7 @@ function download(raw, filename) {
   });
 }
 function contentCard(data, raw, label) {
-  const c = node('div', null, 'content-panel'), meta = data.artifact ?? data.metadata ?? {};
-  c.append(node('h4', label ?? '完整原件'), facts([['正文可用性', data.availability], ['原始主体', meta.case_id ? `case ${meta.case_id}` : meta.incident_id ? `incident ${meta.incident_id}` : meta.alert_id ? `alert ${meta.alert_id}` : null], ['原始 Run', meta.run_id], ['原件摘要', meta.sha256]]));
-  if (data.availability !== 'available') c.append(notice('正文未标记 available；不能据 HTTP 200 认定原件完整可用。'));
-  const content = data.content_json;
-  if (content?.raw?.choices) for (const choice of content.raw.choices) {
-    c.append(facts([['模型结束原因', choice.finish_reason], ['原答序号', choice.index]]), node('pre', choice.message?.content ?? '未记录正文'));
-  }
-  if (content?.input_selection) c.append(facts([['冻结选入条数', content.input_selection.selected_count], ['冻结总成员数', content.input_selection.total_member_count], ['选入策略', content.input_selection.policy]]));
-  for (const [incidentId, context] of Object.entries(content?.incidents ?? {})) {
-    const scope = context.diagnosis_scope; if (!scope) continue;
-    const source = card('C1 使用的事件诊断来源');
-    source.append(facts([['原事件', incidentId], ['原 Run', scope.source_run_id], ['原输入工件', scope.input_artifact_id], ['原事件冻结选入/覆盖', `${scope.input_selection?.selected_count ?? '未记录'} / ${scope.analysis_coverage?.analyzed_count ?? '未记录'}`],
-      ['本案选入/覆盖交集', `${scope.case_selected_alert_ids?.length ?? '未记录'} / ${scope.case_covered_alert_ids?.length ?? '未记录'}`], ['冻结输入摘要', scope.source_fingerprint]]));
-    if (scope.source_run_id && scope.input_artifact_id) source.append(button('追溯原事件输入', () => loadSource(source, scope, incidentId)));
-    c.append(source);
-  }
-  if (data.content_text != null) c.append(node('pre', data.content_text));
-  if (content != null) c.append(rawDetails(content, '展开完整原件内容'));
-  c.append(rawDetails(data, '查看完整 HTTP 包装与元数据'), download(raw, `${meta.id ?? 'response'}.json`)); return c;
+  return artifactContent(data, raw, label, {node, facts, notice, card, button, rawDetails, download, loadSource});
 }
 async function loadSource(container, scope, incidentId) {
   const generation = detailScope.generation, path = `/api/v1/socai2/analysis-runs/${encodeURIComponent(scope.source_run_id)}/artifacts`;

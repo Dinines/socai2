@@ -55,6 +55,26 @@ export function runPath(mapping, runId = mapping.run_id) {
 export function boundResults(task, runId) {
   return (task?.results ?? []).filter(result => result.source_run_id === runId);
 }
+export function checkTaskIdentity(mapping, task, taskId = mapping.task_id) {
+  if (!task?.task_id || task.subject_type !== mapping.subject_type || task.subject_id !== mapping.subject_id ||
+      (taskId && task.task_id !== taskId)) throw new Error('任务身份与所选主体或任务不一致');
+  return task;
+}
+export async function readRunTask({mapping, runId, task = null, readTask, readTasks}) {
+  const hasAttempt = value => value.attempts?.some(attempt => attempt.run_id === runId);
+  const taskId = mapping.task_id ?? task?.task_id;
+  if (taskId) {
+    // The directory binds older attempts too; latest_run_id is not that relation.
+    if (!mapping.task_id && task) checkTaskIdentity(mapping, task, taskId);
+    const value = checkTaskIdentity(mapping, await readTask(taskId), taskId);
+    if (!hasAttempt(value)) throw new Error('任务没有所选 Run 的实际执行尝试');
+    return value;
+  }
+  // Older entry points may lack a task ID. Only saved attempts prove ownership.
+  const candidates = (await readTasks()).map(value => checkTaskIdentity(mapping, value)).filter(hasAttempt);
+  if (candidates.length > 1) throw new Error('所选 Run 关联多个任务，请从任务记录打开具体尝试');
+  return candidates[0] ?? null;
+}
 export function resumeVisible(isActive, interrupted, nested) {
   return !nested && (isActive || interrupted);
 }

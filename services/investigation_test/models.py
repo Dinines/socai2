@@ -217,5 +217,6 @@ class Capabilities(Record):
     document_schema_versions: list[int]
     environment_label: str
     read_only: Literal[True]
-    latest_preparation_observed_at: AwareDatetime | None
+    latest_preparation_observed_at: AwareDatetime | None = Field(
+        description="最新保存的测试准备观察时间；未记录或账本不可读时为null，账本读取接口仍返回实际错误。")
     investigation_http: InvestigationHTTP | None = None

@@ -67,12 +67,14 @@ def test_publish_revision_terminal_and_original_evidence(fixture):
 
 
 def test_eight_gets_pagination_and_no_writes(fixture):
-    config, _data, write, document = fixture
+    config, data, write, document = fixture
     store = Store(config)
     store.publish(write(), 0)
     before, source = tree(store.root), tree(document.parent)
     with TestClient(create_app(config)) as client:
-        assert client.get(PREFIX + "/capabilities").json()["read_only"] is True
+        capabilities = client.get(PREFIX + "/capabilities").json()
+        assert capabilities["read_only"] is True
+        assert capabilities["latest_preparation_observed_at"] == data["preparation"]["observed_at"]
         assert client.get(PREFIX + "/batches?environment=missing").json()["items"] == []
         batch = client.get(PREFIX + "/batches/batch-1").json()
         assert batch["batch"]["quality_status"] == "not_assessed"

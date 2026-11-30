@@ -39,7 +39,9 @@ def test_no_startup_request_and_exact_runtime_contract(config, upstream):
         calls.append(request)
         return response(200, b'{"items":[],"total":0,"next_cursor":null}')
     with TestClient(create_app(config, upstream, transport=httpx.MockTransport(handle))) as client:
-        meta = client.get("/test-api/v1/capabilities").json()["investigation_http"]
+        capabilities = client.get("/test-api/v1/capabilities").json()
+        assert capabilities["latest_preparation_observed_at"] is None
+        meta = capabilities["investigation_http"]
         assert meta["get_operations"] == 55 and meta["runtime_verified"] is False
         assert meta["tenant_id"] == str(upstream.tenant_id)
         assert calls == []
@@ -48,6 +50,47 @@ def test_no_startup_request_and_exact_runtime_contract(config, upstream):
         assert result.status_code == 200 and result.json()["items"] == []
     assert len(calls) == 1
     assert not Path(config.ledger_root).exists()
+
+
+def test_corrupt_ledger_does_not_block_capabilities_or_business_reads(config, upstream):
+    pointer = Path(config.ledger_root) / "broken-batch" / "current.json"
+    pointer.parent.mkdir(parents=True)
+    broken = b'{"directory":'
+    pointer.write_bytes(broken)
+    payloads = {}
+    for collection in ("alerts", "incidents", "cases"):
+        detail = {"case" if collection == "cases" else "facts": {
+            "id": IDENTITY, "title": "Controlled saved subject"}}
+        payloads[f"{PREFIX}/{collection}"] = json.dumps({
+            "items": [detail], "total": 1, "next_cursor": None}).encode()
+        payloads[f"{PREFIX}/{collection}/{IDENTITY}"] = json.dumps(detail).encode()
+    calls = []
+
+    def handle(request):
+        assert request.method == "GET"
+        calls.append(request.url.path)
+        return response(200, payloads[request.url.path])
+
+    with TestClient(create_app(config, upstream, transport=httpx.MockTransport(handle))) as client:
+        capabilities = client.get("/test-api/v1/capabilities")
+        assert capabilities.status_code == 200
+        meta = capabilities.json()
+        assert meta["latest_preparation_observed_at"] is None
+        assert meta["read_only"] is True
+        assert meta["investigation_http"]["environment_label"] == upstream.environment_label
+        assert meta["investigation_http"]["contract_sha256"] == upstream.openapi_sha256
+        assert calls == []
+        for path in ("/test-api/v1/batches", "/test-api/v1/batches/broken-batch"):
+            failed = client.get(path)
+            assert failed.status_code == 503
+            assert failed.json()["detail"]["code"] == "ledger_unavailable"
+        for path, original in payloads.items():
+            result = client.get(path)
+            assert result.status_code == 200
+            assert result.content == original
+        assert calls == list(payloads)
+    assert pointer.read_bytes() == broken
+    assert [p for p in Path(config.ledger_root).rglob("*") if p.is_file()] == [pointer]
 
 
 def test_preserves_pages_queries_errors_and_does_not_forward_caller_identity(config, upstream):

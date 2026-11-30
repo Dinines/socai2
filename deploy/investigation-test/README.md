@@ -1,11 +1,65 @@
 # 测试服务部署与配置
 
+日常使用先看下方[告警与执行信息查阅](#日常查看告警与执行信息)；完整配置见[当前离线配置字典](../../docs/operations/offline-http-workbench-config-20261129.md)。下述日期发行号只说明对应批次，当前机器是否已加载以 [PROGRESS](../../PROGRESS.md)及该批运行核验为准。
+
 S4候选查看器已接入当前风险属性、指定Run等级意见和只读变化记录，见[页面交接](../../docs/integration/subject-risk-pages-s4-20261120.md)。新增`web/subject_risk.mjs`由既有web目录挂载和整目录打包包含；不新增代理写操作、配置或监听，不据此宣称正式4177已更新。
 
-2026-11-18。当前工作台发行版为**0.6.2/r9**，已将D6局部读取保留、交付缺项、unknown收尾和无响应空态发布到21正式4177。[本轮发布配置](releases/workbench-d6-20261118-01/release.json)及[打包profile](releases/workbench-d6-20261118-01/package-build.json)是当前入口；[发布回执](../../docs/operations/evidence/workbench-d6-release-20261118-01/README.md)核四异常代表及恢复后的日常两轮。原18024、环境acceptance-release-20261117-01、正式tenant和账本保持。临时API直接沿用正式配置，仅换测试context，未加连接或方法限制，已全部停止。
+2026-11-18 历史发行版为 **0.6.2/r9**，当批已将D6局部读取保留、交付缺项、unknown收尾和无响应空态发布到21正式4177。该批发布配置、打包 profile 和发布回执保留在本机受控归档 `workbench-d6-20261118-01`，不随本轮源码交付；当时核对了四异常代表及恢复后的日常两轮。当时18024、环境acceptance-release-20261117-01、正式tenant和账本保持。临时API直接沿用正式配置，仅换测试context，未加连接或方法限制，已全部停止。
 
-本版显式构建命令：`python deploy/investigation-test/build.py build --profile deploy/investigation-test/releases/workbench-d6-20261118-01/package-build.json`。该批目录用于追溯，已有产物不可覆盖；后续新发布须使用新的release名。根`package-build.json`及旧`release-4177.json`保留历史组合示例，不能作为当前部署默认值。4b验收工具及业务核心本轮不重建/替换；下文W1–W5保留原批时点。
+该历史发行的构建命令：`python deploy/investigation-test/build.py build --profile deploy/investigation-test/releases/workbench-d6-20261118-01/package-build.json`。该批目录用于追溯，已有产物不可覆盖；后续新发布须使用新的release名。根`package-build.json`及旧`release-4177.json`保留历史组合示例，不能作为当前部署默认值。4b验收工具及业务核心当批未重建/替换；下文W1–W5保留原批时点。
 2026-11-17本机任务3a–3c已接入[验收材料与会话入口](../../tools/testdata/ACCEPTANCE.md)：转换、检查、冻结准备、显式首段/追加、只读状态/报告及交互菜单。3c.2真实两段和3c.3报告/菜单均已通过各自独审。3d另提供[专用Docker入口](acceptance-docker.md)、[Compose](acceptance.compose.yml)、[运行配置示例](acceptance.env.example)及[文件配置示例](acceptance-config.example/)；已实际构建linux/amd64镜像，材料/配置只读、结果持久挂载。镜像默认只显示帮助，运行不需宿主Python/源码。实际挂载验证和独审状态以[3d回执](../../docs/operations/evidence/acceptance-docker-20261117-01/README.md)为准；尚未替换21或运行任务4。下文原Dockerfile/serve属于查阅服务，与专用Dockerfile.acceptance入口分开。
+
+## 日常查看告警与执行信息
+
+**日常查阅直接走调查 HTTP，不需要每次手工导出。** 路径是浏览器 `/viewer/` → 工作台同源只读代理 → 配置指定的调查 HTTP → 后台已保存的对象、任务、Run、步骤和工件。4177 本身不连接业务数据库，也不启动模型。`/test-api/v1/batches` 的测试账本是独立的归档/验收记录；缺少或为空不妨碍直接列出业务对象，仍需提供合法的 `ledger_root` 配置。
+
+部署时显式提供三份文件，不能只启动账本服务：
+
+| 配置 | 必须核对 |
+| --- | --- |
+| `--config service.json` | 工作台监听 `host/port`、`environment_label`、账本目录和读取限额。 |
+| `--upstream-config upstream.json` | 本次调查 HTTP 的 `base_url`、环境标签、租户声明及同版 `openapi_file/openapi_sha256`。服务与上游环境标签必须一致；真实业务租户由调查 HTTP 自身配置绑定。 |
+| `--viewer-config viewer.json` | 刷新间隔、读取超时、分页大小；识别新测试来源时显式设置 `test_source_prefixes: ["lyc"]`。 |
+
+在已准备的发行包根目录，用本环境配置启动；以下路径为部署方填写的文件位置，不代表现役配置：
+
+```sh
+PYTHONPATH=services python -m investigation_test serve \
+  --config /etc/socai2/workbench/service.json \
+  --upstream-config /etc/socai2/workbench/upstream.json \
+  --viewer-config /etc/socai2/workbench/viewer.json
+```
+
+打开所配置工作台地址的 `/viewer/` 后：
+
+1. 在“连接信息 · 只读”核对环境标签和 HTTP 合同摘要；实际调查 HTTP 地址按所选 `upstream.json` 的 `base_url` 核对，页面不展示该地址。左侧切换“告警”，点击“刷新”，必要时“加载更多”。告警列表按发生时间排序，补投旧时间材料不保证出现在第一页。
+2. 用本批清单记录的告警 ID 对齐对象。页面对已保存的 `connector_type` 做 `lyc` 前缀识别，显示测试标记；目前没有专门的测试来源筛选按钮。不能仅凭紫色标记确定可删除范围。
+3. 点选告警，查看“任务记录”和实际执行轮次。任务已受理但尚无 Run、准备中、跳过、失败、unknown 分别展示；读取失败不能当作没有记录。新入湖但尚未接收成业务告警的数据不会出现在该列表。
+4. 选择具体 Run，沿流程节点查看实际步骤、模型输入、输出、错误和保存结果。正文/原件按需读取；没有保存的内容显示缺项，不能从其他 Run 或旧快照补出结果。“任务受理与执行”节点分别显示本轮尝试结果/错误代码/错误环节和任务当前状态；同任务的后续尝试不替换旧 Run 的错误。失败可能发生在产生 Run 之前，此时从任务及尝试详情查原因。
+5. 同样切换“事件”或“Case”核对后续执行。每轮以该轮冻结成员和保存来源为准；页面刷新不会提交、重试或重跑调查。
+
+“模型原答”中的“完整模型响应（原件）”保留实际保存的响应。空 `choices` 或异常条目不等于原件读取失败，也不等于模型未返回；没有可直接显示的正文时仍可展开完整响应，并在“概览与错误”查看同一步的校验失败原因。从完整步骤/工件目录进入“读取完整正文”也保留这种区别：空、非数组或异常 choices 不阻断完整原件与错误回执，Case 的 `payload.raw` 可预览，下载仍为读取到的原 HTTP 字节。此展示修正已完成本地定向验证，实际服务加载待统一部署核对；打包应包含新增 `web/artifact_content.mjs`，既有 `web/*` 打包规则已覆盖。
+
+若原件使用程序已有的 Responses 协议，“提示词”从实际 `input`/`text.format` 展示消息和输出约束；“模型原答”和完整正文从 `output` 中的 assistant `output_text` 展示文字与真实位置，保留响应/消息状态、未完成原因和错误码。有正文不表示响应已完成或结果可采用。两个入口均支持 Case `payload` 包装，不改写工件或原下载。此项只完成本地验证；规划会话发布后复用已有记录核对，有关协议没有现场记录时标注未实测，不为补样本新跑模型。
+
+工件目录错误也会显示在所选节点的提示词、输入、输出及原答中；“尚不能确认是否保存”表示目录未读完，“已记录引用但未读到”表示已有原件 ID 却缺少对应可读引用，两者均不是“未保存”。已读取的原件继续可查，目录完整且无对应引用时才保留未保存空态。沿现有“重新读取本轮”显式刷新，不会自动补读、重试或生成内容。本项本地已验，现场加载仍待统一部署。
+
+当前可见、仍活动的任务/Run 按 `poll_interval_seconds` 自动刷新；公开模板为 5 秒。终态、页面隐藏或查阅展开的正文/目录时停止相应轮询。左侧列表不会持续自动发现新告警，使用“刷新”；“刷新当前记录”用于重新读取所选主体/轮次。任务产生 Run 后可从真实尝试入口打开对应执行。
+
+### 与接口对应的最小检查
+
+| 要看什么 | 读取位置 | 通过或应保留的状态 |
+| --- | --- | --- |
+| 本批告警和来源 | `GET /api/v1/socai2/alerts`，`GET /alerts/{alert_id}`（后者同前缀） | 与入库后的 ID、检测规则、标签及来源相符；不是只看到 Kafka ACK 就算告警完成。 |
+| 无 Run/排队/执行失败 | `GET /api/v1/socai2/alerts/{alert_id}/analysis-tasks`，任务详情及尝试 | 状态、原因及已有 Run 关联真实；无 Run 不伪造结论。 |
+| 所有已保存轮次 | `GET /api/v1/socai2/analysis-runs?subject_type=alert&subject_id=…` | 同一主体分页读取，保留旧失败与多轮结果。 |
+| 旧 Run 对应任务和尝试 | Run 目录 `task_id` → 同主体 `analysis-tasks/{task_id}`，按 `attempts[].run_id` 对齐 | 不以 `latest_run_id` 限定旧轮次；缺关联保持未记录，指定任务读取失败提示局部错误。 |
+| 固定 Run 的步骤/工件 | 目录返回的 `detail_url`，trace 返回的 `steps_url/artifacts_url`，工件 `content_url` | 所选主体/Run 身份一致；按需读取的输入、输出、错误与保存结果一致。 |
+| 测试计划、发送回执、已归档证据 | 工作台“测试记录与来源”，`/test-api/v1/batches` | 独立发布的验收账本；不是产生业务 Run 的前提。 |
+
+**手工导出用于留存与离线审阅。** 清理业务数据之前，应按需要保存测试发送回执和对应 Run 原件；动态页面不能在删除后重建这些记录。已有 `publish` 只登记明确提供的测试账本/证据，不运行调查。正常日常查看不需要执行 `update_processing_audit.py` 或先生成静态页。
+
+2026-11-29 本节已按当前源码核对。此前获准的动态核验已覆盖同 Run/步骤目录、所选模型输入输出及保存错误读取；这不等于本次重新验证现场配置或全部工件。旧 Run 任务关联已在本地源码修正，相关 12 项直接检查通过；账本损坏不再阻断能力读取的修正另通过 4 项本地检查。账本不可读时 `latest_preparation_observed_at` 为 `null`，测试记录区域仍提示账本查询的真实错误，告警/事件/Case 保持正常读取，不自动修复或清空账本。部署和真实页面核对统一由「梳理调查服务部署依赖」安排，尚未据此宣称现场修复。[本轮范围与结果](../../openspec/changes/complete-socai2-investigation-chain/workbench-inspection-20261129.md)。
 
 ## 配置文件与加载
 
@@ -35,14 +89,14 @@ S4候选查看器已接入当前风险属性、指定Run等级意见和只读变
 
 ## W2显式只读代理配置
 
-`serve`增加`--upstream-config <文件>`启用，省略时只有账本GET。配置由[UpstreamConfig.load](../../services/investigation_test/proxy.py)读取，以下10项全部必填，额外字段拒绝，无隐式环境回退。示例为[upstream.example.json](upstream.example.json)，绑定当前21候选；本机无直接网络时先使用明确的SSH转发，并把base_url改为该转发地址。HTTP公开路径不提供任意上游参数。
+`serve`增加`--upstream-config <文件>`启用；省略时不挂载调查 HTTP 代理，账本 GET 仍可用，页面可由 `--viewer-config` 独立挂载。配置由[UpstreamConfig.load](../../services/investigation_test/proxy.py)读取，以下10项全部必填，额外字段拒绝，无隐式环境回退。[upstream.example.json](upstream.example.json)保留历史候选示例，新部署须绑定实际调查 HTTP 及同版合同；本机无直接网络时先使用明确的SSH转发，并把base_url改为该转发地址。HTTP公开路径不提供任意上游参数。
 
 | 字段 | 部署分类 | 类型/示例 | 用途与验证 |
 | --- | --- | --- | --- |
 | `environment_label` | 启用时必填 | 标识字符串；`streaming-20261115-01` | 必须等于服务配置标签；capabilities及响应来源头显示该标签，页面会与所选批次环境核对 |
 | `tenant_id` | 启用时必填 | UUID；当前候选identity中的tenant | 记录实际上游绑定身份；不替调用方添加租户头、不提供跨租户切换。已由HTTP双池回执核实 |
 | `base_url` | 启用时必填 | HTTP(S) origin；`http://192.168.1.21:18424` | 不含凭据、路径、query或fragment；当前环境需显式选择。不跟随重定向，不继承系统代理环境 |
-| `openapi_file` | 启用时必填 | 配置文件相对/绝对路径 | 指向已读取的当前服务合同；当前55个业务GET，不能使用旧71操作包。部署包须包含此合同文件 |
+| `openapi_file` | 启用时必填 | 配置文件相对/绝对路径 | 指向所部署调查 HTTP 的同版合同，不能以历史操作数量判断兼容。部署包须包含此合同文件 |
 | `openapi_sha256` | 启用时必填 | 64位小写十六进制 | 必须与文件原字节一致，变化拒绝启动。新合同应重新核对并明确更新profile |
 | `connect_timeout_seconds` | 保留默认（字段必存） | 正数；`5.0` | 连接超时，失败返回明确代理错误；不重试 |
 | `read_timeout_seconds` | 保留默认（字段必存） | 正数；`30.0` | 读取块等待上限，不是调查Run或模型预算；首块前超时504，开始传输后失败中断流 |
@@ -96,13 +150,14 @@ PYTHONPATH=services .local/conda-envs/socai2/bin/python -m investigation_test pu
 
 ## W3显式页面配置
 
-`serve --viewer-config <文件>`挂载`/viewer/`及静态资源，省略则不挂载。配置由[ViewerConfig.load](../../services/investigation_test/viewer.py)读取；[viewer.example.json](viewer.example.json)三项均必填，不接受额外字段，无环境回退。
+`serve --viewer-config <文件>`挂载`/viewer/`及静态资源，省略则不挂载。配置由[ViewerConfig.load](../../services/investigation_test/viewer.py)读取；[viewer.example.json](viewer.example.json)有三项必填字段及一项可选测试来源配置，不接受额外字段，无环境回退。
 
 | 字段 | 分类 | 类型/示例 | 用途与边界 |
 | --- | --- | --- | --- |
 | `poll_interval_seconds` | 启用时必填 | 有限正数；5.0 | 仅当前可见活动记录自动刷新；终态/隐藏停止，目录正文查阅暂停父Run刷新 |
 | `request_timeout_seconds` | 启用时必填 | 有限正数；30.0 | 页面配置取得后的HTTP完整读取时限；超时明确报错并保留旧观察，不影响模型预算 |
 | `page_size` | 启用时必填 | 整数1–100；20 | 列表/目录页大小，必须≤账本max_limit及上游Run读取profile的max_limit；账本非法组合启动拒绝，上游上限需部署前显式核对，超限实际返回422；改页长从第一页开始 |
+| `test_source_prefixes` | 可选；启用测试标识时显式填写 | 字符串数组；模板 `["lyc"]`，省略为 `[]` | 按已保存 `connector_type` 前缀做展示分类；不是列表筛选或清理授权，也不改变业务来源/模型输入。 |
 
 示例启动在W2命令末尾增加：
 
@@ -143,7 +198,7 @@ W3本机联验临时58808服务及58809 SSH转发已关闭；仅访问当前192.
 
 ## W5历史安装与当前4177入口
 
-历史[release-4177.json](release-4177.json)曾选择21、回环4177和候选上游18424；当前r6应使用页首r4三份配置，上游为18024。本机沿既有SSH隧道访问`http://127.0.0.1:4177/`，`/index.html`也跳转至`/viewer/`。这是测试查阅服务的独立发布，不等于调查核心或数据库统一正式发布。服务保持只读，启动和刷新不会执行模型/工具或续跑调查。
+历史[release-4177.json](release-4177.json)曾选择21、回环4177和候选上游18424，后续历史批次改用18024；新部署以所选 upstream 配置为准。本机配置了相应 SSH 转发时可访问`http://127.0.0.1:4177/`，`/index.html`也跳转至`/viewer/`。这是测试查阅服务的独立发布，不等于调查核心或数据库统一正式发布。服务保持只读，启动和刷新不会执行模型/工具或续跑调查。
 
 | 发布配置 | 用途 |
 | --- | --- |

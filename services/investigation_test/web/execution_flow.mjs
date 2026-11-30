@@ -38,6 +38,26 @@ export function originalChoices(content) {
   const raw=content?.raw??content?.payload?.raw;
   return Array.isArray(raw?.choices) ? raw.choices : null;
 }
+export function originalReply(content) {
+  const raw=content?.raw??content?.payload?.raw;
+  if(raw?.object==='response') {
+    const parts=[],prefix=content?.raw!=null?'$.raw':'$.payload.raw';
+    for(const [index,message] of (Array.isArray(raw.output)?raw.output:[]).entries()) {
+      if(message?.type!=='message'||message.role!=='assistant')continue;
+      const start=parts.length;
+      for(const [partIndex,part] of (Array.isArray(message.content)?message.content:[]).entries()) {
+        if(part?.type!=='output_text'||typeof part.text!=='string'||!part.text.length)continue;
+        parts.push({text:part.text,details:[['消息状态',message.status],['原答位置',`${prefix}.output[${index}].content[${partIndex}].text`]]});
+      }
+      if(parts.length===start)parts.push({text:null,details:[['消息状态',message.status],['消息位置',`${prefix}.output[${index}]`]]});
+    }
+    return {raw,parts,details:[['响应状态',raw.status],['未完成原因',raw.incomplete_details?.reason],['响应错误代码',raw.error?.code]]};
+  }
+  return {raw,details:[],parts:(originalChoices(content)??[])
+    .filter(choice=>choice!=null&&typeof choice==='object')
+    .map(choice=>({text:typeof choice.message?.content==='string'&&choice.message.content.length?choice.message.content:null,
+      details:[['模型结束原因',choice.finish_reason],['原答序号',choice.index]]}))};
+}
 export function requestBody(content) {
   return content?.body ?? content?.request ?? content?.payload?.body ?? content?.payload ?? content;
 }
@@ -75,9 +95,9 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
   inspector.append(heading,tabs,body); grid.append(nav,inspector); root.append(grid);
   let generation = 0, selectedStep = null;
   const buttons = [], cache = new Map();
-  const own={run,artifacts,caption:'本轮执行'};
+  const own={run,artifacts,caption:'本轮执行',artifactRead:readStatus.artifacts};
   async function content(ref) {
-    if (!ref.content_url) throw new Error('未保存原件读取链接');
+    if (!ref.content_url) throw new Error('原件引用缺少读取链接');
     if (!cache.has(ref.content_url)) cache.set(ref.content_url,readBody(ref.content_url).catch(error => {cache.delete(ref.content_url);throw error;}));
     try {
       const response = await cache.get(ref.content_url);
@@ -310,8 +330,8 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
   else tree.append(recordNode(task && task.source!=='user'?'自动触发':'请求接入',task?'saved':'unknown',{
     overview:()=>notice(task?`任务来源：${sourceLabels[task.source]??task.source}。${task.source==='user'?'本批未登记该次HTTP请求原件。':'本轮由自动任务进入，不是一次直接HTTP提交。'}`:'尚未关联到本轮任务或接入原件。'),records:task??{state:'not_recorded'}
   }));
-  tree.append(recordNode('任务受理与执行',task?.status??'unknown',{
-    overview:()=>facts([['任务来源',sourceLabels[task?.source]??task?.source],['执行意图',task?.intent],['受理时间',timeLabel(task?.submitted_at)],['本轮尝试',attempt?.attempt_no],...attemptTimeRows(attempt,timeLabel),['任务当前状态',stateLabel(task?.status)]]),input:task?.request??{state:'not_recorded'},output:attempt??{state:'no_matching_attempt'},records:task??{state:'not_recorded'}
+  tree.append(recordNode('任务受理与执行',attempt?.outcome??(attempt?.local_state==='running'?'running':'unknown'),{
+    overview:()=>facts([['任务来源',sourceLabels[task?.source]??task?.source],['执行意图',task?.intent],['受理时间',timeLabel(task?.submitted_at)],['本轮尝试',attempt?.attempt_no],['本轮尝试结果',stateLabel(attempt?.outcome)],['本轮错误代码',attempt?.error_code],['本轮错误环节',attempt?.error_stage],...attemptTimeRows(attempt,timeLabel),['任务当前状态',stateLabel(task?.status)]]),input:task?.request??{state:'not_recorded'},output:attempt??{state:'no_matching_attempt'},records:task??{state:'not_recorded'}
   }));
   if(upstream) {
     const group=node('li',null,'flow-section');
@@ -331,6 +351,7 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
   nav.append(node('p',`已读取 ${steps.length} 个步骤、${artifacts.length} 份原件目录${readStatus.steps?.error||readStatus.artifacts?.error?'（目录未读全）':''}。节点顺序取自真实执行记录。`,'muted small'));
   async function show(step, view, sourceButton, scope=own) {
     const artifacts=scope.artifacts;
+    const directoryIncomplete=['error','partial'].includes(scope.artifactRead?.availability);
     const ticket=++generation; focusInspector(); selectedStep=step;
     if(sourceButton) selected(sourceButton);
     heading.replaceChildren(node('h3',stepTitle(step)),node('p',`${scope.caption} · ${stateLabel(step.state)} · ${step.kind === 'model' ? '模型' : step.kind === 'tool' ? '查询' : '程序阶段'} · 第${step.seq}步`),node('p',`Run ${step.run_id}`,'identity'));
@@ -341,6 +362,8 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
       const t=button(label,()=>show(step,key,sourceButton,scope)); t.setAttribute('aria-pressed',String(key===view)); tabs.append(t);
     }
     body.replaceChildren();
+    if(directoryIncomplete && ['prompt','input','output','reply','delivery'].includes(view))
+      body.append(notice(`工件目录${scope.artifactRead.availability==='partial'?'未读全':'读取失败'}${scope.artifactRead.error?`：${scope.artifactRead.error}`:''}。已读取的原件仍可查看。`,true));
     if(view==='overview') {
       if(PURPOSES[step.stage_code])body.append(node('p',PURPOSES[step.stage_code],'step-purpose'));
       body.append(facts([['执行状态',stateLabel(step.state)],['开始',timeLabel(step.started_at)],['结束',timeLabel(step.ended_at)],['查询返回行数',step.returned_rows]]));
@@ -365,10 +388,13 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
       const received=new Map();
       function updateStatus() {
         const values=[...received.values()];
-        status.textContent=values.some(v=>v==='body')?'':values.includes('error')?
+        status.textContent=values.some(v=>v==='body')?'':values.includes('saved_response')?
+          '已保存模型响应，但没有可直接显示的正文；请展开完整响应查看。':values.includes('error')?
           '原答读取失败，尚不能判定未收到正文。':values.includes('invalid_envelope')?
           '已收到 HTTP 响应，但 JSON 信封无效；没有可用模型正文。':values.includes('no_response')?
-          '本次调用未收到模型正文（no_response）；没有用解析输出替代原答。':'原件中未找到该次模型的原始正文。';
+          '本次调用未收到模型正文（no_response）；没有用解析输出替代原答。':directoryIncomplete?
+          '工件目录读取未完成，尚不能确认是否保存了模型原答。':step.output_artifact_id&&!stepReferences(step,artifacts,'output').length?
+          '已记录输出原件引用，但未读到对应目录项或读取链接，尚不能确认模型原答。':'原件中未找到该次模型的原始正文。';
       }
       for(const ref of refs) {
         if(!current()||ticket!==generation)return;
@@ -378,11 +404,15 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
           if(response.data.availability!=='available') {
             received.set(key,'error');target.append(contentCard(response.data,response.raw,'原答原件不可用'));
           } else {
-            const saved=response.data.content_json,choices=originalChoices(saved),local=saved?.payload??saved;
-            if(choices) {
-              received.set(key,'body');target.append(node('p','以下为实际收到的模型原答，保留原文。','muted'));
-              for(const choice of choices){target.append(facts([['结束原因',choice.finish_reason],['原答序号',choice.index]]));block('模型原答',choice.message?.content??'未保存正文',target);}
-              target.append(rawDetails(response.data,'来源、摘要与完整HTTP记录'));
+            const saved=response.data.content_json,reply=originalReply(saved),local=saved?.payload??saved;
+            const original=reply.raw;
+            if(original!=null) {
+              const readable=reply.parts.filter(part=>part.text!=null);
+              received.set(key,readable.length?'body':'saved_response');
+              if(reply.details.length)target.append(facts(reply.details));
+              if(readable.length)target.append(node('p','以下为实际收到的模型原答，保留原文。','muted'));
+              for(const part of reply.parts){target.append(facts(part.details));if(part.text!=null)block('模型原答',part.text,target);}
+              target.append(rawDetails(original,'完整模型响应（原件）'),rawDetails(response.data,'来源、摘要与完整HTTP记录'));
             } else if(local?.validation_error==='model_response_envelope_invalid' && local?.transport_error?.response_received===true) {
               received.set(key,'invalid_envelope');target.append(notice('已保存收到无效 JSON 信封的错误回执；未生成模型结论。'),rawDetails(response.data,'响应错误证据与调用原件'));
             } else if(local?.raw===null) {
@@ -391,14 +421,17 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
           }
           updateStatus();
         });
-        if([...received.values()].includes('body'))break;
+        if([...received.values()].some(value=>['body','saved_response'].includes(value)))break;
       }
       updateStatus();return;
     }
     const role=view==='prompt'?'input':view,refs=stepReferences(step,artifacts,role);
     if(!refs.length) {
+      const label=role==='input'?'输入':'输出';
+      if(directoryIncomplete)body.append(notice(`目录读取未完成，尚不能确认这一步是否保存了独立${label}原件。`));
+      else if(step[`${role}_artifact_id`])body.append(notice(`这一步已记录${label}原件引用，但未读到对应目录项或读取链接。`,true));
+      else if(!(role==='input' && step.actual_args!=null))body.append(notice(`这一步没有保存独立${label}原件。`));
       if(role==='input' && step.actual_args!=null)block('实际查询参数',step.actual_args);
-      else body.append(notice(`这一步没有保存独立${role==='input'?'输入':'输出'}原件。`));
     }
     for(const ref of refs) {
       if(!current()||ticket!==generation)return;
@@ -409,9 +442,10 @@ export function executionFlow({run, steps, artifacts, result, context={}, upstre
         const saved=data.content_json??data.content_text;
         if(view==='prompt') {
           const request=requestBody(saved);
-          if(Array.isArray(request?.messages))for(const message of request.messages)block(`${message.role} · 提示/提交材料`,message.content,target);
-          else target.append(notice('此请求未保存messages格式提示词。'),rawDetails(saved,'查看实际保存的请求'));
-          if(request?.response_format)block('要求的输出格式',request.response_format,target);
+          const messages=request?.messages??request?.input,format=request?.response_format??request?.text?.format;
+          if(Array.isArray(messages))for(const message of messages)block(`${message.role} · 提示/提交材料`,message.content,target);
+          else target.append(notice('此请求未保存可识别的消息格式提示词。'),rawDetails(saved,'查看实际保存的请求'));
+          if(format)block('要求的输出格式',format,target);
         } else block(role==='input'?'实际输入':'实际输出',saved,target);
         target.append(rawDetails(data,'来源、摘要与完整HTTP记录'));
       });

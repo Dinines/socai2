@@ -1,12 +1,24 @@
 # Investigation test records — W1–W5
 
-独立测试账本和只读HTTP组件，当前包版本`0.6.1`，已部署到21的4177 r8。本包发布明确提供的测试记录、保存证据并读取；显式提供`serve --upstream-config`时启用单环境调查HTTP只读代理。不连接调查数据库、Redis、Kafka或模型，不执行、恢复或调度调查。
+独立测试账本和只读 HTTP 组件。当前源码包版本 `0.6.2`；机器实际加载以 [PROGRESS](../../PROGRESS.md) 与发布回执为准，历史 r8 不代表当前部署。显式提供 `serve --upstream-config` 时启用单环境调查 HTTP 只读代理；另提供 `--viewer-config` 挂载页面。不连接调查数据库、Redis、Kafka或模型，不执行、恢复或调度调查。
+
+**直接查看告警/事件/Case 的已保存执行，不需要先导出或发布测试账本。** 操作步骤、来源标识、无 Run 和刷新说明见[日常查阅](../../deploy/investigation-test/README.md#日常查看告警与执行信息)。测试账本负责另行登记的计划、发送回执和归档证据。
+
+测试账本损坏时，服务能力仍返回已配置的环境和调查 HTTP 元数据，最新准备观察时间为 `null`。测试账本列表/详情保留原错误，页面在测试记录区域提示；业务对象继续通过原调查 HTTP 读取。不会自动修复或清空账本。此修正已通过本地直接检查，现场发布与验证仍由部署规划会话安排。
+
+历史 Run 的任务读取沿目录中实际 `task_id`，并核 `attempts[].run_id`；同任务的最新 Run 改变后仍可查看旧尝试及其错误。任务节点区分本轮尝试结果/错误与任务当前状态，未知保持未知。该修正已通过本地直接检查，尚待部署规划会话发布及现场核对，见[本轮查阅核对](../../openspec/changes/complete-socai2-investigation-chain/workbench-inspection-20261129.md)。
+
+模型节点的“模型原答”可展开完整保存响应；`choices` 为空或条目格式异常时仍可查阅，合法字符串正文按原文显示。完整步骤/工件目录的“读取完整正文”使用相同的响应形状识别，异常 choices 不再阻断完整原件、错误回执和原 HTTP 下载，Case 的 `payload.raw` 同样支持正文预览。未收到回复、无效 JSON 信封和原件读取失败保持各自含义，解析结果不替代原答；失败原因在同一步的“概览与错误”和原始记录查看。本项已通过本地定向验证，尚待统一部署。
+
+既有 Responses 协议的请求也可在“提示词”查看 `input` 消息和 `text.format`；模型节点与完整工件正文共用原答预览，显示 assistant 消息的 `output_text` 原文、原位置及原生响应/消息状态、未完成原因、错误码。不将 reasoning 或工具项当作原答，不推定 Chat Completions 的结束原因；完整原件和验证错误保持。此接线已本地定向验证，现场加载与真实查阅交部署规划会话，不因此新增模型调用。
+
+工件目录读取失败或未读全时，提示词、输入、输出及模型原答会保留目录错误，未找到的原件显示为尚不能确认是否保存；已知的原件链接仍可打开。目录读完但步骤已有原件 ID、缺少对应可读引用时，另提示引用未读到，不显示“未保存”。本项已通过本地定向验证，尚待统一部署与真实核对。
 
 工作台任务1/2已发布：Case默认，事件/告警从业务HTTP直接发现；Case和事件按实际Run分轮，无账本也可查业务对象。每轮展示冻结A/I来源、沿用/新增、源Run步骤及原答；选入、保留单元和本案交集分别显示，来源失败不遮挡Case流程。静态资源使用no-store避免更新混用缓存模块。4b进一步支持报告直接打开指定Case/Run，并按该轮冻结告警来源显示紫色测试标识；新测试源默认以lyc开头，后台来源和tenant关联保留，控制标记不进入分析模型。实际4177的两轮1/2成员、刷新/重载及无效目标不回落latest均已验证，见[4b发布与限定独审](../../docs/operations/evidence/workbench-4b-release-20261117-01/README.md)。
 
 任务3a–3d的[材料与Docker验收CLI](../../tools/testdata/ACCEPTANCE.md)已完成转换、检查、发送/等待、显式追加同一Case后轮和会话汇总。它是独立执行入口，不由只读服务启动或调用；[21两段完整流程](../../docs/operations/evidence/acceptance-fullflow-21-20261117-01/README.md)已实际验证。程序功能通过不代表模型正文质量通过；5项质量问题及D5/D6未完边界见当前进度和统一设计。
 
-部署步骤、账本9项、代理10项及页面3项配置的类型/示例/必填/加载/验证、私密路径与4177后续边界统一见[测试服务部署与配置](../../deploy/investigation-test/README.md)。本页只维护使用与HTTP合同。
+部署步骤、账本9项、代理10项及页面3项必填/1项可选配置的类型、加载、验证和私密路径统一见[测试服务部署与配置](../../deploy/investigation-test/README.md)。本页只维护使用与HTTP合同。
 
 ## 启动与发布
 
@@ -36,7 +48,7 @@ PYTHONPATH=services .local/conda-envs/socai2/bin/python -m investigation_test pu
 
 | 路径 | 用途 |
 | --- | --- |
-| `/capabilities` | 服务/Schema版本、只读能力、环境标签及保存的准备观察时间；viewer_version仅在显式挂载页面时为实际版本，否则为空 |
+| `/capabilities` | 服务/Schema版本、只读能力、环境标签及保存的准备观察时间；未记录或账本不可读时观察时间为空，账本查询仍保留实际错误。viewer_version仅在显式挂载页面时为实际版本，否则为空 |
 | `/batches` | 按environment/status过滤、分页 |
 | `/batches/{batch_id}` | 批次、revision、计数、证据元数据与读取链接 |
 | `/batches/{batch_id}/cases` | 测试用例，按scenario_id/status过滤、分页；不是业务Case列表 |

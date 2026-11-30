@@ -77,12 +77,19 @@ def create_app(config, upstream=None, *, transport=None, viewer=None):
     @app.get(PREFIX + "/capabilities", response_model=Capabilities)
     def capabilities(request: Request):
         query_fields(request, [])
-        observations = [row[0].document.preparation.observed_at for row in store.all()]
+        latest_observation = None
+        try:
+            observations = [row[0].document.preparation.observed_at for row in store.all()]
+            latest_observation = max((v for v in observations if v is not None), default=None)
+        except LedgerError:
+            # Optional ledger metadata must not block configured business reads.
+            # Ledger endpoints still expose the original error; nothing is repaired.
+            pass
         return {"service_version": __version__, "viewer_version": viewer_version,
             "test_api_schema": "socai2.test-api.v1", "document_schema_versions": [1],
             "environment_label": config.environment_label, "read_only": True,
             "investigation_http": proxy.description() if proxy else None,
-            "latest_preparation_observed_at": max((v for v in observations if v is not None), default=None)}
+            "latest_preparation_observed_at": latest_observation}
 
     @app.get(PREFIX + "/batches", response_model=Page[BatchListItem])
     def batches(request: Request, environment: str | None = None, status: BatchStatus | None = None,
