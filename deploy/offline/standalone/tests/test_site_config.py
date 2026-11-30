@@ -64,6 +64,25 @@ class SiteImportTests(unittest.TestCase):
                 configure.prepare(copy.deepcopy(config), self.site, self.site)
             finally:
                 os.umask(previous_umask)
+        # Retain a pre-U5 TLS site as the import/update fixture. These files are
+        # deliberately saved independently of the new fresh-install defaults.
+        for name in ("http.env", "dispatcher.env", "fusion.env", "ueba.env"):
+            values = site_config.read_env(self.site, name)
+            for key in ("DATABASE_URL", "SOCAI2_CASE_DATABASE_URL", "UEBA_DATABASE_MIGRATION_URL"):
+                if key in values:
+                    values[key] = values[key].replace("sslmode=disable", "sslmode=require")
+            values.pop("AISOC_ALLOW_CLEARTEXT_DB", None)
+            if name == "fusion.env":
+                values.pop("PGSSLMODE", None)
+            else:
+                values["PGSSLMODE"] = "require"
+            configure.env_file(self.site / name, values)
+        dispatch = configure.load(self.site / "config/dispatcher.json")
+        dispatch["database_connect_args"]["ssl"] = "require"
+        configure.save(self.site / "config/dispatcher.json", dispatch)
+        (self.site / "tls").mkdir()
+        (self.site / "tls/server.key").write_text("fixture-existing-server-key\n")
+        (self.site / "tls/server.crt").write_text("fixture-existing-server-certificate\n")
 
     def snapshot(self):
         return {

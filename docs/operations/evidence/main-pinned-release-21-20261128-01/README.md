@@ -63,3 +63,32 @@ SpiritHub 持久候选只在 `web/offline.Dockerfile` 的 COPY 后整理公共�
 源码定位到两个读取入口的差别：构建方用绑定候选引用，独立入口用 inspect 返回的 ID；共用读取器在 create 失败时直接返回，旧独立报告没有区分未取得文件与 hash 不一致。补核 `review_web_permissions_03.py` 仅在旧读取非零且没有取得文件摘要时启用已绑定引用，前后核同一镜像身份，再分别记录复制成功和内容匹配；若旧记录是真实内容差异则停止。结果另存 `deployment-web-package-review-10/minimum.private.json`，不重建候选、不改变任何服务。
 
 负责人随后审阅脱敏并授权读取报告 10。实际确认旧复制在 hash 比较前失败、没有取得公共文件摘要；本次复制成功，全部公共文件摘要与冻结制品相等，前后镜像身份保持，独立候选读取通过，原因码为空。报告 09 的构建/权限/原 UID 直接验证继续有效。此时可提交持久修正并续接 Web 定向发布；尚不代表正式 Web、8181 或本批新 Case 已通过。
+
+
+## 修正提交与正式 8080 续接
+
+2026-11-29 已完成源码提交与远端读回：socai2 main/V1.1 为 `42d04c9f5e92b1ca7ebfaca8a9c56074ec96ee36`，SpiritHub main 为 `d7e2e3d98d268ba6b068906b9dd13dfb27e28416`，父 server 指向该子提交。父修正限定公共文件权限及三个部署文档；主线新增助手/扫描代码保留，本批静态制品不随之换源。调查运行源码、静态制品和打包 recipe 分别保留原来源与新修正绑定。
+
+负责人随后要求“直接发布八零八零”。本批正式 Web 续接和页面验收改为 21 的 8080，沿已绑定 SSH 转发访问；不再执行本机 8181 切换。仅调整本轮部署与页面验收入口，业务源码、既有数据、单笔 operation key 和模型预算不变。该指令和源码交付不等于正式部署已通过；后续实际结果仍单独核验。
+
+统筹已独立审查 Web 续接的导入、原 Compose Web 定义、已通过 API 的独立定义核对、退出状态识别、定向恢复及新回执关联。切换源码 SHA256 为 `f927abb7087731350b8141f4bf46f6ef003945471402fa3bca3fd5d0a6ae227b`，导入源码为 `9c1fd8bcf94acf697b1fc7ada5d1b3eaf9f09c87450bddc65bce9e71e2e2bdb2`。正式端口来自本批配置，浏览器 Origin 与 SSH 传输地址单独核对。原 8181 配置与进程不改，页面配置生成器只从新发布回执取值并独占保存。
+
+随后调用一次 `execute_web_continuation.py`，并调用带实际前置检查的独立读回入口 `review_web_release_11.py`。前置不通过时后项停止，不据命令返回推断切换或页面读取完成。新运行内容合入私密 `deployment-web-release-review-11/minimum.private.json`，已申请限定字段读取，尚待负责人审阅脱敏确认；本轮没有因此提交新 Case。入口调用记录不能代替该报告的实际结论。
+
+
+负责人要求“验证执行”后，统筹运行 `verify_web_after_switch.py`，直接取同一次已记录切换的远端回执；仅在回执证明成功时独立读取现役 Web/API 的镜像、源码/静态文件、配置和正式 8080 HTTP。回执缺失时入口只收集原切换状态，不调用新切换，也不写入平台访问绑定或业务数据。此步骤不依赖本机共享绑定文件来认定正式主机侧状态，不将正式 Origin 冒充经验证的本机连接地址。
+
+新入口与 OpenSpec 严格校验已完成；运行结果合入私密 `deployment-web-independent-review-12/minimum.private.json`，包含原报告 11。已申请统筹和平台后端读取限定状态、程序码、布尔项及必要源码诊断；尚未获得本份审阅脱敏确认。仅记录核验入口已执行，不据此标记正式服务、浏览器或 Case 通过。
+
+
+报告 12 随后获负责人审阅脱敏并允许统筹/平台读取限定字段。正式远端切换为 completed，候选导入、Web/API 现役运行状态、镜像、完整源码/静态文件、配置、正式 8080 发布及 health/index/setup 全部独立核验通过。此前本机切换入口返回未完成，原因是发布后本机 SSH 控制连接检查命中 `PLATFORM_TUNNEL_MASTER_UNAVAILABLE`，不是正式 Web 切换失败；API 身份保持。下一步只恢复现有 SSH 转发并沿原 collect 读取该笔成功回执，真实本机访问成立后再接页面与 Case。旧失败不覆盖，不重发部署。
+
+## 本机访问恢复与离线配置交接
+
+报告 13 `deployment-access-review-13/minimum.private.json` 已获负责人审阅脱敏并允许读取限定字段。恢复入口确认既有转发对应正式目标，但在 `SSH_RELAY_CONFIGURED_LOCAL_PORT_IN_USE` 停止；没有重复切换或新增 Case。该报告未区分具体占用端口。负责人报告本机 8080 仍不可访问后，按部署安排将后续恢复限定为既有正式 Web 单端口；由平台后端唯一执行，原监听及历史回执保留，结果另存。不能据调用已发起将本机入口写为通过。
+
+报告 14 随后获准读取。正式目标及转发绑定通过；观测时原 master 未运行、Web 端口未监听、其他已配置端口存在监听，HTTP 未通过。单端口启动停在 `WEB_RELAY_SINGLE_FORWARD_START_UNCONFIRMED`。源码独审确认该码只表示 SSH 子进程正常结束且返回非零，不能用于判定具体网络或认证原因；原调用已声明 `require_escalated`。继续前先对该次已保存的启动日志做本地最小分类，保留原 intent/log，不重复启动或读取模型。
+
+旧启动日志的最小分类报告随后获准读取，确认 `WEB_RELAY_LAUNCH_TARGET_CONNECTION_FAILED`。按已有接入文档转用 Windows SSH 跳板到 21 的既有路径，一次恢复并核对 Web 单端口；程序使用既有 host key，不改全局信任或业务服务。报告 15 `deployment-access-review-15/minimum.private.json` 获准读取后，状态为 completed、主原因码为空：路由/正式端口绑定、跳板已信任主机、跳板到 21 SSH 端口、同一远端发布回执和本机监听、health/index 与发布静态身份全部通过。旧路径明确为 `WEB_JUMP_OLD_RELAY_DIAL_REFUSED`。统筹独审 `restore-web-via-existing-jump.py` 及限定结果，通过本次访问恢复核对；没有因此执行新 Case，也未将旧 collect 的本机访问绑定冒充已更新。独立 SSH 进程未修改原 LaunchAgent，当前会话与重启后恢复边界已补入接入文档。
+
+[离线配置总清单](../../offline-deployment-configuration-20261129.md)及四份附录已完成源码交叉审阅：核心复核模型/Token 约束，HTTP 复核监听、能力和数据库加载，平台复核 Fusion/Kafka 与离线材料，统筹整合修正。静态核对覆盖五份新文档的 182 个本地链接/锚点、Fusion 54 个配置别名及总表 16 项公开策略值，未发现缺失；各模块另按配置类/加载器核其字段覆盖。两边部署入口工作区已同步，文档差异空白检查和 OpenSpec strict 通过。本步骤无服务、数据库或模型调用，不将文档完成写成实际离线验收；完整打包入口的已知差距保留在总清单第 7 节。

@@ -168,7 +168,7 @@ API 的湖 schema/清理路径另由 `AISOC_LAKE_STORAGE_POLICY_FILE` 选择同�
 | Qdrant / embedding | 仅启用调查知识查询时提供 URL、key 文件、集合、向量维度、嵌入模型/端点 | 离线预置模型与已有索引/集合；两者维度一致，不能从“库可达”推断有业务知识 |
 | Neo4j / OpenSearch / 外部情报 | 只在所选工具/平台原模块使用时提供地址、账号、索引/库、TLS | 不因本页列出就部署或开启；字段参考[支持服务配置](deployment-support-services.md) |
 
-PG 安装字段由 [reader-install.example.toml](../../deploy/database/reader-install.example.toml)提供：顶层 `database/admin_role/function_owner/reader_role/timeout_seconds/transport/psql_argv`；`environment.PGHOST/PGPORT/PGSSLMODE/PGPASSFILE`；按安装命令需要保留 `cleanup.lock_timeout_seconds/statement_timeout_seconds`、`analysis_ingress.role/lock_timeout_seconds/statement_timeout_seconds`、`analysis.writer_role/lock_timeout_seconds/statement_timeout_seconds`。当前模板使用用户名密码和 `sslmode=require`，不要求另配客户端证书；不要把该口径应用到 Kafka TLS。
+PG 安装字段由 [reader-install.example.toml](../../deploy/database/reader-install.example.toml)提供：顶层 `database/admin_role/function_owner/reader_role/timeout_seconds/transport/psql_argv`；`environment.PGHOST/PGPORT/PGSSLMODE/PGPASSFILE`；按安装命令需要保留 `cleanup.lock_timeout_seconds/statement_timeout_seconds`、`analysis_ingress.role/lock_timeout_seconds/statement_timeout_seconds`、`analysis.writer_role/lock_timeout_seconds/statement_timeout_seconds`。该通用安装模板使用用户名密码和 `sslmode=require`，不要求另配客户端证书。离线独立 Compose 的首次安装另由统一站点模板生成：内置 PG 和调用方默认关闭 TLS，使用账号密码，不生成或挂载证书；已有站点导入和更新保留原选择。不要把 PG 的默认值应用到 Kafka TLS。
 
 迁移必须携带[当前数据库入口](../../deploy/database/CURRENT.md)及其引用的完整 SQL；父平台有自己的迁移链，不能用 child 的初始化替代。共享业务库只沿适用增量接入，不能运行独立空库初始化，也不能把“35 表”等历史计数作为任意版本的唯一验收依据。
 

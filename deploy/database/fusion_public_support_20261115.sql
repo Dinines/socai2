@@ -383,3 +383,4 @@ COMMIT;
 ROLLBACK;
 DO $failure$ BEGIN RAISE EXCEPTION 'fusion_support_target_invalid'; END $failure$;
 \endif
+\ir fusion_dead_letter_coordinates.sql

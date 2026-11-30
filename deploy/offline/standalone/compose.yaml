@@ -56,18 +56,9 @@ services:
     <<: *local
     image: ${IMG_POSTGRES:?}
     env_file: ["${SITE_DIR:?}/postgres.env"]
-    entrypoint: [/bin/sh, -ec]
-    command:
-      - |
-        cp /site-tls/server.key /tmp/socai2-pg.key
-        cp /site-tls/server.crt /tmp/socai2-pg.crt
-        chown postgres:postgres /tmp/socai2-pg.key
-        chmod 600 /tmp/socai2-pg.key
-        chmod 644 /tmp/socai2-pg.crt
-        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/socai2-pg.crt -c ssl_key_file=/tmp/socai2-pg.key
+    command: [postgres, -c, ssl=off]
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ${SITE_DIR:?}/tls:/site-tls:ro
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d postgres']
       interval: 5s

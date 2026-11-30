@@ -1,5 +1,38 @@
 # 离线站点统一配置
 
+## U7 无宿主 Python 的统一与分步部署（2026-11-30，实施前安排）
+
+本阶段把已存在的新装、配置维护与 Compose 操作接成可执行入口。目标机只有 Linux shell、常规文件/校验工具及可用的本机 Docker/Compose 时，也能从离线介质安装、按组件停止查错；准备机可使用 Python 和联网构建。统筹负责脚本/运行环境/包清单及直接验证，规划负责手册、配置对照和独立核对。只在本地推进，不操作 1.42、1.43、21，不改写 U4，不投 Kafka 消息、不建 Case、不请求模型。
+
+### 入口与执行边界
+
+- `deployment/deploy.sh --site <绝对路径> --config <新装配置文件>` 依序执行；`deployment/step.sh --list` 显示阶段，`step.sh <stage>` 使用同一实现和路径参数。已有站点须显式选择原 Compose，不能由新版内置 PG 默认值覆盖旧 TLS 服务。
+- 阶段顺序：`media-check`、`media-import`、`site-config`、`postgres`、`redis`、`clickhouse`、`zookeeper`、`kafka`、`initialize`、`litellm`、`investigation-http`、`ueba`、`fusion`、`dispatcher`、`workbench`、`summary`。启动与只读检查明确分开；已有库、外部队列上的消费者/dispatcher 启动可能处理积压，不能当作只读验收。只读入口不启动这些进程。
+- 新装不接管同名项目/卷。一次性初始化沿用 `initialization-start.json` 与 `initialized.json`，已有库、外部库或开始未完成的初始化停止待查，不删除标记、清库或自动重试。外部依赖仅按实际支持的连接和检查方式复用，不隐式启动内置服务或当空库初始化。
+- 随包安装工具镜像独立于 `manifest.images` 的业务镜像集合，避免破坏既有工作台单组件升级的严格版本比较。它包含 Python、Docker CLI 26 和 Compose 2.27；准备机固定公开基础镜像摘要和实际工具版本，目标机仅校验/load/run，禁止拉取或安装软件。目标机不运行 `package_images.py --verify` 作为 Python 前提。
+- 工具容器使用宿主绝对路径、调用者 UID/GID 和本机 Docker socket，确保嵌套 Compose 与 `initialize.py → install_reader.py → docker exec` 操作同一文件和 daemon。只支持明确的本机 socket，不猜远程 context。私密配置和回执按调用者身份保存，不打印密码或完整命令环境。
+- 统一/分步入口均在精确失败阶段停止，保留私密 stdout/stderr/状态；不自动清理已启动服务或覆盖失败回执。提供同一运行环境执行 `configure.py --import-existing`、`--apply`、`--export-clickhouse-access` 的简单命令，不重启服务。可选业务联验继续单列。
+
+### 分步实施与直接验收
+
+| 步骤 | 实现、依赖与预期结果 | 必要验证与通过证据 |
+| --- | --- | --- |
+| U7.1 本轮：离线运行环境 | 固定工具基础镜像，生成独立 runtime 归档/身份/校验；shell 校验导入并运行既有配置工具，保持原 UID、路径和私密文件；不先铺开服务阶段 | 无 Python 的隔离 Linux shell 实际启动 runtime；Python 子进程调用所带 Docker/Compose，并由 Compose 再起一个无网络临时容器读回同一路径；配置新装/导入/零变更 apply/角色导出保持；一次有代表性的失败停止并留存。使用 Docker 26 CLI/Compose 2.27；daemon 版本单独记录，不冒称目标机实测 |
+| U7.2 阶段执行与安全续接 | U7.1 通过后接两个入口、同一阶段表、组件启动/只读检查、原初始化器、已有站点及外部依赖边界；超时等可变值在配置文件 | 仅测受影响阶段的调用、拒绝/保存/读回；只读模式没有 up/run 业务进程，重复或半完成初始化不重做；统一入口与逐步入口同源；既有密码/未改配置保持 |
+| U7.3 交接与独立核对 | 规划同步手册和随包清单，由未参与实现者限定审查；代码与新介质版本分别标记 | 一轮必要本地隔离组件验收，保留未验项；沿用既有业务验收，不重测模型或消息。新阻断先登记并通知，不自行绕过。新包、现场部署、真实业务均须按后续明确安排执行 |
+
+实现前运行 change strict 校验。每步先记录结果和未验范围再进入依赖步骤，不以 shell/CLI 成功替代服务实连或业务验收。当前仅开始 U7.1，完整一键部署与组件阶段尚未交付。
+
+### U7.1 固定工具来源准备阻断
+
+实施前 strict 已通过。首次只读查询官方 registry 的 Docker 26.1.4 CLI / Python 3.11 slim 摘要，在受限环境中解析失败；经正常网络权限核准后仍由当前代理返回 `503 Service Unavailable`，停在获取公开固定来源之前。没有构建、导出或运行新镜像，没有改动 U4/现场。已通知规划核对是否存在同版、可证明来源的本机缓存或准备好的官方介质；不自行切换未知镜像、代理或下载镜像。尚无无宿主 Python 的实跑结果，本步任务保持未完成。
+
+规划随后只读确认本机已有官方标识 `python@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce` 的缓存，amd64 配置摘要为 `sha256:e529028263dbe6910a2d96f7d2b8f5266385e917fd45d286ef166977c094a51e`。未找到 Docker 26 CLI/Compose 对应镜像或 Linux 离线工具包。**当前阻断只剩 Docker CLI/Compose 的固定来源**；Python 缓存是准备依据，不代表安装运行时已构建或验证。规划要求保持实际构建停点，不改代理、不换来源、不接现场。下一步在正式来源恢复或取得可追溯的同版工具后继续 U7.1，U7.2/U7.3 不提前实施或勾选。
+
+普通维护入口约定为 `deployment/run-tool.sh --site <绝对路径> configure --import-existing`、`configure --apply`、`configure --export-clickhouse-access`；复用同一运行环境，不启动服务。当前只是入口合同，尚不是可执行交付。安装工具归档和 `manifest.installer` 与原 `manifest.images` 分开；不放宽 `upgrade_workbench` 对原服务键集合及摘要的比较。目标兼容 Docker 26 时，load/inspect 不使用新 API 的平台筛选参数，平台在归档与实际镜像属性中检查（[Docker load 说明](https://docs.docker.com/reference/cli/docker/image/load/)、[API 版本记录](https://docs.docker.com/reference/api/engine/version-history/)）；准备机的 build/save 与目标机入口分开。
+
+规划已在[运维总览](../../../docs/operations/offline-deployment-configuration-20261129.md)和[单机手册](../../../deploy/offline/standalone/README.md)写明当前介质的逐服务命令、新版两个入口的待交付状态和每阶段要核对的配置。手册的 16 个阶段与 U7 计划一致，11 个服务名与 Compose 一致。文内 shell 示例通过语法检查，用替身让 ClickHouse 启动返回失败时，示例在该步退出，后续 ZooKeeper 和 Kafka 均未被调用。本次只核对手册控制流程，没有运行新安装器或启动现场服务。
+
 ## 目标与分工
 
 负责人在部署规划会话明确要求 PostgreSQL、Redis 等配置有统一入口，代码由统筹实施；部署规划负责现状、需求和现场安排。本阶段复用站点私密 `site.json`，由它生成各模块既有格式；不修改调查业务合同，不操作 42/21 的站点、库、消息或位点。原生成器仅支持新装；U1 完成旧站点导入，本轮 U2 补齐统一生成与更新，不能直接重用旧新装流程覆盖已有站点。
@@ -81,3 +114,89 @@ openspec validate complete-socai2-investigation-chain --strict --no-interactive
 现场核验从运行进程读取启动参数和适用的环境变量，在容器内比对实际挂载文件。Dispatcher 的并发、阶段预算、上下文和 tokenizer 由同一容器的原生加载器解析。依赖用原应用身份验证 PG 库、角色及 TLS，Redis 登录及逻辑库，ClickHouse 身份及已有读写授权，以及 Kafka Topic 和消费组元数据。网关及上游模型通过只读模型清单核对。调查 HTTP 与 4177 对同一份既有 Case 做只读核对。导入前后分别留存容器、卷及 Kafka 位点比对回执。
 
 现场原件在 `~/socai2-42-site/receipts/unified-config-20261129t103630298778z-amd64/`。准备机和现场的最小审阅报告合并在本机 `.local/offline-image-validation-20261129/unified-config-f8xn6_8b/u3-review.json`，仅含阶段、组件、检查名、布尔项和执行过的动作。「统筹与独立验收」已独立审阅四份核验程序及检查定义；负责人已审阅脱敏并授权限定读取，统筹已完成结果复核：准备机和目标站点的约定检查全部通过，无缺项、重复检查名或非布尔结果；原配置与凭据保留、各模块加载及依赖连接、原 Case 在 HTTP/4177 的只读一致性均通过。公开交接见[U3 验收记录](../../../docs/operations/evidence/unified-site-config-20261129/README.md)。本次提交复用已通过的 10 项本地检查、限定源码独审及 U3 记录，不重跑测试，不归档尚有其他任务的完整 change。
+
+### 1.42 手动重部署前的服务清理（2026-11-30）
+
+负责人明确保留数据库后，重新建立经 `sting-win57` 到 1.42 的 SSH 密码主连接。现场已核对目标地址、原 `site.json` 的 Compose 项目、容器标签和持久化挂载。优雅停止并移除了 workbench（4177）、investigation-http、Fusion、UEBA、dispatcher、LiteLLM 六个应用容器。清理前后 PostgreSQL、Redis、ClickHouse、Kafka、ZooKeeper 的容器 ID 和运行状态一致，五项均健康。原项目八个卷的集合一致，六个应用镜像仍可用。站点主配置、Compose 环境、原凭据文件及 ClickHouse 读写连接文件逐字节一致。
+
+已用原 Compose 实测保留的五项依赖。PostgreSQL 接受连接，调查读、写和 UEBA 三个应用角色都能经 TCP 登录所选库。Redis 两个逻辑库各返回 PONG，ClickHouse 的 Native 查询及湖读写两种身份的只读查询通过。ZooKeeper 就绪，Kafka 可读 broker 元数据，四个配置的 Topic 均存在。
+
+UEBA 的已提交位点前后一致。Fusion 的首次对比把未提交分区也计入了列表，停止后行数不同。只读核对该组对应的 Kafka 位点日志，清理期间有一次成员分配变空的记录，位点写入或删除为零。原三个分配中，`ueba.anomalies` 对应分区在清理前没有已提交位点，消费者退出后这行不再显示。原有两个数值型位点保留。未重发消息、重置消费组或重启应用。
+
+现场私密回执保存在 `~/socai2-42-site/receipts/application-removal-20261130T011254Z-wai8cvfk/`。启动手册已增加[保留依赖时先探测](../../../deploy/offline/standalone/README.md#保留基础服务时的启动前探测)的操作顺序。
+
+## U4 最新 main 的离线介质更新
+
+负责人要求部署规划按最新 main 更新离线包，确认包内代码、配置工具及手册同版，保留已有密码与未修改配置，不重复测试。本轮只更新交付介质及核对版本，不切换现场服务、不执行配置 apply、初始化、消息投递或模型调用。
+
+2026-11-29 统筹只读核对两个远端 main：socai2 为 `51963fa4e566965b211c768e4070e9183083eaf3`，SpiritHub 为 `d54a46ac1a1026286f3b92013654d1c34d8392db`；父树 `server` 指向该 socai2 提交。正式打包前由规划再次核对并固定版本，过程中不追随可变 main。
+
+执行与验收范围：
+
+1. 在普通项目目录准备干净的固定提交，采用自有调查服务的 `deploy/offline/images-socai2.toml`，固定 `socai2.ref`。打包器会从自身目录复制安装文件，因此打包程序、配置生成器、Compose、SQL、模板和手册也必须来自同一提交。当前混合工作区不是打包来源。
+2. 保留既有介质及历史工作台 bundle。按手册打包自有服务及原范围依赖；不启用 `--include-workbench-handoff` 混入尚未合入 main 的工作台修改。若发现版本或完整性阻断，记录具体缺口，不擅自替换其他提交。
+3. 核对归档与安装文件校验清单、各应用镜像的实际源码和 revision、`configure.py`/`site_config.py`/`site_render.py`/`site_update.py`、初始化入口及随包 `README.md` 与固定提交一致。基础镜像按配置所选摘要绑定；不将标签本身当作版本证明。父项目仅核 main 与 server 引用，不增加平台部署范围。
+4. 仅交付公开模板。已有私密 `site.json`、密码、证书和未修改配置留在原处，不写入离线包，不重生成。复用 U1/U2 的 10 项本地检查及 U3；本轮不重跑单元、业务或模型测试。
+5. 完成后交接介质路径、固定提交、校验文件和上述制品核对结果。实际配置值、凭据、业务记录和模型正文不回传。
+
+构建前，规划用 `git ls-remote` 核对了上述两个远端 `main`，用 `git ls-tree` 核对了 SpiritHub 的 `server` 引用。首次准备时，Docker 套接字不存在，`orbctl status` 返回 `Stopped`，工作在构建前暂停。负责人确认启动本机 OrbStack 后，Docker 客户端与服务端均返回 `29.4.0`。本批从干净的固定提交构建，打包配置只指定源码目录、完整提交号和输出目录。
+
+### U4 交付结果
+
+准备机交付目录为 `.local/offline-images-socai2/20261129t134730944847z-amd64/`。交付时复制整个目录，随包手册为 `deployment/README.md`。`images.tar` 大小为 1,932,607,488 字节，SHA-256 为 `b8c84b7a11fbcd67278943fd31633264f7702b802fa01a06e6cbc0b5df95490a`。
+
+| 核对对象 | 归档核对结果 |
+| --- | --- |
+| 完整交付目录 | `SHA256SUMS` 的 72 项均重新计算通过。69 份随包文件与固定提交逐字节一致，涵盖打包脚本、四个统一配置工具、初始化入口、Compose、SQL、策略、公开样例和手册。其余三项为镜像归档、镜像清单和从本批调查 HTTP 镜像导出的 OpenAPI。 |
+| 五个自建镜像 | 五个镜像的 revision 均为 `51963fa4e566965b211c768e4070e9183083eaf3`。按镜像层还原运行文件后，与该提交的 Git 文件逐一比对。调查 HTTP、dispatcher 各 922 份，Fusion 76 份，UEBA 30 份，4177 工作台 23 份，核对范围内无增加、缺失或内容差异。 |
+| 六个第三方镜像 | LiteLLM、PostgreSQL、Redis、ZooKeeper、Kafka、ClickHouse 在归档中的镜像清单摘要均与固定配置中的仓库摘要一致。全部 11 个镜像均为 `linux/amd64`，归档中的 109 个 OCI 数据对象摘要均通过。 |
+| 现场配置和验证范围 | 包内只有公开安装材料。打包在本机完成，复用 U1–U3 的验收记录。本批没有连接 1.42、生成或应用站点配置、投递消息或调用模型。 |
+
+统筹收到交付后，只读核对包目录、镜像归档及校验清单存在，清单中的五个自建镜像及 socai2 来源均绑定固定提交；打包器、四个统一配置工具、初始化入口、Compose 和随包手册共八份文件与 Git 原件逐字节一致。未重复计算整包校验、重跑测试或操作现场，完整镜像与 72 项校验沿用上表规划回执。
+
+本包的 4177 取自固定 `main`。与 1.42 上一包冻结的五处修正对照，五个运行文件的内容不同，旧版的 `web/artifact_content.mjs` 在该提交中无对应文件。包含五处修正的原 U3 介质及其源码 bundle 已保留。本机逐项核对回执在 `.local/offline-image-validation-20261129/u4-main-51963fa4-g4hhyluv/` 的 `media-check.json`、`source-check.json`。
+
+### 离线手册的现场操作说明（11 月 30 日）
+
+规划按已交付 U4 的实际文件修订手册源稿。先区分复用后端数据库与本套新建空库，再写清调查模型别名的调用路径、知识库交付范围、schema 的维护和加载位置，以及 SpiritHub 两端各自要配置的文件。按归档清单、Compose 健康检查、配置加载器和父项目固定版本逐项核实。文档走查采用只读材料，已发介质保持原校验值。负责人另已明确新装 PostgreSQL 使用账号密码并默认关闭 TLS，代码及对应直接验收交「统筹与独立验收」落实。
+
+已核实 U4 默认的调查请求使用 LiteLLM 别名，五个网关别名共用一个上游地址，tokenizer 由执行器直接调用。已确认 U4 带知识文档表 DDL 和检索代码，未提供语料、向量索引或知识/图库服务。负责人所指的 schema 是图数据库的结构合同。本仓库、SpiritHub 的 server 子模块及 AiSOC 参考工程的 `schemas/graph-schema.yaml` 内容一致，版本字段为 `v1.3`。两份手册现已列出 Neo4j 私密连接文件和来源开关，并给出 SpiritHub 的 Origin、身份映射和同源 GET 验收步骤。手册链接、Compose 健康探针、路由和图合同已静态核对，U4 随包 README 的原校验值保持。[修订后手册](../../../deploy/offline/standalone/README.md) · [部署总览](../../../docs/operations/offline-deployment-configuration-20261129.md)
+
+负责人进一步说明指的是已有知识库。旧 SOCAI 记录了 `aisoc.sting_knowledge` 的知识账本、受控原件和 Qdrant 投影。1.20 已采资料是前期选定的复用来源。当前 Case 从调查 PG 的 `public.aisoc_kb_documents` 取回专用 Qdrant 集合召回的文档，1.21 有真实读回和后续历史清理回执。SpiritHub 自己的案例包走平台知识库。部署总览和单机手册已分别给出复用入口、要配套的原文与索引以及 U4/U6 介质范围。本轮按历史记录和读取代码核实，现存数据及可恢复批次待部署前由后端核对。[复用记录](../../../docs/operations/knowledge-data-reuse-plan.md) · [Case 知识交接](../../../docs/investigation/case-knowledge-handoff.md)。清理回执保存在本机受控归档 `history-cleanup-21-20261121-01`，不随本轮源码交付。
+
+关于目标站点嵌入模型可能不同，手册已明确原文交付要求。隔离现场启用知识检索时，选定源文件和导入元数据单独交付，已有完整 PG 正文分块可直接用于重建。模型或权重不一致时，新集合使用目标模型重新索引，查询沿用该模型，用一份已知文档验命中及 PG 正文读回。这次仅核对读取代码和模板，没有确定目标现场使用的嵌入权重，也没有导出语料或构建索引。[现场步骤](../../../deploy/offline/standalone/README.md#知识库与向量检索)
+
+两份手册现按配置依赖列出填写位置、可沿用值和调用侧通过条件，覆盖存储与 Kafka、模型路由与计量、六个应用及可选数据来源。已对照工作树和 U4 介质的公开模板、Compose、LiteLLM 路由与调查策略，核对模型探测示例语法。此轮为手册核对，现场操作和业务联验另按对应批次记录。
+
+## U5 新装 PostgreSQL 默认使用密码且关闭 TLS（2026-11-30）
+
+负责人在规划会话明确选择“只用账号密码，PostgreSQL 默认关闭 TLS”。本步只改离线独立 Compose 的首次安装默认值及直接接线：新旧两种填写模板生成相同的无 TLS 连接，内置 PG 使用密码认证且 `ssl=off`；不生成证书，不挂载 TLS 目录，不依赖 OpenSSL。调查 HTTP 读写、dispatcher、Fusion、UEBA（含迁移）必须在各自实际驱动解析后保持无 TLS，而非仅改手册。HTTP 现有明文数据库显式配置随新装生成，不改通用安全规则。
+
+已有站点的导入和零变更更新继续按保存文件核对，不从新默认值反推旧设置，密码、SSL 选择、证书及其他参数逐字节保留。已有站点继续使用原介质 Compose；本步不切换其 PG 启动方式。新装统一模板显式配置外部数据库时可使用该库的加密选择；外部服务器与证书由现场维护，不为其生成内置 PG 证书。默认关闭 TLS 的内置新装不能同时把客户端配置成强制 TLS。
+
+步骤及判据：
+
+1. 补本节与规格增量并通过 strict，再调整生成器、两份模板、Compose 和对应文档；不改模型路由、多上游能力、业务合同或数据库表。
+2. 用两种公开模板各生成受控临时站点，沿配置输入→派生文件→统一主配置→调用方驱动参数核对；断言未调用 OpenSSL、没有证书文件或 TLS 挂载、密码有效保留、服务端与所有调用方明确无 TLS。仅解析 Compose 和驱动参数，不启动服务或建库。
+3. 复用旧站点导入及更新测试，保留明确的旧 TLS 夹具，核原 SSL、证书、密码及未改文件；补一例外部 PG 显式 TLS 的新装配置读回。其余 U1–U3 验收沿用，不重跑全仓或模型。
+4. 保存直接验证和限定源码独审回执后交规划核包。部署、真实连接及新包发布仍由规划安排；不操作 1.42/21，不投递、不跑 Case，不改已交付 U4 包，不把本地参数验证称为现场连接验收。
+
+当前状态：生成器、Compose、两种模板及文档已修改，三个定向测试和十项受影响的既有配置检查通过。规划已完成未参与本步代码实现的限定源码复核，未见阻断；已交其接续核包。真实驱动解析在网络连接前停止，未启动服务或访问现场，不代表实连、提交或新包发布完成。[本地验证及独审记录](../../../docs/operations/evidence/standalone-pg-password-default-20261130/README.md)
+
+## U6 随包公开知识与图库文件（2026-11-30）
+
+负责人询问离线知识/图库依赖、schema 和配置位置；规划已核明 U4 未包含三份已有公开文件。本步只补安装材料清单，复用固定 Git revision 的归档流程，将以下路径原样保留到 `deployment/source/`：
+
+- `schemas/graph-schema.yaml`
+- `deploy/local-investigation/knowledge-profile.json`
+- `deploy/aisoc21/compose.embedding.yml`
+
+这是工具交付清单修正，没有规格级服务行为变化，不新增业务规格或改变现有服务选择。由统筹修改打包清单并验证，规划维护运维说明和后续成包核对。完整知识/图库服务、模型文件、数据和索引的供应方式另行确认，本步不作选择，也不把公开文件打包称为服务已可用。
+
+执行顺序：先 strict 校验本 change，再将三路径加入 `add_installation` 的既有固定提交来源；用该实际来源清单在临时目录生成 Git 安装归档，核三文件路径和字节均与固定 Git 原件一致，且由既有 `install_files` 枚举并进入校验清单。只做这一轮文件归档检查；不构建镜像、不重新运行单元/业务测试，不改 U4 包、不访问现场。结果和限定源码复核写回本节后交规划。
+
+本地实施：`package_images.py` 的 `add_installation.sources` 已增加上述三个仓库路径，继续由既有 `git archive <revision>` 提取，原相对目录保留；没有从现场或私密工作目录复制文件。`install_files` 原本递归枚举全部安装文件，自动将新增文件纳入随包 `SHA256SUMS`，不另造清单规则。
+
+直接验证：从修改后函数读取实际来源列表，用固定 `51963fa4e566965b211c768e4070e9183083eaf3` 在临时目录执行一次完整安装来源的 Git 归档。三个路径各出现一次，解包后与该提交的原件逐字节一致，由既有枚举和 SHA-256 函数生成的临时安装文件校验清单通过 `shasum -a 256 -c`。没有生成业务数据、镜像归档或可发布新包；临时材料检查结束后删除，U4 包及现场未动。Ruff、diff 检查及实施前 strict 通过。
+
+规划限定源码复核通过：差异仅新增三条公开路径；归档读取传入的固定 `revision` 并解包到 `deployment/source`，生成与验包共用 `install_files` 枚举及 `SHA256SUMS`。独审没有重复验证，也未将公开文件入包认定为知识正文、向量集合、模型权重或图数据已交付。U6 本地修改与验收完成，已交规划接续文档和成包核对；尚未提交或更新 U4 包。

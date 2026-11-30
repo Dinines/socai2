@@ -210,11 +210,13 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
     coordinate_sql = "fusion_dead_letter_coordinates.sql"
     shutil.copyfile(HERE.parent / "database" / coordinate_sql, dest / coordinate_sql)
     sources = [
+        "schemas/graph-schema.yaml",
         "deploy/database/install_reader.py",
         ":(glob)deploy/database/*.sql",
         ":(glob)services/api/migrations/1[23][0-9]_socai2_*.sql",
         "deploy/aisoc21/streaming-candidate-20261115-01/database-access.sql",
         "deploy/aisoc21/litellm.config.yaml",
+        "deploy/aisoc21/compose.embedding.yml",
         "deploy/aisoc21/lake-storage-3b/storage.example.json",
         "deploy/aisoc21/lake-query-3f/query.example.json",
         "deploy/http-service/run-records.json",
@@ -224,6 +226,7 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "deploy/local-investigation/case-allocation.json",
         "deploy/local-investigation/analysis-tasks.json",
         "deploy/local-investigation/subject-risk.json",
+        "deploy/local-investigation/knowledge-profile.json",
         "deploy/local-investigation/operational-logging.example.json",
         "deploy/local-investigation/clickhouse-local.xml",
         "services/api/clickhouse/001_init.sql",

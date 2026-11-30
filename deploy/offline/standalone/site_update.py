@@ -13,6 +13,7 @@ from site_config import (
     SiteImportError,
     collect,
     read_json,
+    require,
     same,
 )
 from site_render import FILES, capture_runtime, encode, read_file, render
@@ -126,6 +127,13 @@ def prepare_site(source, site, stage):
     unified = source.get("schema_version") is not None
     if unified:
         same("schema_version", source["schema_version"], SCHEMA_VERSION)
+        postgres = source["connections"]["postgres"]
+        if (postgres["host"], postgres["port"]) == ("postgres", 5432):
+            same("fresh_site.postgres.sslmode", postgres["options"]["sslmode"], "disable")
+            require(
+                not any(postgres["tls_environment"].values()),
+                "fresh_site.postgres.tls_environment",
+            )
         legacy = {
             k: copy.deepcopy(v)
             for k, v in source.items()
@@ -151,6 +159,12 @@ def prepare_site(source, site, stage):
         config["model"]["extra_allowed_hosts"] = source["model"].get(
             "extra_allowed_hosts", []
         )
+        # A freshly generated external TLS profile does not need the bundled
+        # cleartext opt-in. Existing sites retain their own runtime unchanged.
+        for name in ("http.env", "dispatcher.env"):
+            config["runtime"][name]["AISOC_ALLOW_CLEARTEXT_DB"] = str(
+                source["connections"]["postgres"]["options"]["sslmode"] == "disable"
+            ).lower()
     output = render(config, site)
     with tempfile.TemporaryDirectory(dir=stage.parent) as temp:
         rendered = Path(temp)

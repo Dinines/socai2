@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -152,6 +151,13 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
             "unified site import is read-only; this fresh-site generator cannot apply it"
         )
     project, roles, model = c["project"], c["roles"], c["model"]
+    # This seed provisions the bundled PostgreSQL. Explicit external connections
+    # are applied by prepare_site's unified renderer afterwards.
+    pg_sslmode = c.get("connections", {}).get("postgres", {}).get("options", {}).get(
+        "sslmode", "disable"
+    )
+    if pg_sslmode != "disable":
+        raise ValueError("bundled PostgreSQL fresh installation requires sslmode=disable")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         raise ValueError("invalid Compose project name")
     identifiers = [
@@ -201,7 +207,6 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         c[key] = str(UUID(c[key])) if c[key] is not None else str(uuid4())
     for name in (
         "config",
-        "tls",
         "dispatch-secrets",
         "state",
         "logs",
@@ -252,28 +257,6 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         )
     save(temp / "db-credentials.json", passwords)
     save(temp / "site.json", c)
-    subprocess.run(
-        [
-            "openssl",
-            "req",
-            "-new",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "365",
-            "-subj",
-            "/CN=postgres",
-            "-keyout",
-            temp / "tls/server.key",
-            "-out",
-            temp / "tls/server.crt",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=True,
-    )
 
     def dsn(role, database):
         return f"postgresql+asyncpg://{quote(roles[role], safe='')}:{quote(passwords[role], safe='')}@postgres:5432/{database}"
@@ -332,7 +315,8 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         "ENVIRONMENT": "production",
         "ENV": "production",
         "DEBUG": "false",
-        "PGSSLMODE": "require",
+        "PGSSLMODE": pg_sslmode,
+        "AISOC_ALLOW_CLEARTEXT_DB": "true",
         "AISOC_AIRGAPPED": "true",
         "AISOC_AIRGAP_ALLOWLIST": ",".join(
             dict.fromkeys(
@@ -387,15 +371,15 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         temp / "http.env",
         {
             **shared,
-            "DATABASE_URL": reader + "?sslmode=require",
-            "SOCAI2_CASE_DATABASE_URL": writer + "?sslmode=require",
+            "DATABASE_URL": reader + "?sslmode=" + pg_sslmode,
+            "SOCAI2_CASE_DATABASE_URL": writer + "?sslmode=" + pg_sslmode,
             "SOCAI2_PAGE_READ_ENABLED": "true",
             "SOCAI2_ANALYSIS_READ_ENABLED": "true",
             "SOCAI2_CASE_API_ENABLED": "true",
         },
     )
     env_file(
-        temp / "dispatcher.env", {**shared, "DATABASE_URL": writer + "?sslmode=require"}
+        temp / "dispatcher.env", {**shared, "DATABASE_URL": writer + "?sslmode=" + pg_sslmode}
     )
     topics = (
         topics
@@ -417,7 +401,8 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
             **kafka,
             **lake,
             "ENVIRONMENT": "production",
-            "DATABASE_URL": writer + "?sslmode=require",
+            "DATABASE_URL": writer + "?sslmode=" + pg_sslmode,
+            "PGSSLMODE": pg_sslmode,
             "REDIS_URL": redis + "/2",
             "CLICKHOUSE_USER": roles["lake_writer"],
             "CLICKHOUSE_PASSWORD": passwords["lake_writer"],
@@ -449,7 +434,7 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         {
             **kafka,
             "ENVIRONMENT": "production",
-            "PGSSLMODE": "require",
+            "PGSSLMODE": pg_sslmode,
             "DATABASE_URL": dsn("ueba", c["ueba_database"]),
             "UEBA_DATABASE_MIGRATION_URL": dsn("ueba_owner", c["ueba_database"]),
             "KAFKA_INPUT_TOPIC": topics["raw_events"],
@@ -475,6 +460,7 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         shutil.copyfile(src, cfg / dest)
     dispatch = load(LOCAL / "analysis-aic-dispatch.example.json")
     dispatch.update(enabled=True, tenant_id=c["tenant_id"])
+    dispatch["database_connect_args"]["ssl"] = pg_sslmode
     dispatch["dispatch"].update(
         namespace=c["dispatch_namespace"], max_running_tasks=c["max_running_tasks"]
     )

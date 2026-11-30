@@ -82,6 +82,8 @@ statement_timeout_seconds = 30
 
 [支撑SQL](fusion_public_support_20261115.sql)引用053/102会话部分/110的现有表定义并记源摘要，保留原迁移；不执行102对旧`public.alerts`的扩展，不创建旧告警库或登记全平台迁移已完成，不修改socai2的32表521列。`[analysis_ingress]`沿现有`role`、`lock_timeout_seconds`、`statement_timeout_seconds`三项必填，角色需普通读写身份；owner、reader及目标库沿原profile。三表仅授予所选入口和reader必要权限；reader另获public.connectors只读以核对实际来源身份。最终脚本不改变其他既有角色授权。
 
+新装 `fusion-support` 随表校验拒收记录的 Kafka 分区与位点。已有独立库可用 `python3 install_reader.py fusion-dlq-coordinates --profile <原安装配置>` 单独应用[对应增量](fusion_dead_letter_coordinates.sql)。增量取自平台迁移 075 的两列定义，核可空类型与入口角色写权限。旧记录的空坐标保留。
+
 21候选实际安装及普通账号回滚写读记录在[本轮入站证据](../../docs/operations/evidence/streaming-ingress-20261115-01/README.md)。此安装不启模型或投消息；当前r4已分阶段发布，新批完整链验收与整个change结束审计分别跟进。
 
 ## 事件/Case 属性候选 132（2026-11-20）
