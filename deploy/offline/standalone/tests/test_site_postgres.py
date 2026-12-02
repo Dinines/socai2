@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import os
+import secrets
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -27,6 +28,7 @@ class SitePostgresTests(TestCase):
     snapshot = fixture.SiteImportTests.snapshot
 
     def generate(self, source, name):
+        source.setdefault("credentials", {}).setdefault("database_roles", {})["owner"] = secrets.token_urlsafe(24)
         target = self.site.parent / name
         target.mkdir(mode=0o700)
         with (
@@ -177,6 +179,7 @@ class SitePostgresTests(TestCase):
         source = configure.load(fixture.STANDALONE / "site.example.json")
         postgres = source["connections"]["postgres"]
         postgres["host"] = "pg.external.invalid"
+        postgres["mode"] = "existing"
         postgres["options"]["sslmode"] = "require"
         target = self.generate(source, "external-tls")
         saved = configure.load(target / "site.json")
@@ -188,6 +191,7 @@ class SitePostgresTests(TestCase):
         )
         self.assertTrue(site_config.collect(target, saved) == saved)
         postgres["host"] = "postgres"
+        postgres["mode"] = "bundled"
         invalid = self.site.parent / "bundled-tls-mismatch"
         with self.assertRaises(site_config.SiteImportError):
             self.generate(source, invalid.name)

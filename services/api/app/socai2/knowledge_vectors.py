@@ -56,10 +56,29 @@ class Vectors:
 
     async def embed(self, texts):
         e = self.profile.embedding
-        result = await self.request("embedding", "POST", "", {
-            "model": e.model, "input": texts, "truncate": False, "options": e.options})
-        vectors = result.get("embeddings")
-        if result.get("model") != e.model or not isinstance(vectors, list) or len(vectors) != len(texts):
+        body = {"model": e.model, "input": texts}
+        if e.protocol == "openai":
+            body["encoding_format"] = "float"
+        else:
+            body.update(truncate=False, options=e.options)
+        result = await self.request("embedding", "POST", "", body)
+        if not isinstance(result, dict) or result.get("model") != e.model:
+            raise SourceUnavailable("knowledge_embedding_response_mismatch")
+        if e.protocol == "openai":
+            rows = result.get("data")
+            if (not isinstance(rows, list) or len(rows) != len(texts)
+                    or any(not isinstance(row, dict) or type(row.get("index")) is not int for row in rows)
+                    or {row["index"] for row in rows} != set(range(len(texts)))):
+                raise SourceUnavailable("knowledge_embedding_response_mismatch")
+            vectors = [row.get("embedding") for row in sorted(rows, key=lambda row: row["index"])]
+            usage = result.get("usage")
+            prompt_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+            if type(prompt_tokens) is not int or prompt_tokens < 0:
+                prompt_tokens = None
+        else:
+            vectors = result.get("embeddings")
+            prompt_tokens = result.get("prompt_eval_count")
+        if not isinstance(vectors, list) or len(vectors) != len(texts):
             raise SourceUnavailable("knowledge_embedding_response_mismatch")
         for vector in vectors:
             if (not isinstance(vector, list) or len(vector) != e.dimension
@@ -68,12 +87,22 @@ class Vectors:
         self.calls[-1].update(model=e.model, dimension=e.dimension, input_count=len(texts),
             input_sha256=[hashlib.sha256(t.encode()).hexdigest() for t in texts],
             vector_sha256=[hashlib.sha256(json.dumps(v).encode()).hexdigest() for v in vectors],
-            prompt_tokens=result.get("prompt_eval_count"))
+            prompt_tokens=prompt_tokens)
         return vectors
 
     @property
     def collection(self):
         return "/collections/" + self.profile.vector.collection
+
+    def check_space(self, info):
+        value = info
+        for key in ("result", "config", "params", "vectors"):
+            if not isinstance(value, dict):
+                raise SourceUnavailable("knowledge_collection_space_mismatch")
+            value = value.get(key)
+        if (not isinstance(value, dict) or value.get("size") != self.profile.embedding.dimension
+                or value.get("distance") != "Cosine"):
+            raise SourceUnavailable("knowledge_collection_space_mismatch")
 
     async def check(self, *, create=False):
         info = await self.request("vector", "GET", self.collection, absent=create)
@@ -81,9 +110,7 @@ class Vectors:
             await self.request("vector", "PUT", self.collection,
                 {"vectors": {"size": self.profile.embedding.dimension, "distance": "Cosine"}})
             return
-        vector = info.get("result", {}).get("config", {}).get("params", {}).get("vectors", {})
-        if vector.get("size") != self.profile.embedding.dimension or vector.get("distance") != "Cosine":
-            raise SourceUnavailable("knowledge_collection_space_mismatch")
+        self.check_space(info)
 
     async def put(self, points):
         result = await self.request("vector", "PUT", self.collection + "/points?wait=true", {"points": points})

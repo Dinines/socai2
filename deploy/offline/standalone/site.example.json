@@ -27,21 +27,28 @@
     "extra_allowed_hosts": []
   },
   "connections": {
+    "knowledge": {"enabled": false, "profile": null},
+    "graph": {"enabled": false, "profile": null},
     "postgres": {
+      "mode": "bundled",
       "host": "postgres", "port": 5432, "options": {"sslmode": "disable"}, "sslmode_environment": ["http", "dispatcher", "fusion", "ueba"],
       "tls_environment": {"http": {}, "dispatcher": {}, "fusion": {}, "ueba": {}}
     },
     "redis": {
+      "mode": "bundled",
       "scheme": "redis", "host": "redis", "port": 6379, "username": "", "options": {},
       "databases": {"fusion": 2, "dispatcher": 3}
     },
-    "clickhouse": {"host": "clickhouse", "port": 9000},
+    "clickhouse": {"mode": "bundled", "host": "clickhouse", "port": 9000},
     "kafka": {
+      "mode": "bundled",
+      "public_listener": {"bind_address": "0.0.0.0", "port": 9092, "advertised_host": null},
       "transport": {"KAFKA_BOOTSTRAP_SERVERS": "kafka:9092", "KAFKA_SECURITY_PROTOCOL": "PLAINTEXT", "AISOC_ALLOW_CLEARTEXT_KAFKA": "true"},
       "topics": {"alerts.raw": "socai2.alerts.raw", "alerts.fused": "socai2.alerts.fused", "raw_events": "socai2.raw_events", "ueba.anomalies": "socai2.ueba.anomalies"},
       "groups": {"fusion": "socai2-fusion", "ueba": "socai2-ueba"}
     },
     "llm_gateway": {
+      "mode": "bundled",
       "OPENAI_BASE_URL": "http://litellm:4000/v1", "OPENAI_MODEL": "aisoc-investigation",
       "SOCAI2_MODEL_PROTOCOL": "chat_completions", "SOCAI2_MODEL_SCHEMA_PROFILE": "vllm_grammar_v1",
       "request_timeout_seconds": 300
@@ -50,7 +57,7 @@
     "workbench": {"host": "0.0.0.0", "port": 4177}
   },
   "credentials": {
-    "database_roles": {"owner": null, "reader": null, "writer": null, "ueba_owner": null, "ueba": null, "lake_admin": null, "lake_reader": null, "lake_writer": null},
+    "database_roles": {"owner": null, "lake_admin": null},
     "redis_password": null, "kafka": {}, "gateway_master_key": null, "upstream_api_key": null,
     "application": {"AISOC_CREDENTIAL_KEY": null, "SECRET_KEY": null, "JWT_SECRET": null, "METRICS_TOKEN": null, "REALTIME_INTERNAL_TOKEN": null, "AISOC_REALTIME_JWT_SECRET": null}
   }

@@ -108,8 +108,8 @@ class SiteUpdateTests(TestCase):
     def test_fresh_unified_site_preserves_supplied_secrets(self):
         source = configure.load(fixture.STANDALONE / "site.example.json")
         supplied = "fixture-'quoted\\password$literal\\"
-        source["credentials"]["database_roles"]["writer"] = supplied
-        source["credentials"]["database_roles"]["lake_reader"] = supplied
+        source["credentials"]["database_roles"]["owner"] = supplied
+        source["credentials"]["database_roles"]["lake_admin"] = supplied
         source["credentials"]["upstream_api_key"] = supplied
         source["credentials"]["redis_password"] = supplied
         target = self.site.parent / "new-site"

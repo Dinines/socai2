@@ -485,6 +485,15 @@ def collect(site, original, *, expected_site=None):
         ),
     )
     llm["request_timeout_seconds"] = int(gateway["AISOC_LITELLM_REQUEST_TIMEOUT"])
+    original_gateway = config.get("connections", {}).get("llm_gateway", {})
+    if "mode" in original_gateway:
+        llm["mode"] = original_gateway["mode"]
+    for key, variable in (
+        ("alias", "OPENAI_MODEL"),
+        ("protocol", "SOCAI2_MODEL_PROTOCOL"),
+        ("schema_profile", "SOCAI2_MODEL_SCHEMA_PROFILE"),
+    ):
+        same("model." + key, policy["model"][key], llm[variable])
     application = same(
         "application.credentials",
         *({k: env[s][k] for k in APPLICATION_SECRETS} for s in ("http", "dispatcher")),
@@ -524,19 +533,27 @@ def collect(site, original, *, expected_site=None):
         config["project"],
     )
     same("workbench.tenant_id", upstream["tenant_id"], config["tenant_id"])
+    if "mode" in original.get("connections", {}).get("postgres", {}):
+        postgres["mode"] = original["connections"]["postgres"]["mode"]
+    if "mode" in original.get("connections", {}).get("redis", {}):
+        redis["mode"] = original["connections"]["redis"]["mode"]
+    clickhouse = same("clickhouse.connection", *lake)
+    if "mode" in original.get("connections", {}).get("clickhouse", {}):
+        clickhouse["mode"] = original["connections"]["clickhouse"]["mode"]
+    kafka = {
+        "transport": transport, "topics": topics,
+        "groups": {s: env[s]["KAFKA_CONSUMER_GROUP"] for s in ("fusion", "ueba")},
+    }
+    for key in ("mode", "public_listener"):
+        if key in original.get("connections", {}).get("kafka", {}):
+            kafka[key] = original["connections"]["kafka"][key]
     config.update(
         schema_version=SCHEMA_VERSION,
         connections={
             "postgres": postgres,
             "redis": redis,
-            "clickhouse": same("clickhouse.connection", *lake),
-            "kafka": {
-                "transport": transport,
-                "topics": topics,
-                "groups": {
-                    s: env[s]["KAFKA_CONSUMER_GROUP"] for s in ("fusion", "ueba")
-                },
-            },
+            "clickhouse": clickhouse,
+            "kafka": kafka,
             "llm_gateway": llm,
             "investigation_http": {"base_url": upstream["base_url"]},
             "workbench": {"host": bench["host"], "port": bench["port"]},
@@ -550,6 +567,20 @@ def collect(site, original, *, expected_site=None):
             "application": application,
         },
     )
+    from site_knowledge import collect_group
+
+    knowledge = collect_group(site, original, env["dispatcher"])
+    if knowledge is not None:
+        config["connections"]["knowledge"] = knowledge
+    from site_graph import collect_group as collect_graph
+
+    graph = collect_graph(site, original, env["dispatcher"])
+    if graph is not None:
+        config["connections"]["graph"] = graph
+    from site_kafka import PUBLIC_ENV, public_environment
+
+    same("kafka.public_compose_values", {key: env["compose"][key] for key in PUBLIC_ENV if key in env["compose"]},
+         public_environment(config))
     return config
 
 

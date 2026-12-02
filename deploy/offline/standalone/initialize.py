@@ -18,14 +18,33 @@ def pg_password_literal(value):
 
 
 def initialize(site, *, dlq_only=False):
-    from site_config import read_env
-    from site_update import require_bundled_initialization
+    from site_config import require
+    from site_kafka import compose_environment as verified_compose_environment
+    from site_kafka import compose_files
+    from site_update import (
+        POSTGRES_COMPLETE,
+        POSTGRES_START,
+        postgres_initialization_state,
+        require_bundled_initialization,
+    )
 
     site = Path(site).resolve()
-    cfg = require_bundled_initialization(site)
+    component = "postgres" if dlq_only and any((site / name).exists() for name in (POSTGRES_START, POSTGRES_COMPLETE)) else "all"
+    cfg = require_bundled_initialization(site, component=component)
+    if dlq_only and component == "postgres":
+        require(postgres_initialization_state(site, cfg) == "complete", "initialization.postgres_incomplete")
     # Compose gives the parent environment precedence over --env-file. Bind all
     # interpolation variables to the checked site before creating any receipts.
-    compose_environment = {**os.environ, **read_env(site, "compose.env")}
+    compose_environment = {**os.environ, **verified_compose_environment(cfg, site, HERE)}
+    selected_compose = compose_files(cfg, HERE)
+    maintenance_profile = None
+    docker = ["docker"]
+    if component == "postgres":
+        from initialize_files import native_installer
+
+        maintenance_profile = native_installer().load_profile(site / "database-install.toml")
+        require(maintenance_profile["transport"] == "docker_socket", "initialization.pg_profile_transport")
+        docker += ["--context", maintenance_profile["psql_argv"][2]]
     roles, database, ueba = cfg["roles"], cfg["database"], cfg["ueba_database"]
     records = site / "receipts"
     if dlq_only:
@@ -35,12 +54,11 @@ def initialize(site, *, dlq_only=False):
         with (records / "initialization-start.json").open("x") as stream:
             json.dump({"project": cfg["project"], "database": database}, stream)
     compose = [
-        "docker",
+        *docker,
         "compose",
         "--env-file",
         site / "compose.env",
-        "-f",
-        HERE / "compose.yaml",
+        *(arg for path in selected_compose for arg in ("-f", path)),
     ]
 
     def step(label, command, *, data=None, extra_env=None):
@@ -89,7 +107,7 @@ def initialize(site, *, dlq_only=False):
         or step(
             "postgres-project",
             [
-                "docker",
+                *docker,
                 "inspect",
                 "--format",
                 '{{index .Config.Labels "com.docker.compose.project"}}',
@@ -100,10 +118,22 @@ def initialize(site, *, dlq_only=False):
     ):
         raise SystemExit("Selected project has no matching PostgreSQL container")
     profile = site / "database-install.toml"
+    if component == "postgres":
+        require(container == maintenance_profile["psql_argv"][5], "initialization.pg_profile_container")
+        origin = step("postgres-site", [*docker, "inspect", "--format",
+            '{{index .Config.Labels "org.socai2.site-directory"}}', container])
+        require(origin == str(site), "initialization.pg_profile_site")
+        sources = step("postgres-compose-source", [*docker, "inspect", "--format",
+            '{{index .Config.Labels "com.docker.compose.project.config_files"}}', container])
+        require([str(Path(path).resolve()) for path in sources.split(",")]
+                == [str(path.resolve()) for path in selected_compose], "initialization.pg_compose_source")
 
     def ensure_dlq():
-        with profile.open("rb") as stream:
-            install_config = tomllib.load(stream)
+        if maintenance_profile is not None:
+            install_config = maintenance_profile
+        else:
+            with profile.open("rb") as stream:
+                install_config = tomllib.load(stream)
         writer = install_config["analysis_ingress"]
         if (
             install_config["database"],

@@ -1,8 +1,6 @@
-# socai2 单机离线配置与新装
+# socai2 单机服务配置参考
 
-本套介质运行 Fusion、UEBA、调查 HTTP、dispatcher、LiteLLM 和 4177。内置 PostgreSQL、Redis、ClickHouse、Kafka、ZooKeeper 使用同一 Compose 项目的独立卷。站点对外发布调查 HTTP 和 4177 的配置端口，样例绑定宿主回环。推理和 tokenizer 由选定的内网端点提供。
-
-**先核手中介质的版本。** `20261129t134730944847z-amd64`（U4，`51963fa4`）的新装 PostgreSQL 仍自动生成服务端证书、使用 TLS。本稿的账号密码直连默认值属于后续 U5 新装改动。现场以所选介质的 `manifest.json`、`deployment/compose.yaml` 和 `deployment/site.example.json` 为准。
+现场部署、验证及清理请使用[离线部署指南](../../../docs/operations/offline-deployment-steps.md)。以下保留各服务的配置合同及既有升级命令的技术说明。本页使用单个 `-f` 的示例适用于部署记录仅列一个 Compose 文件的站点。启用 Kafka 宿主监听时，启动、诊断、升级和清理均使用[部署指南第 2 节](../../../docs/operations/offline-deployment-steps.md#2-导入介质并生成整套配置)的 `select_compose`、`dc` 及文件顺序核对命令。
 
 ### 必须配置的项目
 
@@ -25,38 +23,24 @@
 
 手动部署先核所持介质，再按当前站点选择探测或新装。应用逐项启动，首次失败时保留现场并记录原因。[已有依赖的探测命令](#保留基础服务时的启动前探测) · [各服务的部署顺序与通过条件](#各服务的部署顺序与通过条件)
 
-### 一键部署或按服务执行
+### 现场执行入口
 
-**当前交付状态。** U4 可以按第 1 至第 3 节逐服务安装，配置与空库初始化需要宿主 Python 3.11+。下列两个入口是 U7 的部署约定，目前还不能运行。准备机访问官方镜像源时代理返回 HTTP 503，已找到 Linux amd64 Python 缓存，尚缺可核验的 Docker CLI/Compose 安装工具来源。无宿主 Python 的完整安装还未实跑。
-
-在全新站点使用本套内置数据库时，先在 Linux 宿主选用可访问本机 Docker daemon 的账号，确认本机 Docker/Compose 可用。介质、站点和输入文件使用**绝对路径**，因为安装工具和服务容器要读取同一目录。站点目录由安装器创建，输入文件放在介质和站点目录外。用文本编辑器按下节填写。
+在目标 Linux x86-64 主机上，用部署账号执行以下命令。第一条应返回 Docker 服务端版本，第二条应返回 Compose 版本。任一命令失败就停在此处，记录命令和错误。
 
 ```sh
-export MEDIA=/srv/socai2/media
-export SITE=/srv/socai2/site
-export INPUT=/srv/socai2/site-input.json
-umask 077
-test ! -e "$INPUT" && cp "$MEDIA/deployment/site.example.json" "$INPUT"
-vi "$INPUT"
+docker version --format '{{.Server.Version}}'
+docker compose version
 ```
 
-**一键新装**运行全部阶段，首个失败会中止。
+| 现场要做什么 | 可直接执行的入口 |
+| --- | --- |
+| 验收业务介质、导入镜像 | 在 r2 业务包根目录执行第 1 节的校验与 `docker image load`。 |
+| 新建或维护站点配置 | 按操作单第 4–5 步加载 Python 镜像，运行 `site_python`。 |
+| 从空库部署 | 校验含 `deployment/initialize.sh` 的交付目录，逐个启动五项依赖，在宿主运行 shell 入口，看到完成标记后继续六个应用。只有旧 r2 时停在介质检查。 |
+| 复用数据库和队列 | 使用原站点配置与原 Compose，先执行下方的只读探测。按配置表核库、角色、表和 Topic 后，再逐项启动所需应用。[保留基础服务时的启动前探测](#保留基础服务时的启动前探测) |
+| 只升级六个应用镜像 | 第 6 节负责选择和校验镜像、逐服务启动及原案读回。原整段自动升级的第 05、07 步使用宿主 Python。Python 补充包提供单独的镜像核对命令和第 18 步读回命令。[版本升级](#6-版本升级) |
 
-```sh
-sh "$MEDIA/deployment/deploy.sh" --site "$SITE" --config "$INPUT"
-```
-
-**分步新装**一次运行一个阶段，每次核对通过再继续。以下命令列出全部阶段，然后仅运行介质校验。
-
-```sh
-sh "$MEDIA/deployment/step.sh" --list
-stage() { sh "$MEDIA/deployment/step.sh" "$1" --site "$SITE" --config "$INPUT"; }
-stage media-check
-```
-
-介质校验通过后分别执行 `stage media-import` 和 `stage site-config`。再按下表每一行的阶段名执行，例如 `stage postgres`、`stage redis`。某个阶段返回非零就停下，记录输出中指明的失败步骤。查看服务状态和错误的方法在表后。
-
-按 U7 设计，独立安装工具会提供 Python、Docker CLI 和 Compose。工具将按现场操作账号的 UID/GID 访问本机 Docker socket。准备机制作介质时使用 Python，现场宿主执行 shell 入口。
+现场用 Docker Python 生成配置、导出连接和比较回执。空库初始化的 Docker、Compose 及数据库客户端操作由宿主 shell 调度。
 
 ### 先确认现有依赖
 
@@ -107,7 +91,7 @@ kept_dc exec -T postgres sh -ec 'pg_isready -U "$POSTGRES_USER" -d postgres -t 5
 | 服务端口开放，但认证失败、库或 Topic 不匹配、探针超时 | 停在该依赖，记录服务名、失败探针和错误，核对 `site.json` 及该服务状态。 |
 | 找不到依赖容器，或发现已有同名卷 | 核对项目、原 Compose 文件、卷和外部依赖地址。只有明确是空白的新项目才走第 2 节建库。 |
 
-例如，确认五项依赖均通过探测后，按原站点配置单独部署第一个应用。后续应用依次替换服务名，每一步都核对下表的通过条件。
+原版本重启时，在五项依赖通过后按原站点配置单独启动第一个应用。换新介质并升级六个应用时，先转到末尾[第 6 节「版本升级」](#6-版本升级)，在那里选择和核对镜像后再启动。
 
 ```sh
 kept_dc up -d --no-deps --no-build --pull never --wait --wait-timeout 240 litellm
@@ -159,21 +143,10 @@ dc logs --no-color --tail 80 "$service" > "$diag_dir/$service.log" 2>&1
 python3 deploy/offline/package_images.py --config deploy/offline/images-socai2.toml --with-infrastructure
 ```
 
-U4 使用下列手工命令。宿主需要 Docker、Compose 和可用的 Python 3.11+。`SITE_PYTHON` 填解释器的实际路径。1.42 当时是 Docker 26、Compose 2.27，系统默认 `python3` 为 3.8。U4 新装还调用 `openssl` 为内置 PostgreSQL 生成服务端证书。U5 起新装使用密码并默认关闭 TLS。
+新站点按《Linux x86-64 离线部署操作单》第 1–4 步校验业务介质和 Python 镜像，指定 `MEDIA`、`SITE`、`INPUT` 并定义 `site_python`。在私密输入文件中填写上表所列参数。已有站点升版见第 6 节。
 
 ```sh
-sha256sum -c SHA256SUMS && docker image load -i images.tar
-export MEDIA="$PWD"
-export SITE="$HOME/socai2-42-site"
-export SITE_PYTHON=/absolute/path/to/python3.12
-umask 077
-test ! -e "$HOME/socai2-42-config.json" && cp "$MEDIA/deployment/site.example.json" "$HOME/socai2-42-config.json"
-```
-
-按前文配置表填写私密副本。模板中 `.invalid` 的模型地址和示例模型名须换成现场值。新装的数据库、Redis、网关和应用密钥留 `null` 时生成，提供非空值时沿用。`upstream_api_key` 仅在上游免鉴权时可留空。旧版 `site-42.example.json` 也可用于首次配置，生成后从 `$SITE/site.json` 维护。[必须配置的项目](#必须配置的项目)
-
-```sh
-"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --config "$HOME/socai2-42-config.json" --site "$SITE"
+site_python "$MEDIA/deployment/configure.py" --config "$INPUT" --site "$SITE"
 dc() { docker compose --env-file "$SITE/compose.env" -f "$MEDIA/deployment/compose.yaml" "$@"; }
 dc config --quiet && dc config --services
 ```
@@ -194,14 +167,14 @@ dc config --quiet && dc config --services
 
 ### 已有站点导入及更新统一配置
 
-U7 设计的维护入口是 `deployment/run-tool.sh`。旧站点的导入、编辑后应用和导出原 ClickHouse 连接分别对应 `configure --import-existing`、`configure --apply`、`configure --export-clickhouse-access`。这些操作只处理站点文件。该入口尚待交付，当前介质使用下方 `SITE_PYTHON` 命令。
+已有站点按 Python 补充手册定义 `site_python`，私密目录挂载指向原 `$SITE`。以下命令从介质读取工具，沿用该站点的角色、密码及配置。
 
 未导入的旧站点先执行导入。已有 `socai2.site.v1` 主配置且存在 `receipts/applied-site.json` 的站点可直接进入更新；早期 U1 缺少此基准的站点，应在编辑前重新执行一次导入。修改主配置后显式执行 `--apply`；仅编辑 JSON 不会自动改变服务配置。更新使用当前站点原镜像、证书和运行参数，不调用新装流程。已有 TLS 站点继续使用原介质的 PostgreSQL Compose；使用新版配置工具不表示要切换到新装的无 TLS 服务端。导入和零变更更新不会关闭原 SSL 或删除证书；`project` 与已有密码在本入口中不能更换。迁移到新项目使用新站点流程，密码轮换需另行同步实际依赖，不能只改文件。
 
 ```sh
-"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --import-existing
+site_python "$MEDIA/deployment/configure.py" --site "$SITE" --import-existing
 # 编辑 "$SITE/site.json" 后，生成相应模块的配置文件：
-"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --apply
+site_python "$MEDIA/deployment/configure.py" --site "$SITE" --apply
 ```
 
 导入读取本站已保存的 env、密钥、dispatcher、模型策略和工作台配置，核对调用方一致后更新 `$SITE/site.json`，同时收纳 `runtime` 并独立保存 `receipts/applied-site.json` 基准。首次导入在 `$SITE/receipts/site-before-unified-config.json` 保留原主配置，这些私密文件均为 0600。仅导入不改服务文件。每次更新均从主配置派生，并与最近成功版本核对。早期 U1 的首次补齐要求未编辑的主配置与现有调用文件仍一致；若已经编辑或文件漂移，应先核明并恢复原一致配置，不能把漂移直接当成更新基准。
@@ -248,7 +221,9 @@ start_one postgres &&
 启动命令须成功，五项均应显示 `healthy`。Compose 分别使用 PostgreSQL 的 `pg_isready`、Redis 的 `PING`、ClickHouse 的 `SELECT 1`、ZooKeeper 的就绪探针和 Kafka 的 broker API 检查。遇到缺项、超时或不健康，先记录对应服务的状态与错误，再处理。全部就绪后再执行空库安装。
 
 ```sh
-"$SITE_PYTHON" -B "$MEDIA/deployment/initialize.py" --site "$SITE"
+test -f "$MEDIA/deployment/initialize.sh"
+sh "$MEDIA/deployment/initialize.sh" --site "$SITE"
+test -s "$SITE/receipts/initialized.json"
 ```
 
 安装器在本项目 PG 容器内用已有 `psql` 创建专用 UTF-8 调查空库、UEBA 空库和应用角色，执行正式 `initialize-current`、身份及授权、`fusion-support`、`verify`。随后创建并读取四个 Kafka Topic，按选定保留策略生成湖表、应用 005 并核对 62 列。每步原始输出保存在 `$SITE/receipts`，全部通过后才写入 `initialized.json`。新装中断时先读对应阶段的 `.err` 和 `.out`，保留卷、原任务及现场状态。
@@ -319,13 +294,13 @@ PY
 
 **先定位已有知识。** 上一版 SOCAI 保存了知识原件，并在 `aisoc` 库的 `sting_knowledge` schema 登记文档和索引。旧项目的 `knowledge/` 目录存有采集资料，建库文件位置见该项目 `docs/investigation/reference/local-markdown-ollama-baseline.md`。1.20 的盘点还记录了 ATT&CK、威胁情报和语义记忆向量集合。部署 Case 时，先和后端确认要复用哪一批文档、对应租户和索引版本。
 
-**本包交付范围。** 已发布的 U4 含知识读取代码、调查 PostgreSQL 的 `public.aisoc_kb_documents` 建表和授权 SQL。空库安装后这张表没有知识正文。U4 也未封装向量集合、Qdrant 或 Ollama 镜像、嵌入模型权重。`SOCAI2_SOURCE_KNOWLEDGE_ENABLED` 默认是 `false`。
+**本包交付范围。** r2 含知识读取代码、调查 PostgreSQL 的 `public.aisoc_kb_documents` 建表和授权 SQL。新建的知识表为空。现场启用检索时另备知识数据、向量集合、Qdrant 与嵌入服务及模型权重。`SOCAI2_SOURCE_KNOWLEDGE_ENABLED` 默认是 `false`。
 
 **隔离新站先交付原文。** 将选定的知识源文件作为独立数据包拷到现场，随附文件 SHA-256 清单、来源以及导入所需的文档类型、用途标签和租户对应关系。对 PDF 等附件，已有提取正文也一并交付。目标调查库若已保存这批完整正文分块及元数据，可直接用来重建索引，省去重新解析、导入和分配分块 ID。知识 profile 使用调查 PG 的连接。
 
-1. **确认现场的嵌入模型。** 取得 `deploy/local-investigation/knowledge-profile.json`（调用方模板）和 `deploy/aisoc21/compose.embedding.yml`（Ollama 部署示例）。U4 从同版仓库取，U6 打包清单已将二者列入 `$MEDIA/deployment/source/` 下的同名相对路径，完整新包尚未发布。模板为 `qwen3-embedding:0.6b`、1024 维。向现场嵌入服务核对实际模型版本、权重和输出维度。1.42 模板中的 1.43 为 LiteLLM 的调查生成上游。
+1. **确认现场的嵌入模型。** 取得 `deploy/local-investigation/knowledge-profile.json`（调用方模板）和 `deploy/aisoc21/compose.embedding.yml`（Ollama 部署示例）。两份文件都在 r2 的 `$MEDIA/deployment/source/` 下，保留上述相对路径。模板为 `qwen3-embedding:0.6b`、1024 维。向现场嵌入服务核对实际模型版本、权重和输出维度。1.42 模板中的 1.43 为 LiteLLM 的调查生成上游。
 2. **选择集合。** 模型或权重变化，即使输出维度相同，也需用现场嵌入模型重新计算全部选定分块的向量，写入新的 Qdrant 集合，查询也用同一模型。如果无法确认旧向量的生成方式，按重建处理。复用旧集合时，核对同一嵌入模型及影响向量的配置、维度和 Cosine 距离，同时确认目标调查 PG 的租户、分块 ID 和内容哈希都与旧索引对应。
-3. **配置并建索引。** 在 `$SITE/config/knowledge-profile.json` 填 `embedding.url/model/dimension`、`vector.url/collection/api_key_file`。如有 Qdrant 密钥，填容器内可读的密钥文件路径。需导入时，由已有知识管理后端把提取出的正文和元数据交给 `POST /api/v1/kb/ingest`。用导入返回的分块 ID 或库中已有的分块 ID 调 `POST /api/v1/kb/index`，索引端加载所选模型和集合的 profile。这两个入口属于知识管理 API，U4 独立调查 HTTP 未发布它们。
+3. **配置并建索引。** 在 `$SITE/config/knowledge-profile.json` 填 `embedding.url/model/dimension`、`vector.url/collection/api_key_file`。如有 Qdrant 密钥，填容器内可读的密钥文件路径。需导入时，由已有知识管理后端把提取出的正文和元数据交给 `POST /api/v1/kb/ingest`。用导入返回的分块 ID 或库中已有的分块 ID 调 `POST /api/v1/kb/index`，索引端加载所选模型和集合的 profile。这两个入口由知识管理 API 提供。r2 调查 HTTP 可用的接口列在 `$MEDIA/deployment/openapi.json`。
 4. **启用并读回。** 在 `$SITE/site.json` 的 `runtime["dispatcher.env"]` 设 `SOCAI2_SOURCE_KNOWLEDGE_ENABLED="true"`、`SOCAI2_KNOWLEDGE_PROFILE="/app/config/knowledge-profile.json"`。把嵌入及向量服务的内网主机加入 `model.extra_allowed_hosts`，按第 1 节应用配置并重建受影响服务。用本站一份已知文档做一次语义查询，核对命中预期分块，且能按同一租户和分块 ID 从 PG 读回相符的正文与内容哈希。
 
 ### Neo4j 图数据库
@@ -347,11 +322,11 @@ PY
 }
 ```
 
-U4 调查镜像带有图读取和迁移代码。Neo4j 服务端、图数据及独立 schema YAML 均未收入 U4。U6 打包清单已增加 `$MEDIA/deployment/source/schemas/graph-schema.yaml`。启用前由图服务方按同版 schema 准备库、约束和本站数据。用配置的账号执行 `RETURN 1` 确认连通，再选一个本站已知账号，核其 `Identity.tenant_id` 与 `external_id` 及已有的 `Employee-[:AUTHENTICATES_AS]->Identity` 关系。调查使用专用只读会话。
+r2 调查镜像带有图读取和迁移代码，图结构在 `$MEDIA/deployment/source/schemas/graph-schema.yaml`。Neo4j 服务端和图数据由现场提供。启用前由图服务方按同版 schema 准备库、约束和本站数据。用配置的账号执行 `RETURN 1` 确认连通，再选一个本站已知账号，核其 `Identity.tenant_id` 与 `external_id` 及已有的 `Employee-[:AUTHENTICATES_AS]->Identity` 关系。调查使用专用只读会话。
 
 ### 接入已有 SpiritHub
 
-U4 交付调查服务和接口合同，平台继续使用已有 SpiritHub API 与 Web。浏览器访问 SpiritHub，Web 将同源的 `/api/v1/socai2/` 转给平台 API，再由平台 API 转给调查 HTTP。
+r2 交付调查服务和接口合同，平台继续使用已有 SpiritHub API 与 Web。浏览器访问 SpiritHub，Web 将同源的 `/api/v1/socai2/` 转给平台 API，再由平台 API 转给调查 HTTP。
 
 SpiritHub 已有自己的案例知识库，以平台 PostgreSQL 保存文档、`knowledge-data` 保存附件、OpenSearch 提供检索。如果现场还要恢复平台案例库，由平台方按父项目 `docs/案例知识库运行手册.md` 交付对应 `bundle/`，默认位置是 `offline/knowledge/cases/bundle/`。下表的 HTTP 配置负责转发调查请求。Case 调查所用的知识原文和 Qdrant 集合按上节准备。
 
@@ -391,3 +366,673 @@ dc up -d --no-deps --no-build --pull never --wait --wait-timeout 120 workbench
 1. 核原行为、告警的 ACK 及冻结输入。对每个已收坐标单独读取 Kafka 原记录校对，并核调查库是否已有该告警；新建案前先查同一业务批次的原回执。
 2. 对已中断的 Fusion，仅停止该服务并核其原消费组已退出。分别核原两条消息所在分区的已提交位点、最早和末尾位点。已有有效提交点就沿用。首次启动若从未提交，程序会从末尾读取；仅当原 ACK 正是该分区唯一待处理首条时，为其中这一个缺位点的分区设置到 ACK 本身。用 `kafka-consumer-groups --describe` 复核，再启动 Fusion。该操作按 Topic、分区和消费组限定，保留 UEBA 自己的位点。
 3. 用 `dc start fusion` 恢复原容器，核 `/readyz` 和消费组。按原行为 ACK 的坐标读取拒收表，按原告警 ID 读取告警、关联事件和首轮任务。一旦发现新错误，记录并停在该步。对成功产生调查记录的批次，沿用第 4 节执行 Case 及 HTTP／4177 读回。
+
+## 6. 版本升级
+
+### 6.1 确定范围，收下新介质
+
+本章适用于已采用 `site.json`、保留原 PostgreSQL、Redis、ClickHouse、ZooKeeper 和 Kafka 的站点。先完成前文的[保留服务探测](#保留基础服务时的启动前探测)。已通过探测并停在镜像选择处的站点，可以从本章接续。站点若需要数据库迁移或更换这五个基础镜像，先确认该版本提供的迁移步骤。本章的六项应用升级沿用原项目、原 Compose、原密码、库和订阅组。
+
+| 启动顺序 | Compose 服务 / 清单键 | `site.json → runtime → compose.env` 的字段 | 启动后的最小检查 |
+| --- | --- | --- | --- |
+| 1 | `litellm` | `IMG_LITELLM` | 网关存活，调查别名存在，计量返回配置的窗口 |
+| 2 | `investigation-http` | `IMG_INVESTIGATION_HTTP` | `/readyz` 及告警列表可读 |
+| 3 | `ueba` | `IMG_UEBA` | `/readyz`，原订阅组能分到分区 |
+| 4 | `fusion` | `IMG_FUSION` | `/readyz`，沿用原组及原告警位点 |
+| 5 | `dispatcher` | `IMG_DISPATCHER` | 进程运行，使用原调度配置 |
+| 6 | `workbench`（4177） | `IMG_WORKBENCH` | `/viewer/` 与同一既有 Case 可读 |
+
+在准备机将完整交付目录传到站点的新目录。`LOCAL_MEDIA` 取本地已验包目录，`TARGET` 取 SSH 别名，`RELEASE` 取交付目录名。仅修订手册时，目录名使用 `-manual-r1`、`-manual-r2` 等后缀，镜像标签和清单沿用原批次。若现场已有前一份已验介质，赋给 `PREVIOUS_RELEASE` 供 rsync 复制相同文件。1.42 本次使用 `TARGET=socai2-42`、`PREVIOUS_RELEASE=20261130t073821731313z-amd64-manual-r1`，上传 r2 到独立目录。
+
+```sh
+set -eu
+RELEASE=$(basename "$LOCAL_MEDIA")
+ssh "$TARGET" "mkdir -m 700 socai2-delivery-$RELEASE"
+set --
+if [ -n "${PREVIOUS_RELEASE:-}" ]; then set -- "--copy-dest=../socai2-delivery-$PREVIOUS_RELEASE"; fi
+rsync -rtc --stats "$@" -e 'ssh -o BatchMode=yes -o UpdateHostKeys=no' \
+  "$LOCAL_MEDIA/" "$TARGET:socai2-delivery-$RELEASE/"
+```
+
+上传后可逐块在目标机的同一个 Bash 会话执行，也可直接用 [6.6 的命令文件](#66-通过-ssh-执行并记录每一步)。`SITE` 是原站点，`MEDIA` 是新介质，`SITE_PYTHON` 是原站点的 Python 3.11+。`PREVIOUS_CHECKS` 指向含原始 `group-*-before.txt` 的目录，`CASE_BATCH` 指向原案回执。逐块操作时先设这些变量及 `RELEASE`。1.42 使用 `SITE="$HOME/socai2-42-site"`、`PREVIOUS_CHECKS="$SITE/receipts/manual-rehearsal-20261130t024050888829z-amd64"`、`CASE_BATCH="$SITE/receipts/upgrade-20261129t064449294016z-amd64"`，`RESUME_AUDIT="$SITE/receipts/manual-upgrade-20261130t073821731313z-amd64-manual-r1"`。完整升级留空 `RESUME_AUDIT`。
+
+```bash
+set -euo pipefail
+umask 077
+# STEP 01-site-parameters
+: "${SITE:?原站点}" "${RELEASE:?新介质批次}"
+MEDIA=${MEDIA:-"$HOME/socai2-delivery-$RELEASE"}
+if [ -z "${SITE_PYTHON:-}" ]; then SITE_PYTHON=$(cat "${PREVIOUS_CHECKS:?原回执}/site-python.path"); fi
+"$SITE_PYTHON" -B -c 'import sys; sys.exit(sys.version_info < (3,11))'
+# PASS
+```
+
+从第 08 或 12 步接续时，先核上批的完成记录、配置和镜像。第 12 步接续保留已健康的网关和调查 HTTP，重新读取两组和四个 Topic 的快照并完成位点比对。遇错停在当前步骤，使用 `kept_dc ps --all` 查状态，失败服务日志只存现场。
+
+```bash
+# STEP 02-verify-revised-media
+: "${MEDIA:?新介质}" "${SITE:?原站点}" "${SITE_PYTHON:?本站解释器}"
+cd "$MEDIA"
+sha256sum -c SHA256SUMS
+if [ -z "${RESUME_AUDIT:-}" ]; then docker image load -i images.tar; fi
+# PASS
+```
+
+### 6.2 保留原站点，选择六个应用镜像
+
+先找原项目和原 Compose。下列命令适用于本套单 Compose 文件部署。在干净的终端运行，避免其他站点导出的 `IMG_*` 或 `SITE_DIR` 覆盖本站文件。核对原项目中五个保留容器的镜像、启动时间和挂载，保存原配置作为比较基准。应用存在时，后续单服务启动命令会按选定镜像重建对应容器。
+
+```bash
+# STEP 04-restore-saved-baseline
+site_value() {
+  "$SITE_PYTHON" -B -c 'import json, sys
+v = json.load(open(sys.argv[1]))
+for key in sys.argv[2:]: v = v[key]
+print(v)' "$SITE/site.json" "$@"
+}
+SITE_PROJECT=$(site_value project)
+pg=$(docker ps -q --filter "label=com.docker.compose.project=$SITE_PROJECT" --filter label=com.docker.compose.service=postgres)
+SITE_COMPOSE=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$pg")
+test -f "$SITE_COMPOSE"
+kept_dc() { docker compose -p "$SITE_PROJECT" --env-file "$SITE/compose.env" -f "$SITE_COMPOSE" "$@"; }
+kept_dc config --quiet
+UPGRADE=$(mktemp -d "$SITE/receipts/app-upgrade.XXXXXXXX")
+export SITE MEDIA SITE_PYTHON UPGRADE
+infra_state() (
+  set -o pipefail
+  local service cid metadata
+  for service in postgres redis clickhouse zookeeper kafka; do
+    cid=$(kept_dc ps -q "$service") || return 1
+    [[ -n "$cid" && "$cid" != *$'\n'* ]] || return 1
+    metadata=$(docker inspect -f '{{.Id}} {{.Image}} {{.Config.Image}} {{.State.StartedAt}} {{.State.Health.Status}}' "$cid") || return 1
+    printf '%s ' "$metadata" || return 1
+    docker inspect -f '{{range .Mounts}}{{println (printf "%s:%s:%s" .Type .Source .Destination)}}{{end}}' "$cid" |
+      LC_ALL=C sort | awk 'length { printf "%s ", $0 } END { print "" }' || return 1
+  done
+)
+infra_same() {
+  test -s "$1" && test -s "$2" || return 1
+  if cmp -s "$1" "$2"; then return 0; fi
+  # 对照保留的快照时按容器归组，逐项核实挂载。
+  LC_ALL=C awk '
+    {
+      side = (FILENAME == ARGV[1]) ? 1 : 2
+      id = $1
+      if (NF < 5 || ++seen[side, id] != 1) invalid = 1
+      rows[side]++
+      meta = $2 SUBSEP $3 SUBSEP $4 SUBSEP $5
+      if (side == 1) saved[id] = meta
+      else if (!(id in saved) || saved[id] != meta) changed = 1
+      for (i = 6; i <= NF; i++) {
+        if ($i !~ /^(bind|volume|tmpfs|image|npipe|cluster):[^[:space:]]*:\/[^[:space:]]*$/) invalid = 1
+        mounts[id, $i] += (side == 1 ? 1 : -1)
+      }
+    }
+    END {
+      if (invalid || rows[1] != 5 || rows[2] != 5) exit 2
+      for (k in mounts) if (mounts[k] != 0) changed = 1
+      exit (changed ? 1 : 0)
+    }
+  ' "$1" "$2"
+}
+resume_step=0
+if [ -n "${RESUME_AUDIT:-}" ]; then
+  grep -Eq ' PASS 07-effective-images-and-retained-files$' "$RESUME_AUDIT/stages.log"
+  case "$(tail -n 1 "$RESUME_AUDIT/stages.log")" in
+    *' EXIT 08-upstream-model-list 16') resume_step=8 ;;
+    *' EXIT 12-original-queue-and-lag 0')
+      resume_step=12
+      for step in 08-upstream-model-list 09-start-litellm 10-gateway-alias-and-tokenizer 11-start-http-and-read-alert-list; do
+        grep -Fq " PASS $step" "$RESUME_AUDIT/stages.log"
+      done
+      if grep -Eq ' PASS 12-| START 13-' "$RESUME_AUDIT/stages.log"; then exit 1; fi ;;
+    *) echo '回执与所选停点不符' >&2; exit 1 ;;
+  esac
+  paths="$RESUME_AUDIT/parameter-paths.private"
+  test "$(sed -n '1p' "$paths")" = "$SITE"
+  test "$(sed -n '2p' "$paths")" = "$SITE_PROJECT"
+  test "$(sed -n '3p' "$paths")" = "$SITE_COMPOSE"
+  test "$(sed -n '4p' "$paths")" = "$SITE_PYTHON"
+  old_media=$(sed -n '5p' "$paths")
+  saved=$(cat "$RESUME_AUDIT/upgrade-directory.path")
+  cmp "$old_media/manifest.json" "$MEDIA/manifest.json"
+  cmp "$old_media/images.tar" "$MEDIA/images.tar"
+  pending=(ueba fusion dispatcher workbench)
+  if [ "$resume_step" = 8 ]; then pending+=(litellm investigation-http); fi
+  apps=$(kept_dc ps --all --quiet "${pending[@]}")
+  test -z "$apps"
+  cp "$saved"/{infra.before,site.before.json,application-images.tsv,retained.sha256} "$UPGRADE/"
+else
+  infra_state > "$UPGRADE/infra.before"
+  awk 'NF < 6 || $5 != "healthy" {exit 1} END {if (NR != 5) exit 1}' "$UPGRADE/infra.before"
+  cp "$SITE/site.json" "$UPGRADE/site.before.json"
+  chmod 600 "$UPGRADE/site.before.json"
+  (cd "$SITE" && sha256sum db-credentials.json {postgres,redis,clickhouse,http,dispatcher,fusion,ueba,gateway}.env topics.json \
+    clickhouse-access/lake_{reader,writer}.env && find config dispatch-secrets workbench -type f -exec sha256sum {} + && \
+    if [ -d tls ]; then find tls -type f -exec sha256sum {} +; fi) > "$UPGRADE/retained.sha256"
+fi
+# PASS
+```
+
+完整升级从 `manifest.json → images → 服务名` 取新标签和配置摘要。每个标签在 `images.tar/index.json` 中对应一份平台镜像清单，该清单的 `config.digest` 指向配置。下面核实两份内容的 SHA-256、引用关系和目标平台。Docker 29 的 containerd 存储可返回镜像清单 ID，Docker 26 的本站存储返回配置 ID。两种值都须属于**该服务、该标签、该平台**已经核实的这对摘要。六项全部通过后才写原站点配置。从既有停点接续时，复用六项回执并进入 6.3。
+
+```bash
+if [ -z "${RESUME_AUDIT:-}" ]; then
+# STEP 05-select-app-images
+"$SITE_PYTHON" -B - <<'PY'
+import hashlib, json, os, subprocess, tarfile, tempfile
+from pathlib import Path
+
+site, media, log = (Path(os.environ[k]) for k in ("SITE", "MEDIA", "UPGRADE"))
+cfg = json.loads((log / "site.before.json").read_bytes())
+if cfg != json.loads((site / "receipts/applied-site.json").read_bytes()):
+    raise SystemExit("原站点有待应用的修改")
+images = json.loads((media / "manifest.json").read_bytes())
+services = ("litellm", "investigation-http", "ueba", "fusion", "dispatcher", "workbench")
+tags = cfg["runtime"]["compose.env"]
+def read_blob(archive, descriptor, service):
+    digest = descriptor["digest"]
+    algorithm, hex_digest = digest.split(":", 1)
+    if algorithm != "sha256" or len(hex_digest) != 64:
+        raise SystemExit("归档摘要格式异常 " + service)
+    content = archive.extractfile("blobs/sha256/" + hex_digest).read()
+    if len(content) != descriptor["size"] or hashlib.sha256(content).hexdigest() != hex_digest:
+        raise SystemExit("归档内容与摘要不符 " + service)
+    return json.loads(content)
+
+with tarfile.open(media / "images.tar", "r:") as archive, (log / "application-images.tsv").open("x") as receipt:
+    index = json.load(archive.extractfile("index.json"))["manifests"]
+    for service in services:
+        key = "IMG_" + service.upper().replace("-", "_")
+        item = images["images"][service]
+        tag = item["tag"]
+        matches = [ref for ref in index if ref.get("annotations", {}).get("io.containerd.image.name", "")
+                   .removeprefix("docker.io/") == tag.removeprefix("docker.io/")]
+        if len(matches) != 1:
+            raise SystemExit("归档中未找到唯一标签 " + tag)
+        ref = matches[0]
+        manifest = read_blob(archive, ref, service)
+        config = read_blob(archive, manifest["config"], service)
+        config_digest, manifest_digest = manifest["config"]["digest"], ref["digest"]
+        platform = config["os"] + "/" + config["architecture"]
+        if config_digest != item["config_digest"] or platform != images["platform"]:
+            raise SystemExit("归档配置或平台与交付清单不符 " + service)
+        actual_id, actual_platform = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", tag],
+            text=True).split()
+        if actual_platform != platform or actual_id not in (config_digest, manifest_digest):
+            raise SystemExit("本地镜像与已核实的两种摘要或平台不符 " + service)
+        print(service, key, tags[key], tag, config_digest, manifest_digest, sep="\t", file=receipt)
+        print(service, tag, actual_id, actual_platform)
+        tags[key] = tag
+with tempfile.NamedTemporaryFile(mode="w", dir=site, delete=False) as tmp:
+    json.dump(cfg, tmp, ensure_ascii=False, indent=2)
+    tmp.write("\n")
+    tmp.flush()
+    os.fsync(tmp.fileno())
+os.replace(tmp.name, site / "site.json")
+PY
+"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --apply
+# PASS
+fi
+```
+
+### 6.3 启动前逐项核对
+
+`--apply` 成功后，核对最终生效的 Compose 配置。六个应用须选中新清单标签；五个基础服务须选中原标签，运行容器和挂载须与升级前一致。核对主配置中其余字段（含全部密码）、ClickHouse 的两个连接文件及最近应用的配置。检查在站点内完成，终端只输出通过项。凭据保存在 `$SITE` 下；`$UPGRADE` 为此次私密回执目录。
+
+```bash
+# STEP 07-effective-images-and-retained-files
+kept_dc config --format json | "$SITE_PYTHON" -B -c 'import json, os, subprocess, sys
+from pathlib import Path
+site, log = (Path(os.environ[k]) for k in ("SITE", "UPGRADE"))
+expected = json.loads((log / "site.before.json").read_bytes())
+tags = expected["runtime"]["compose.env"]
+effective = json.load(sys.stdin)["services"]
+target_platform = json.loads((Path(os.environ["MEDIA"]) / "manifest.json").read_bytes())["platform"]
+rows = [row.split("\t") for row in (log / "application-images.tsv").read_text().splitlines()]
+if sorted(row[0] for row in rows) != sorted(("litellm","investigation-http","ueba","fusion","dispatcher","workbench")):
+    sys.exit("升级回执中的六个服务不完整")
+for service, key, old, new, config_digest, manifest_digest in rows:
+    tags[key] = new
+    if effective[service]["image"] != new: sys.exit("Compose 应用标签不符 " + service)
+    image_id, platform = subprocess.check_output(["docker","image","inspect","--format",
+        "{{.Id}} {{.Os}}/{{.Architecture}}",new], text=True).split()
+    if image_id not in (config_digest, manifest_digest) or platform != target_platform:
+        sys.exit("已加载镜像与平台或原回执不符 " + service)
+    print(service, new, config_digest, manifest_digest)
+for service, row in zip(("postgres","redis","clickhouse","zookeeper","kafka"),
+                        (log / "infra.before").read_text().splitlines(), strict=True):
+    tag = tags["IMG_" + service.upper()]
+    if effective[service]["image"] != tag or row.split()[2] != tag:
+        sys.exit("Compose 与原容器标签不符 " + service)
+    print(service, tag)
+for path in (site / "site.json", site / "receipts/applied-site.json"):
+    if json.loads(path.read_bytes()) != expected: sys.exit("镜像之外的站点配置有差异")
+print("六个应用、五项依赖、密码与其余站点参数核对通过")'
+if [ -z "${RESUME_AUDIT:-}" ]; then
+  "$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --export-clickhouse-access
+fi
+for f in "$SITE"/clickhouse-access/lake_{reader,writer}.env; do test "$(stat -c %a "$f")" = 600; done
+infra_state > "$UPGRADE/infra.prestart"
+infra_same "$UPGRADE/infra.before" "$UPGRADE/infra.prestart"
+(cd "$SITE" && sha256sum --quiet -c "$UPGRADE/retained.sha256")
+printf '%s\n' "$SITE" "$SITE_PROJECT" "$SITE_COMPOSE" "$SITE_PYTHON" "$MEDIA" "${PREVIOUS_CHECKS:-}" "$UPGRADE" > "$UPGRADE/parameter-paths.private"
+docker version --format '{{.Server.Version}}' > "$UPGRADE/docker-version.txt"
+docker compose version --short > "$UPGRADE/compose-version.txt"
+if [ "$resume_step" = 12 ]; then
+  "$SITE_PYTHON" -B - "$SITE" "$RESUME_AUDIT/config-at-resume.private.json" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+site = Path(sys.argv[1])
+checks = json.loads(Path(sys.argv[2]).read_bytes())
+for name in ("site.json", "compose.env", "receipts/applied-site.json", "db-credentials.json"):
+    if hashlib.sha256((site / name).read_bytes()).hexdigest() != checks[name]:
+        sys.exit("配置与第 11 步回执不符 " + name)
+PY
+  cp "$RESUME_AUDIT/parameters.private.json" "$UPGRADE/parameters.private.json"
+fi
+# PASS
+```
+
+### 6.4 逐个启动和验证
+
+先从网关网络读上游模型清单。下面的两次一次性探测分别使用 LiteLLM 和 dispatcher 镜像。先检查原 Compose 为两者实际解析出的 `pull_policy: never` 和本地已核标签，再用 Compose 2.27 支持的 `run --rm --no-deps -T --entrypoint python` 运行探针。服务环境与网络由原 Compose 提供。1.42 的 `AISOC_LLM_API_BASE` 和 `AISOC_LLM_MODEL_DEEP` 指向 1.43。执行第 3 节的计量命令时，`dc` 也指向原项目。每个常驻服务仍用 `up --pull never` 单独启动，随后核实际容器标签、镜像 ID、运行及健康状态。
+
+```bash
+dc() { kept_dc "$@"; }
+check_running_image() {
+  local service=$1 cid=$2 tag=$3 config_digest=$4 manifest_digest=$5 actual used id state health wanted
+  actual=$(docker container inspect --format '{{.Config.Image}} {{.Image}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$cid") || return 1
+  read -r used id state health <<< "$actual"
+  printf '%s %s\n' "$service" "$actual"
+  if [[ "${used#docker.io/}" != "${tag#docker.io/}" || ( "$id" != "$config_digest" && "$id" != "$manifest_digest" ) ]]; then
+    printf '运行容器的标签或镜像 ID 不符 %s\n' "$service" >&2
+    return 1
+  fi
+  wanted=healthy
+  if [ "$service" = dispatcher ]; then wanted=no-healthcheck; fi
+  [[ "$state" = running && "$health" = "$wanted" ]]
+}
+start_app() {
+  local service=$1 cid row tag config_digest manifest_digest id
+  row=$(awk -F '\t' -v s="$service" '$1==s && NF==6 {print $4,$5,$6; n++} END {if(n!=1) exit 1}' "$UPGRADE/application-images.tsv") || return 1
+  read -r tag config_digest manifest_digest <<< "$row"
+  id=$(docker image inspect --format '{{.Id}}' "$tag") || return 1
+  if [[ "$id" != "$config_digest" && "$id" != "$manifest_digest" ]]; then
+    printf '启动前标签已指向其他镜像 %s\n' "$service" >&2
+    return 1
+  fi
+  kept_dc up -d --no-deps --no-build --pull never --wait --wait-timeout 240 "$service" || return 1
+  cid=$(kept_dc ps -q "$service") || return 1
+  check_running_image "$service" "$cid" "$tag" "$config_digest" "$manifest_digest"
+}
+if [ "$resume_step" = 12 ]; then
+  # STEP 11-confirm-running-pair
+  for service in litellm investigation-http; do
+    row=$(awk -F '\t' -v s="$service" '$1==s && NF==6 {print $4,$5,$6; n++} END {if(n!=1) exit 1}' "$UPGRADE/application-images.tsv")
+    read -r tag config_digest manifest_digest <<< "$row"
+    cid=$(kept_dc ps -q "$service")
+    check_running_image "$service" "$cid" "$tag" "$config_digest" "$manifest_digest"
+    docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$cid" > "$UPGRADE/$service.at-resume"
+  done
+  # PASS
+else
+# STEP 08-upstream-model-list
+kept_dc config --format json | "$SITE_PYTHON" -B -c 'import json, sys
+from pathlib import Path
+services = json.load(sys.stdin)["services"]
+rows = [line.split("\t") for line in Path(sys.argv[1]).read_text().splitlines()]
+tags = {row[0]: row[3] for row in rows}
+for name in ("litellm", "dispatcher"):
+    if services[name].get("pull_policy") != "never" or services[name]["image"] != tags[name]:
+        sys.exit("停止探测，禁拉取策略或原选标签不符 " + name)
+print("两个一次性探测均使用本地已核镜像")' "$UPGRADE/application-images.tsv"
+kept_dc run --rm --no-deps -T --entrypoint python litellm - <<'PY'
+import json, os, urllib.request
+base = os.environ["AISOC_LLM_API_BASE"].rstrip("/")
+model = os.environ["AISOC_LLM_MODEL_DEEP"].removeprefix("openai/")
+key = os.environ.get("OPENAI_API_KEY", "")
+req = urllib.request.Request(base + "/models", headers={"Authorization": "Bearer " + key} if key else {})
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=12) as response:
+    if model not in {m["id"] for m in json.load(response)["data"]}:
+        raise SystemExit("上游未列出已配置模型")
+print("上游已列出站点真实模型")
+PY
+# PASS
+# STEP 09-start-litellm
+start_app litellm
+# PASS
+fi
+```
+
+首次升级或从第 08 步接续时，用同一份手册提取并执行第 3 节[检查模型别名和计量](#检查模型别名和计量)的探测命令。别名和 tokenizer 通过后再启动调查 HTTP、读取原告警列表。从第 12 步接续时，沿用第 11 步通过的参数及这两个运行中的容器。以下 URL 使用原绑定地址和端口，有鉴权代理的站点使用其已有认证。
+
+```bash
+HTTP="http://$(site_value bind_address):$(site_value http_port)"
+if [ "$resume_step" != 12 ]; then
+# STEP 10-gateway-alias-and-tokenizer
+awk '/^### 检查模型别名和计量$/ {section=1; next}
+     section && /^```sh$/ {body=1; next}
+     body && /^```$/ {exit}
+     body {print}' "$MEDIA/deployment/README.md" > "$UPGRADE/check-alias.bash"
+test -s "$UPGRADE/check-alias.bash"
+/bin/bash -n "$UPGRADE/check-alias.bash"
+. "$UPGRADE/check-alias.bash"
+# PASS
+# STEP 11-start-http-and-read-alert-list
+start_app investigation-http
+curl --noproxy '*' -fsS -o /dev/null "$HTTP/readyz"
+curl --noproxy '*' -fsS -o /dev/null "$HTTP/api/v1/socai2/alerts?limit=1"
+# PASS
+fi
+```
+
+**接入现有队列前。** 对本次保留消息的走查，先确认两组的已提交位点与上次停点一致、原输入分区没有待处理消息。下面适用于本站内置 Kafka 的明文监听和 Fusion、UEBA 的既有 Topic。使用鉴权监听时向两个 Kafka 客户端提供本站的 `--command-config`。运行这些查询只读取 Kafka 元数据。若看到新增输入、原有位点消失、分区有积压或原组信息不足，在启动相应消费者前停下来确认。
+
+```bash
+# STEP 12-original-queue-and-lag
+broker=$(site_value connections kafka transport KAFKA_BOOTSTRAP_SERVERS)
+queue_state() {
+  local phase=$1 service group key topic
+  for service in ueba fusion; do
+    group=$(site_value connections kafka groups "$service") || return 1
+    kept_dc exec -T kafka kafka-consumer-groups --bootstrap-server "$broker" --describe --group "$group" \
+      </dev/null > "$UPGRADE/$phase-$service.txt" || return 1
+    awk -v g="$group" '$1==g && $3~/^[0-9]+$/ && $4~/^[0-9]+$/ {print $2,$3,$4,$5}' \
+      "$UPGRADE/$phase-$service.txt" | LC_ALL=C sort > "$UPGRADE/$phase-$service.committed" || return 1
+  done
+  for key in raw_events alerts.raw ueba.anomalies alerts.fused; do
+    topic=$(site_value connections kafka topics "$key") || return 1
+    kept_dc exec -T kafka kafka-get-offsets --bootstrap-server "$broker" --topic "$topic" --time -1 \
+      </dev/null | LC_ALL=C sort > "$UPGRADE/$phase-$key.end" || return 1
+    test -s "$UPGRADE/$phase-$key.end" || return 1
+  done
+}
+queue_state before
+if [ "$resume_step" = 12 ]; then
+  for name in ueba.committed fusion.committed raw_events.end alerts.raw.end ueba.anomalies.end alerts.fused.end; do
+    cmp "$saved/before-$name" "$UPGRADE/before-$name"
+  done
+fi
+for service in ueba fusion; do
+  if [ -n "${PREVIOUS_CHECKS:-}" ]; then
+    group=$(site_value connections kafka groups "$service")
+    awk -v g="$group" '$1==g && $3~/^[0-9]+$/ && $4~/^[0-9]+$/ {print $2,$3,$4,$5}' \
+      "$PREVIOUS_CHECKS/group-$service-before.txt" | LC_ALL=C sort > "$UPGRADE/previous-$service.committed"
+    cmp "$UPGRADE/previous-$service.committed" "$UPGRADE/before-$service.committed"
+  fi
+  keys=(raw_events)
+  if [ "$service" = fusion ]; then keys+=(alerts.raw ueba.anomalies); fi
+  for key in "${keys[@]}"; do
+    awk -F '[: ]' 'FILENAME==ARGV[1] {pos[$1 ":" $2]=$3; next}
+      NF!=3 || $3 !~ /^[0-9]+$/ {exit 1}
+      $3>0 && (!(($1 ":" $2) in pos) || pos[$1 ":" $2]!=$3) {exit 1}' \
+      "$UPGRADE/before-$service.committed" "$UPGRADE/before-$key.end"
+  done
+done
+# PASS
+```
+
+一次启动一个消费者。除容器就绪外，检查原组是否已分配分区。每次最多等待 60 秒；轮询只读取成员信息。若超时，保存该步成员回执和服务日志。
+
+```bash
+# STEP 13-start-ueba-and-check-assignment
+check_member() {
+  local service=$1 group topic i
+  group=$(site_value connections kafka groups "$service") || return 1
+  topic=$(site_value connections kafka topics raw_events) || return 1
+  for i in {1..12}; do
+    kept_dc exec -T kafka kafka-consumer-groups --bootstrap-server "$broker" --describe \
+      --group "$group" --members --verbose </dev/null > "$UPGRADE/member-$service.txt" || return 1
+    if grep -Fq "$topic(" "$UPGRADE/member-$service.txt"; then return 0; fi
+    sleep 5
+  done
+  return 1
+}
+start_app ueba
+check_member ueba
+# PASS
+# STEP 14-start-fusion-and-check-assignment
+start_app fusion
+check_member fusion
+# PASS
+```
+
+启动 dispatcher 前在原调查库按本站租户做只读查询。走查使用已经完成的原告警。若有待执行或运行中的任务，先与现场确认是否允许接管这些任务。
+
+```bash
+# STEP 15-existing-tenant-pending-tasks
+db=$(site_value database)
+tenant=$(site_value tenant_id)
+idle=$(kept_dc exec -T postgres sh -ec 'exec psql -XwAtq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -v tenant="$2"' sh "$db" "$tenant" <<'SQL'
+SELECT NOT EXISTS (SELECT 1 FROM socai2.analysis_tasks
+  WHERE tenant_id = :'tenant'::uuid AND state IN ('accepted','waiting','running'));
+SQL
+)
+test "$idle" = t
+# PASS
+# STEP 16-start-dispatcher
+start_app dispatcher
+# PASS
+# STEP 17-start-workbench-and-read-viewer
+start_app workbench
+VIEWER="http://$(site_value bind_address):$(site_value workbench_port)"
+curl --noproxy '*' -fsS -o /dev/null "$VIEWER/viewer/"
+# PASS
+```
+
+### 6.5 核原告警、Case 及现场保留结果
+
+使用原 Case 回执，本步在宿主通过调查 HTTP 和 4177 各读取一次详情、一次调查历史。`CASE_RECEIPT` 为含顶层 `case_id` 的既有 JSON，或用 `CASE_BATCH` 指定只含同一案件有效回执的目录。`HTTP`、`VIEWER` 使用宿主实际可达的站点地址，`UPGRADE` 为本批私密回执目录。新建站点尚无历史 Case 时将此项记为未验。
+
+单独执行本步时，已导入的 x86-64 Python 镜像负责选案和比对。要在已设置 `SITE_PYTHON` 的终端使用镜像，先设置 `CASE_PYTHON_IMAGE=socai2-offline/python:3.11.17-amd64`。原站点也可沿用其显式指定的 `SITE_PYTHON`。四个宿主 GET 均需返回 200。每次请求均记退出码和 HTTP 状态，响应正文在本步退出时删除，只在核对通过后生成本批成功回执。
+
+```bash
+# STEP 18-read-original-chain
+(
+  set -euo pipefail
+  umask 077
+  : "${UPGRADE:?本批私密回执目录}" "${HTTP:?调查 HTTP 地址}" "${VIEWER:?4177 地址}"
+  UPGRADE=$(cd -- "$UPGRADE" && pwd -P)
+  result="$UPGRADE/original-chain-readback.private.json"
+  if [[ -e "$result" ]]; then printf '%s\n' '本批已有成功回执，请先核对原记录' >&2; exit 1; fi
+  read_dir=$(mktemp -d "$UPGRADE/case-readback.XXXXXXXX")
+  trap 'rm -f -- "$read_dir"/{http,viewer}-{detail,runs}.json "$read_dir/summary.pending"' EXIT
+
+  case_python() {
+    local source=$1
+    shift
+    if [[ -n "${SITE_PYTHON:-}" && -z "${CASE_PYTHON_IMAGE:-}" ]]; then
+      "$SITE_PYTHON" -B "$@"
+    else
+      docker run --rm -i --pull never --platform linux/amd64 --network none --read-only \
+        --user "$(id -u):$(id -g)" --mount "type=bind,src=$source,dst=$source,readonly" \
+        "${CASE_PYTHON_IMAGE:-socai2-offline/python:3.11.17-amd64}" python -B "$@"
+    fi
+  }
+  if [[ -n "${CASE_RECEIPT:-}" ]]; then
+    source_mode=file; source_path=$(realpath "$CASE_RECEIPT")
+  else
+    source_mode=batch; source_path=$(realpath "${CASE_BATCH:?原单案批次目录}")
+  fi
+  case_python "$source_path" - "$source_mode" "$source_path" > "$read_dir/selection" <<'PY'
+import json, sys, uuid
+from pathlib import Path
+
+source = Path(sys.argv[2])
+paths = [source] if sys.argv[1] == 'file' else sorted(source.glob('*.json'))
+by_case = {}
+for path in paths:
+    item = json.loads(path.read_bytes())
+    if isinstance(item, dict) and item.get('case_id'):
+        by_case.setdefault(str(uuid.UUID(item['case_id'])), path)
+if len(by_case) != 1:
+    sys.exit('请根据原回执确认唯一案件')
+case_id, path = next(iter(by_case.items()))
+print(case_id)
+print(json.dumps(str(path)))
+PY
+  IFS= read -r case_id < "$read_dir/selection"
+  case_path="/api/v1/socai2/cases/$case_id"
+  fetch_case() {
+    local label=$1 url=$2 status rc=0
+    status=$(curl --disable --noproxy '*' --silent --show-error --max-time 15 \
+      --output "$read_dir/$label.json" --write-out '%{http_code}' -- "$url") || rc=$?
+    printf '%s\t%s\t%s\n' "$label" "$rc" "$status" >> "$read_dir/http-status.tsv"
+    if (( rc != 0 )); then return "$rc"; fi
+    if [[ "$status" != 200 ]]; then printf '%s 返回 HTTP %s\n' "$label" "$status" >&2; return 1; fi
+  }
+  fetch_case http-detail "${HTTP%/}$case_path"
+  fetch_case viewer-detail "${VIEWER%/}$case_path"
+  fetch_case http-runs "${HTTP%/}$case_path/investigations?limit=100"
+  fetch_case viewer-runs "${VIEWER%/}$case_path/investigations?limit=100"
+
+  case_python "$read_dir" - "$read_dir" > "$read_dir/summary.pending" <<'PY'
+import json, sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+case_id, source = (directory / 'selection').read_text().splitlines()
+def load_response(label):
+    return json.loads((directory / (label + '.json')).read_bytes())
+
+def subjects(detail):
+    return ({('case', detail['case']['id'])}
+            | {('alert', m['alert_id']) for m in detail['members']}
+            | {('incident', i['incident_id']) for i in detail['linked_incidents']})
+
+run_fields = ('subject_type', 'subject_id', 'run_id', 'state', 'delivery_state')
+def runs(label):
+    result = load_response(label)
+    if result['case_id'] != case_id:
+        sys.exit('调查历史案件不符')
+    return {tuple(item[k] for k in run_fields) for item in result['items']}
+
+direct, viewer = load_response('http-detail'), load_response('viewer-detail')
+expected = subjects(direct)
+if (expected != subjects(viewer) or direct['case']['id'] != case_id or not direct['members']
+        or not direct['linked_incidents'] or direct['case']['handling_status'] != viewer['case']['handling_status']):
+    sys.exit('调查 HTTP 与工作台的原案件、成员或事件不符')
+left, right = runs('http-runs'), runs('viewer-runs')
+if left != right or not expected.issubset({(t, s) for t, s, *_ in left}):
+    sys.exit('原告警、事件、Case 的 Run 或两端读取结果不符')
+print(json.dumps({'case_receipt': json.loads(source), 'case_id': case_id,
+                  'subjects': sorted(expected), 'runs': sorted(left),
+                  'both_endpoints_match': True}, indent=2))
+PY
+  ln "$read_dir/summary.pending" "$result"
+  printf '%s\n' '原告警分诊、事件诊断和 Case 调查已从调查 HTTP 与 4177 读回'
+)
+# PASS
+# STEP 19-verify-preserved-state
+infra_state > "$UPGRADE/infra.after"
+infra_same "$UPGRADE/infra.before" "$UPGRADE/infra.after"
+(cd "$SITE" && sha256sum --quiet -c "$UPGRADE/retained.sha256")
+if [ "$resume_step" = 12 ]; then
+  for service in litellm investigation-http; do
+    cid=$(kept_dc ps -q "$service")
+    docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$cid" > "$UPGRADE/$service.after"
+    cmp "$UPGRADE/$service.at-resume" "$UPGRADE/$service.after"
+  done
+fi
+queue_state after
+for key in raw_events alerts.raw ueba.anomalies alerts.fused; do
+  cmp "$UPGRADE/before-$key.end" "$UPGRADE/after-$key.end"
+done
+for service in ueba fusion; do
+  awk 'FILENAME==ARGV[1] {old[$1 ":" $2]=$3 " " $4; next}
+    {k=$1 ":" $2; if (k in old) {if (old[k]!=$3 " " $4) exit 1; delete old[k]}
+     else if ($3!=0 || $4!=0) exit 1} END {if (length(old)) exit 1}' \
+    "$UPGRADE/before-$service.committed" "$UPGRADE/after-$service.committed"
+done
+kept_dc ps --all
+# PASS
+```
+
+记录日期、介质批次、原 Compose 路径、六组镜像、每步命令和退出状态。首次失败时停止后续启动，记录失败的检查和已启动服务；若需日志，按前文“定位单个服务的启动错误”使用原项目的 `kept_dc`。已有告警的升级验收沿原记录读取，本章不需要第 4 节的投递和建案命令，也不需要第 5 节的位点修复。
+
+### 6.6 通过 SSH 执行并记录每一步
+
+在准备机设置 `LOCAL_MEDIA` 为已验业务包，`RUN` 为本次私密记录目录。搭配 Python 补充包时，另设 `UPGRADE_GUIDE` 为补充包中 `deployment-guide.md` 的绝对路径，从该手册生成整批 `steps.bash`。若直接使用业务包手册，省略该变量。每个 `STEP` 到 `PASS` 的内容都取自同一份手册。
+
+```sh
+set -eu
+umask 077
+: "${RUN:?本机记录目录}" "${LOCAL_MEDIA:?本地完整介质}"
+UPGRADE_GUIDE=${UPGRADE_GUIDE:-"$LOCAL_MEDIA/deployment/README.md"}
+test -r "$UPGRADE_GUIDE"
+STEPFILE="$RUN/steps.bash"
+cat > "$STEPFILE" <<'HEADER'
+#!/bin/bash
+set -euo pipefail
+umask 077
+RELEASE=$1
+case "$2" in /*) SITE=$2 ;; *) SITE="$HOME/$2" ;; esac
+PREVIOUS_CHECKS=${3:+"$SITE/receipts/$3"}
+CASE_BATCH=${4:+"$SITE/receipts/$4"}
+RESUME_AUDIT=${5:+"$SITE/receipts/$5"}
+SITE_PYTHON=${6:-}
+AUDIT="$SITE/receipts/manual-upgrade-$RELEASE"
+test -d "$AUDIT" && test ! -e "$AUDIT/stages.log" || exit 1
+exec 3>&1 >"$AUDIT/commands-and-results.log" 2>&1
+stage=00-open-log
+event() {
+  printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$AUDIT/stages.log"
+  printf '%s %s\n' "$1" "$2" >&3
+}
+begin_step() { stage=$1; event START "$stage"; }
+pass_step() { event PASS "$stage"; }
+finish() {
+  local rc=$? expected actual
+  trap - EXIT ERR
+  set +ev
+  if [ "$rc" = 0 ]; then
+    expected="01-site-parameters 02-verify-revised-media 04-restore-saved-baseline"
+    if [ -z "$RESUME_AUDIT" ]; then expected+=" 05-select-app-images"; fi
+    expected+=" 07-effective-images-and-retained-files"
+    if [ "${resume_step:-0}" = 12 ]; then expected+=" 11-confirm-running-pair"; else
+      expected+=" 08-upstream-model-list 09-start-litellm 10-gateway-alias-and-tokenizer 11-start-http-and-read-alert-list"
+    fi
+    expected+=" 12-original-queue-and-lag 13-start-ueba-and-check-assignment 14-start-fusion-and-check-assignment"
+    expected+=" 15-existing-tenant-pending-tasks 16-start-dispatcher 17-start-workbench-and-read-viewer 18-read-original-chain 19-verify-preserved-state"
+    actual=$(awk '$2=="PASS" {print $3}' "$AUDIT/stages.log" | paste -sd ' ' -)
+    if [ "$actual" != "$expected" ]; then rc=65; fi
+  fi
+  if [ -n "${UPGRADE:-}" ]; then printf '%s\n' "$UPGRADE" > "$AUDIT/upgrade-directory.path"; fi
+  event EXIT "$stage $rc"
+  exit "$rc"
+}
+trap finish EXIT
+trap 'printf "ERROR line %s stage %s\n" "$LINENO" "$stage" >> "$AUDIT/stages.log"' ERR
+set -v
+HEADER
+awk '/^## 6\. 版本升级$/ {chapter=1; next}
+     /^### 6\.6 / {exit}
+     chapter && /^```bash$/ {body=1; next}
+     body && /^```$/ {body=0; next}
+     body && /^[[:space:]]*# STEP / {print "begin_step " $3; next}
+     body && /^[[:space:]]*# PASS$/ {print "pass_step"; next}
+     body {print}' "$UPGRADE_GUIDE" >> "$STEPFILE"
+/bin/bash -n "$STEPFILE"
+```
+
+1.42 已完成至第 11 步。在准备机用下面的实参上传命令文件，再通过单独的 SSH 连接按文件执行。第六个可选位置参数可传目标机解释器的绝对路径，省略时从原站点回执取。各批使用新的 `AUDIT` 目录，原始命令、私密实参、输出和各步时间均保存在现场。仅把阶段名称及状态返回准备机。
+
+```sh
+set -eu
+TARGET=socai2-42
+RELEASE=$(basename "$LOCAL_MEDIA")
+SITE_SUBDIR=socai2-42-site
+CHECK_BATCH=manual-rehearsal-20261130t024050888829z-amd64
+CASE_BATCH_NAME=upgrade-20261129t064449294016z-amd64
+RESUME_BATCH=manual-upgrade-20261130t073821731313z-amd64-manual-r1
+AUDIT_REL="$SITE_SUBDIR/receipts/manual-upgrade-$RELEASE"
+digest=$(shasum -a 256 "$RUN/steps.bash" | awk '{print $1}')
+ssh -n -o BatchMode=yes -o UpdateHostKeys=no "$TARGET" "mkdir -m 700 '$AUDIT_REL'"
+rsync -t -e 'ssh -o BatchMode=yes -o UpdateHostKeys=no' "$RUN/steps.bash" "$TARGET:$AUDIT_REL/steps.bash"
+ssh -n -o BatchMode=yes -o UpdateHostKeys=no "$TARGET" \
+  "set -eu; cd '$AUDIT_REL'; printf '%s  steps.bash\n' '$digest' | sha256sum -c -; /bin/bash -n steps.bash; /bin/bash steps.bash '$RELEASE' '$SITE_SUBDIR' '$CHECK_BATCH' '$CASE_BATCH_NAME' '$RESUME_BATCH' </dev/null"
+```
+
+通过条件为本次应执行的全部步骤按顺序出现 `PASS`，末尾出现 `PASS 19-verify-preserved-state` 及 `EXIT 19-verify-preserved-state 0`。缺少通过记录会返回 65。若连接中断，先在该批现场 `stages.log` 查最后一次 `START`、`PASS` 或 `EXIT`，据此确认动作是否发生。需要查因时查看该批 `commands-and-results.log` 和 `upgrade-directory.path` 所指目录。

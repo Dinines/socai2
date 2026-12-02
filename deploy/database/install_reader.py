@@ -100,7 +100,8 @@ def load_profile(path):
     return cfg
 
 
-def execute(cfg, mode):
+def sql_variables(cfg, mode):
+    """Use the same validated variables for native execution and offline rendering."""
     if mode in {"initialize-current", "remove-unused-graph"} and "cleanup" not in cfg:
         raise ValueError("reader_cleanup_limits_required")
     if mode in {"initialize-current", "analysis-lifecycle", "case-allocation", "lake-alert-receipts", "lake-alert-deliveries",
@@ -108,20 +109,26 @@ def execute(cfg, mode):
         raise ValueError("analysis_migration_configuration_required")
     if mode in {"analysis-ingress", "fusion-support", "fusion-dlq-coordinates", "lake-alert-receipts", "lake-alert-deliveries"} and "analysis_ingress" not in cfg:
         raise ValueError("analysis_ingress_configuration_required")
-    command = [*cfg["psql_argv"], "-U", cfg["admin_role"], "-d", cfg["database"],
-               "-v", "ON_ERROR_STOP=1", "-v", "expected_database=" + cfg["database"],
-               "-v", "reader_role=" + cfg["reader_role"], "-v", "function_owner=" + cfg["function_owner"]]
+    variables = {"ON_ERROR_STOP": "1", "expected_database": cfg["database"],
+                 "reader_role": cfg["reader_role"], "function_owner": cfg["function_owner"]}
     if "cleanup" in cfg:
-        command += ["-v", "cleanup_lock_timeout=" + str(cfg["cleanup"]["lock_timeout_seconds"]) + "s",
-                    "-v", "cleanup_statement_timeout=" + str(cfg["cleanup"]["statement_timeout_seconds"]) + "s"]
+        variables.update(cleanup_lock_timeout=str(cfg["cleanup"]["lock_timeout_seconds"]) + "s",
+                         cleanup_statement_timeout=str(cfg["cleanup"]["statement_timeout_seconds"]) + "s")
     if "analysis" in cfg:
-        command += ["-v", "analysis_writer_role=" + cfg["analysis"]["writer_role"],
-                    "-v", "analysis_lock_timeout=" + str(cfg["analysis"]["lock_timeout_seconds"]) + "s",
-                    "-v", "analysis_statement_timeout=" + str(cfg["analysis"]["statement_timeout_seconds"]) + "s"]
+        variables.update(analysis_writer_role=cfg["analysis"]["writer_role"],
+                         analysis_lock_timeout=str(cfg["analysis"]["lock_timeout_seconds"]) + "s",
+                         analysis_statement_timeout=str(cfg["analysis"]["statement_timeout_seconds"]) + "s")
     if "analysis_ingress" in cfg:
-        command += ["-v", "analysis_ingress_role=" + cfg["analysis_ingress"]["role"],
-            "-v", "analysis_ingress_lock_timeout=" + str(cfg["analysis_ingress"]["lock_timeout_seconds"]) + "s",
-            "-v", "analysis_ingress_statement_timeout=" + str(cfg["analysis_ingress"]["statement_timeout_seconds"]) + "s"]
+        variables.update(analysis_ingress_role=cfg["analysis_ingress"]["role"],
+                         analysis_ingress_lock_timeout=str(cfg["analysis_ingress"]["lock_timeout_seconds"]) + "s",
+                         analysis_ingress_statement_timeout=str(cfg["analysis_ingress"]["statement_timeout_seconds"]) + "s")
+    return variables
+
+
+def execute(cfg, mode):
+    command = [*cfg["psql_argv"], "-U", cfg["admin_role"], "-d", cfg["database"]]
+    for name, value in sql_variables(cfg, mode).items():
+        command += ["-v", name + "=" + value]
     # Never inherit a different PG target/password from the parent environment.
     environment = {k: v for k, v in os.environ.items() if not k.startswith(("PG", "DOCKER_"))}
     environment.update(cfg["environment"])

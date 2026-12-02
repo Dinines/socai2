@@ -71,13 +71,15 @@ TLS_ENV = ("PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGSSLCRL")
 def read_file(site, name):
     if name.startswith("clickhouse-access/") and not (site / name).exists():
         return {}
+    if name == "dispatch-secrets/identity-graph.json":
+        require((site / name).stat().st_mode & 0o077 == 0, "graph.profile_private_file")
     if name in ENV_FILES:
         values = read_env(site, name)
         if name == "compose.env":
             # The same absolute site may be reached through an OS directory alias.
             values["SITE_DIR"] = str(Path(values["SITE_DIR"]).resolve())
         return values
-    if name in JSON_FILES:
+    if name in JSON_FILES or name in ("config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
         return read_json(site, name)
     if name in SECRET_FILES:
         return read_secret(site, name)
@@ -101,11 +103,16 @@ def _port(port):
 
 
 def required_hosts(c):
-    endpoints = (
+    endpoints = [
         c["connections"]["llm_gateway"]["OPENAI_BASE_URL"],
         c["model"]["api_base"],
         c["model"]["tokenizer_url"],
-    )
+    ]
+    from site_knowledge import selection
+
+    knowledge = selection(c)
+    if knowledge is not None and knowledge["enabled"]:
+        endpoints.extend(knowledge["profile"][part]["url"] for part in ("embedding", "vector"))
     hosts = []
     for value in endpoints:
         url = urlsplit(value)
@@ -149,8 +156,29 @@ def redis_url(c, consumer):
     return f"{redis['scheme']}://{user}:{password}@{_host(redis['host'])}:{_port(redis['port'])}/{db}{suffix}"
 
 
+def lake_environment(c, role):
+    lake = c["connections"]["clickhouse"]
+    return {
+        "CLICKHOUSE_HOST": lake["host"],
+        "CLICKHOUSE_PORT": _port(lake["port"]),
+        "CLICKHOUSE_DATABASE": c["lake_database"],
+        "CLICKHOUSE_USER": c["roles"][role],
+        "CLICKHOUSE_PASSWORD": c["credentials"]["database_roles"][role],
+    }
+
+
 def managed(c, site):
     """Field paths owned by the common configuration. All other fields stay in runtime."""
+    from site_clickhouse import mode as clickhouse_mode
+    from site_kafka import PUBLIC_ENV, public_environment
+    from site_kafka import prepare_config as prepare_kafka
+    from site_postgres import mode
+    from site_redis import mode as redis_mode
+
+    mode(c)
+    redis_mode(c)
+    clickhouse_mode(c)
+    prepare_kafka(c, fresh=False)
     same("schema_version", c["schema_version"], SCHEMA_VERSION)
     ipaddress.ip_address(c["bind_address"])
     require(c["http_port"] != c["workbench_port"], "listener_ports")
@@ -202,6 +230,8 @@ def managed(c, site):
             "WORKBENCH_PORT": _port(c["workbench_port"]),
         },
     )
+    public = public_environment(c)
+    fields("compose.env", {key: public.get(key, DELETE) for key in PUBLIC_ENV})
     fields(
         "db-credentials.json",
         {**credentials["database_roles"], "redis": credentials["redis_password"]},
@@ -229,17 +259,7 @@ def managed(c, site):
         ("clickhouse-access/lake_reader.env", "lake_reader"),
         ("clickhouse-access/lake_writer.env", "lake_writer"),
     ):
-        lake = c["connections"]["clickhouse"]
-        fields(
-            name,
-            {
-                "CLICKHOUSE_HOST": lake["host"],
-                "CLICKHOUSE_PORT": _port(lake["port"]),
-                "CLICKHOUSE_DATABASE": c["lake_database"],
-                "CLICKHOUSE_USER": c["roles"][role],
-                "CLICKHOUSE_PASSWORD": credentials["database_roles"][role],
-            },
-        )
+        fields(name, lake_environment(c, role))
     fields(
         "http.env",
         {
@@ -308,6 +328,9 @@ def managed(c, site):
         },
     )
     llm = c["connections"]["llm_gateway"]
+    from site_models import prepare_config as prepare_models
+
+    prepare_models(c, fresh=False)
     fields(
         "gateway.env",
         {
@@ -342,6 +365,24 @@ def managed(c, site):
                 "SOCAI2_LAKE_DATABASE": c["lake_database"],
             },
         )
+    from site_knowledge import CONTAINER_PROFILE, ENV_KEYS, selection
+
+    knowledge = selection(c)
+    if knowledge is not None:
+        fields("dispatcher.env", {
+            ENV_KEYS[0]: str(knowledge["enabled"]).lower(),
+            ENV_KEYS[1]: CONTAINER_PROFILE if knowledge["enabled"] else DELETE,
+        })
+    from site_graph import CONTAINER_PROFILE as GRAPH_PATH
+    from site_graph import ENV_KEYS as GRAPH_ENV
+    from site_graph import selection as graph_selection
+
+    graph = graph_selection(c)
+    if graph is not None:
+        fields("dispatcher.env", {
+            GRAPH_ENV[0]: str(graph["enabled"]).lower(),
+            GRAPH_ENV[1]: GRAPH_PATH if graph["enabled"] else DELETE,
+        })
     fields(
         "config/context.json",
         {k: c[k] for k in ("tenant_id", "actor_id", "actor_name")},
@@ -437,7 +478,30 @@ def render(c, site):
             if value is not DELETE:
                 parent[path[-1]] = str(value) if name in ENV_FILES else value
         output[name] = contents
+    from site_knowledge import PROFILE, selection
+
+    knowledge = selection(c)
+    if knowledge is not None and knowledge["profile"] is not None:
+        output[PROFILE] = copy.deepcopy(knowledge["profile"])
+    from site_graph import PROFILE as GRAPH_PROFILE
+    from site_graph import selection as graph_selection
+
+    graph = graph_selection(c)
+    if graph is not None and graph["profile"] is not None:
+        output[GRAPH_PROFILE] = copy.deepcopy(graph["profile"])
     return output
+
+
+def sync_model_policy(c):
+    """Keep the existing policy representation aligned with its configured caller."""
+    gateway = c["connections"]["llm_gateway"]
+    policy = c["runtime"][POLICY]["model"]
+    for key, variable in (
+        ("alias", "OPENAI_MODEL"),
+        ("protocol", "SOCAI2_MODEL_PROTOCOL"),
+        ("schema_profile", "SOCAI2_MODEL_SCHEMA_PROFILE"),
+    ):
+        policy[key] = gateway[variable]
 
 
 def _toml_value(value):
@@ -468,7 +532,7 @@ def encode(name, value):
                 "env.value: " + name,
             )
         return env_text(value).encode()
-    if name in JSON_FILES:
+    if name in JSON_FILES or name in ("config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
         return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
     # Inline tables are native TOML and keep the complete parsed policy structure.
     text = (

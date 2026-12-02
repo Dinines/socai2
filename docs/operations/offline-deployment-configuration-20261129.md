@@ -1,16 +1,10 @@
-# 调查服务离线部署指南
+# 调查服务离线部署配置参考
 
-本指南覆盖 socai2 从告警分诊、事件诊断到 Case 调查的离线部署。本次规划在 1.42 部署六个应用，复用该站点的存储和 Kafka，由 1.43 提供推理和 Token 计量。先看需要填写的字段及通过条件。[按依赖填写配置并逐项检验](#按依赖填写配置并逐项检验)
+现场安装、逐服务验证、清理和版本升级统一使用[离线部署指南](offline-deployment-steps.md)。本页保留配置字段、组件合同和来源索引。站点实际配置保存在 `$SITE/site.json`。
 
-11 月 29 日已交付的 U4 包（`51963fa4`）在新装时仍自动生成 PostgreSQL 服务端证书并使用 TLS。本文的内置 PostgreSQL 默认关闭 TLS 属于后续 U5 新装改动。安装时先看所持介质的清单和随包手册。
+全新内置 PostgreSQL 默认用账号密码连接，TLS 关闭。复用后端库时按实际地址、身份和 TLS 模式填写。目标机提供 Linux x86-64、Docker 和 Compose，Python 3.11.17 由离线镜像提供。
 
-1.42 先用原 Compose 探测保留的五项基础服务。全新内置站点才运行空库初始化。依赖就绪后按 LiteLLM、调查 HTTP、UEBA、Fusion、dispatcher、4177 逐个启动并检查。[保留依赖的探测命令](../../deploy/offline/standalone/README.md#保留基础服务时的启动前探测) · [逐服务启动与通过条件](../../deploy/offline/standalone/README.md#各服务的部署顺序与通过条件)
-
-**按手中介质选入口。** 已交付的 U4 在配置、初始化时使用宿主 Python 3.11+。使用 U4 的现场可按手册逐条执行 `start_one <服务名>` 并核对状态。U7 约定了 `deployment/deploy.sh`（一键）和 `deployment/step.sh`（单阶段），以随包工具解决现场没有 Python 的问题。当前阻断在准备机取得可核验的 Docker CLI/Compose，无宿主 Python 的入口尚未交付。[U4 可执行操作](../../deploy/offline/standalone/README.md#2-空库和消息队列) · [U7 入口约定](../../deploy/offline/standalone/README.md#一键部署或按服务执行) · [运行环境准备记录](../../openspec/changes/complete-socai2-investigation-chain/site-configuration-20261129.md#u71-固定工具来源准备阻断)
-
-**1.42 的统一配置在 `~/socai2-42-site/site.json`。** 现场已使用 `~/socai2-delivery-20261129t103630298778z-amd64` 中的配置工具，在原站点执行导入和显式更新。数据库、Redis、ClickHouse、Kafka、模型、HTTP 和任务并发均从这一入口维护。[本次部署与核验记录](../../openspec/changes/complete-socai2-investigation-chain/site-configuration-20261129.md#u3-原站点部署与最小验证)
-
-本轮统一配置的准备机和原站点检查已通过限定独立验收，原密码、运行文件、容器、卷及 Kafka 位点保持。此次只读取已有 Case，不新增消息或模型测试。[公开验收记录](evidence/unified-site-config-20261129/README.md)列出通过项及验证边界。
+五项基础服务和六个应用已在 1.42 的独立空站完成过逐步部署，使用 1.43 模型。已有站点的告警、事件和 Case 调查通过 HTTP 及工作台读回。[现场命令、参数和结果](evidence/offline-42-empty-site-20261130-01/README.md)
 
 | 填写标记 | 部署时怎么做 |
 | --- | --- |
@@ -22,11 +16,11 @@
 
 包含 `deployment/site.example.json` 的离线包使用 **`$SITE/site.json`** 作为安装后的统一配置。42 的站点目录是 `~/socai2-42-site`。文件含实际凭据，权限为 0600。新装时复制包内通用模板到私密目录，填妥后运行 `configure.py --config <已填模板> --site "$SITE"`。以后从主配置读取和修改连接、凭据引用、模型和运行参数，各模块继续读取工具生成的文件。
 
-旧站点首次接入时，选用新包的 `MEDIA` 和本站 Python 3.11+，先运行第一行。它从实际调用文件导入现有密码、角色和配置并留下私密备份。编辑主配置后执行第二行。原站点只做格式升级时也可以直接执行第二行核对零变化。
+旧站点首次接入时，选用新包的 `MEDIA`，按操作单或 Python 补充手册定义 `site_python`，先运行第一行。它从实际调用文件导入现有密码、角色和配置并留下私密备份。编辑主配置后执行第二行。原站点只做格式升级时也可以直接执行第二行核对零变化。
 
 ```sh
-"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --import-existing
-"$SITE_PYTHON" -B "$MEDIA/deployment/configure.py" --site "$SITE" --apply
+site_python "$MEDIA/deployment/configure.py" --site "$SITE" --import-existing
+site_python "$MEDIA/deployment/configure.py" --site "$SITE" --apply
 ```
 
 按输出的变化文件重建相应服务，使进程加载新设置。显示 `Configuration is unchanged` 时可直接核查运行模块。接口调用方只取所需角色的连接参数，主配置和采用基准由站点运维保管。[导入、备份与生效步骤](../../deploy/offline/standalone/README.md#已有站点导入及更新统一配置)
@@ -110,11 +104,11 @@
 
 **Case 实际从哪里读。** dispatcher 用调查 PG 的 `public.aisoc_kb_documents` 读本站租户的正文，用专用 Qdrant 集合找分块。1.21 做过实际检索。11 月 21 日的历史清理清单也包含这张表和对应集合，清理回执记有备份。部署前应核对选定批次和租户的现存原文与索引。SpiritHub 平台案例库走平台 PostgreSQL 和 OpenSearch，平台案例包另由平台方维护。[Case 知识交接](../investigation/case-knowledge-handoff.md)。历史清理回执与清单位于本机受控归档 `history-cleanup-21-20261121-01`，不随本轮源码交付。
 
-**隔离新站要带什么。** 启用知识检索时，随交付介质单独带上选定的知识源文件、文件 SHA-256 清单和文档来源、类型、用途标签、租户等元数据。目标调查 PG 如果已有完整的同批正文分块和元数据，重建向量时可直接读取这些分块。已发布的 U4 含知识表建表 SQL 和读取代码，未包含知识数据、Qdrant/Ollama 镜像或模型权重。U6 打包清单已加入知识 profile 和嵌入服务 Compose 示例，完整新包尚未发布。[原文交付与建索引步骤](../../deploy/offline/standalone/README.md#知识库与向量检索)
+**隔离新站要带什么。** 启用知识检索时，随交付介质单独带上选定的知识源文件、文件 SHA-256 清单和文档来源、类型、用途标签、租户等元数据。目标调查 PG 如果已有完整的同批正文分块和元数据，重建向量时可直接读取这些分块。r2 业务包提供知识表建表 SQL、读取代码、知识 profile 与嵌入服务 Compose 示例。知识数据、向量与嵌入服务、模型权重由现场另备。[原文交付与建索引步骤](../../deploy/offline/standalone/README.md#知识库与向量检索)
 
 **目标站点换了嵌入模型怎么办。** 在 `$SITE/config/knowledge-profile.json` 填现场的 `embedding.url/model/dimension` 和 `vector.collection`。模型或权重不同，即使维度相同也要用现场模型对原文分块重新计算向量，写入新集合。查询使用相同的嵌入模型。复用旧索引需确认模型及向量生成配置一致，且索引能按同一租户和分块 ID 读回相符的 PG 原文。1.42 配置里指向 1.43 的调查生成服务与知识嵌入服务分别选择。知识源默认关闭，启用位置是 `$SITE/site.json` 的 `runtime["dispatcher.env"]`。[知识配置模板](../../deploy/local-investigation/knowledge-profile.json) · [调查生成服务示例](../../deploy/offline/standalone/site-42.example.json)
 
-**Neo4j 图数据库。** 图结构在 `schemas/graph-schema.yaml`（父项目 `server/schemas/graph-schema.yaml`），约束和索引由 `services/api/app/db/graph_migrations.py` 维护。调查端的连接文件可用 `$SITE/dispatch-secrets/identity-graph.json`，在 `site.json` 的 `runtime["dispatcher.env"]` 设置 `AISOC_IDENTITY_GRAPH_CONFIG_FILE` 和 `SOCAI2_SOURCE_GRAPH_ENABLED`。U4 包含客户端代码，Neo4j 服务端、图数据和独立 schema YAML 需另备。U6 打包清单已增加 `deployment/source/schemas/graph-schema.yaml`。[图 schema](../../schemas/graph-schema.yaml) · [现场连接示例与只读核对](../../deploy/offline/standalone/README.md#neo4j-图数据库)
+**Neo4j 图数据库。** 图结构在 `schemas/graph-schema.yaml`（父项目 `server/schemas/graph-schema.yaml`），约束和索引由 `services/api/app/db/graph_migrations.py` 维护。调查端的连接文件可用 `$SITE/dispatch-secrets/identity-graph.json`，在 `site.json` 的 `runtime["dispatcher.env"]` 设置 `AISOC_IDENTITY_GRAPH_CONFIG_FILE` 和 `SOCAI2_SOURCE_GRAPH_ENABLED`。r2 提供客户端代码和 `deployment/source/schemas/graph-schema.yaml`，Neo4j 服务端及图数据由现场提供。[图 schema](../../schemas/graph-schema.yaml) · [现场连接示例与只读核对](../../deploy/offline/standalone/README.md#neo4j-图数据库)
 
 | 何时需要 | 配置和可沿用的值 |
 | --- | --- |
@@ -166,7 +160,7 @@ sha256sum -c SHA256SUMS && docker image load -i images.tar
 
 目标机有上述 Python 和 Docker 时，可直接在包目录执行 `python3 package_images.py --verify .` 完成校验、加载和镜像自检。脚本以 `--pull never --network none` 检查应用入口、Nginx 配置和基础服务可执行程序。第 5 节的测试使用现场连接，检验业务能否实际跑通。
 
-42 在交付目录内按 `deployment/README.md` 操作。选择已有 Python 3.11+ 与本站参数，`configure.py` 将本批镜像标签写进私密 `compose.env`。`dc config --quiet` 通过后，先启动五项基础设施，`initialize.py` 在空库上执行正式迁移并保存读回；再从同一 Compose 启动六个服务，用调查 HTTP 和 4177 验收。42 的 Docker 26 使用上面的普通 `docker image load -i images.tar`。各次启动均使用 `--pull never --no-build`。[现场参数样例](../../deploy/offline/standalone/site-42.example.json) · [新装与验收步骤](../../deploy/offline/standalone/README.md)
+r2 在 Docker 26 使用普通 `docker image load -i images.tar`。全新站点按操作手册第 1 至 3 节生成配置、核准空库项目、启动五项依赖、初始化后逐个启动六个应用。1.42 已有原库和队列，实际按第 6 节核对镜像后升级六项应用，并沿原告警读回。两种流程的服务启动均使用 `--pull never --no-build`。[现场参数样例](../../deploy/offline/standalone/site-42.example.json) · [新装与验收步骤](../../deploy/offline/standalone/README.md)
 
 在最终 Compose 的 `command` 给需要站点参数的镜像传参。调查 HTTP 运行 `python -m uvicorn investigation_http.main:app --host 0.0.0.0 --port <容器端口> --workers 1`。dispatcher 运行第 2 节的命令并传入绝对 profile 路径。4177 镜像已设 `python -m investigation_test` 入口，传 `serve --config <service.json> --upstream-config <upstream.json> --viewer-config <viewer.json>`。LiteLLM 使用[网关 Compose](../../deploy/aisoc21/compose.gateway.yml)的配置挂载和启动参数。
 
@@ -198,3 +192,11 @@ sha256sum -c SHA256SUMS && docker image load -i images.tar
 ### 模拟数据走完整流程时看什么
 
 若现场安排一次业务联验，使用独立批次和 `lyc` 开头的后台 source/connector，依次核输入 ACK、所选入口的落库结果、告警分诊、关联事件诊断及一个显式创建的 Case。只有目标环境采用了从湖导入的接入方式，才把该进程及其接收回执加入此测试。记录主体/任务/Run 的对应关系，普通页面和 4177 复用同一批结果。裸 OCSF 样本生成、投递和按来源批次清理仍由部署规划另行交付；本包的共享行为冒烟入口不替代这组待完成工具。
+
+## 6. 版本升级
+
+保留既有数据库、密码和消息队列，升级整套应用时，使用新包 `deployment/README.md` 末尾的「版本升级」。先加载新介质，再将 LiteLLM、调查 HTTP、UEBA、Fusion、dispatcher、4177 的六个 `IMG_*` 字段切到新清单标签。修改入口是原站点 `site.json` 的 `runtime["compose.env"]`。应用配置后，使用原项目和原 Compose 核对六个应用及五个基础服务实际选中的镜像；逐项通过才启动第一个应用。[随包操作手册及逐步命令](../../deploy/offline/standalone/README.md#6-版本升级)
+
+启动前，按新标签在归档中核对镜像清单及其引用的配置内容、SHA-256 和平台。启动后，用同一对摘要核对实际容器的镜像 ID，同时核对容器标签和健康状态。续验时先核模型，再查既有消费组位点与待执行任务，最后按原回执从调查 HTTP 与 4177 读取同一告警、事件和 Case 调查。
+
+第 6.4 节的模型探测先核原 Compose 的 `pull_policy: never` 和标签，再使用 Compose 2.27 的 `run --rm --no-deps -T --entrypoint python`。1.42 已在 r1 验通 1.43 上游、调查别名、计量和调查 HTTP。r2 第 6.6 节提供从手册生成命令文件的步骤。准备机上传文件后，目标机独立运行 Bash，各步的 `START`、`PASS`、退出状态及实际参数均写入本站回执。从 Kafka 检查恢复时，先核已运行的两个应用，再比对两组的原位点和四个 Topic 末端。[随包执行方法](../../deploy/offline/standalone/README.md#66-通过-ssh-执行并记录每一步) · [1.42 逐步实录](evidence/offline-release-42-20261130-01/README.md)

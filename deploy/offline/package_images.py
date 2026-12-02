@@ -200,16 +200,34 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "site_render.py",
         "site_update.py",
         "initialize.py",
+        "initialize.sh",
+        "initialize_files.py",
+        "initialization-runtime.env",
         "behavior_smoke.py",
         "site-42.example.json",
         "site.example.json",
-        "README.md",
     ):
         shutil.copyfile(HERE / "standalone" / name, dest / name)
     # This incremental installer also upgrades media built from an older application commit.
     coordinate_sql = "fusion_dead_letter_coordinates.sql"
     shutil.copyfile(HERE.parent / "database" / coordinate_sql, dest / coordinate_sql)
     sources = [
+        "docs/operations/offline-deployment-steps.md",
+        "deploy/offline/standalone/configure-site.sh",
+        "deploy/offline/standalone/check-site.sh",
+        "deploy/offline/standalone/site-tools.sh",
+        "deploy/offline/standalone/site_wizard.py",
+        "deploy/offline/standalone/site_postgres.py",
+        "deploy/offline/standalone/site_redis.py",
+        "deploy/offline/standalone/site_clickhouse.py",
+        "deploy/offline/standalone/site_kafka.py",
+        "deploy/offline/standalone/site_models.py",
+        "deploy/offline/standalone/site_knowledge.py",
+        "deploy/offline/standalone/site_graph.py",
+        "deploy/offline/standalone/compose.kafka-public.yaml",
+        "deploy/offline/standalone/site_check_plan.py",
+        "deploy/offline/standalone/site_probe.py",
+        "deploy/offline/standalone/site_ownership.py",
         "schemas/graph-schema.yaml",
         "deploy/database/install_reader.py",
         ":(glob)deploy/database/*.sql",
@@ -230,6 +248,13 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "deploy/local-investigation/operational-logging.example.json",
         "deploy/local-investigation/clickhouse-local.xml",
         "services/api/clickhouse/001_init.sql",
+        "services/api/app/db/lake_schema.py",
+        "services/api/app/db/lake_columns_v1.json",
+        "services/api/app/db/lake_migrations.py",
+        "services/api/app/socai2/runtime_policy.py",
+        "services/api/app/socai2/alert-input-v1.json",
+        "services/api/app/socai2/incident-input-v1.json",
+        "services/api/app/socai2/case-input-v1.json",
         "deploy/investigation-test/read-only.example.json",
         "deploy/investigation-test/upstream.example.json",
         "deploy/investigation-test/viewer.example.json",
@@ -241,6 +266,14 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
     )
     with tarfile.open(archive) as files:
         files.extractall(dest / "source", filter="data")
+    (dest / "source/docs/operations/offline-deployment-steps.md").replace(
+        dest / "README.md"
+    )
+    for name in (
+        "configure-site.sh", "check-site.sh", "site-tools.sh",
+        "site_wizard.py", "site_postgres.py", "site_redis.py", "site_clickhouse.py", "site_kafka.py", "site_models.py", "site_knowledge.py", "site_graph.py", "compose.kafka-public.yaml", "site_check_plan.py", "site_probe.py", "site_ownership.py",
+    ):
+        (dest / "source/deploy/offline/standalone" / name).replace(dest / name)
     with (dest / "openapi.json").open("wb") as out:
         subprocess.run(
             [

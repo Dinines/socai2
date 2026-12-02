@@ -353,9 +353,44 @@ Spirit Hub new web 按[逐页联调与完整验收计划](design.md#逐页联调
 - [x] U4 按固定 `main`（`51963fa4`）打出自有服务离线包。核对了 5 个自建镜像的运行文件、6 个第三方镜像摘要、69 份同版安装文件和 72 项校验清单。现场配置与已有验证沿用 U3。见[介质、核对结果及 4177 版本说明](site-configuration-20261129.md#u4-交付结果)。
 - [x] U5：两种离线新装模板及内置 PG/全部调用方默认密码认证、无 TLS，去掉新装证书及 OpenSSL 依赖；三个定向及十个既有配置检查、限定源码独审通过，旧站点和外部显式 TLS 保留。已交规划核包，未实连、提交或重新打包。[本步范围和直接验收](site-configuration-20261129.md#u5-新装-postgresql-默认使用密码且关闭-tls2026-11-30)
 - [x] U6：三份已有图库 schema、知识 profile 和嵌入服务示例已按固定 Git 来源加入 standalone 安装归档和校验清单；一轮临时归档的路径/字节/校验检查和规划限定源码复核通过，已交其接续成包。不改变服务/数据供应方式，未提交或改动 U4 包。[本步范围与结果](site-configuration-20261129.md#u6-随包公开知识与图库文件2026-11-30)
-- [ ] U7.1：按[无宿主 Python 阶段安排](site-configuration-20261129.md#u7-无宿主-python-的统一与分步部署2026-11-30实施前安排)完成离线运行环境、嵌套 Docker/Compose、宿主路径/UID 与私密配置维护的直接隔离验证。实施前 strict 已通过；Python 官方缓存已由规划核明，Docker CLI/Compose 固定来源获取遭代理 503，实际构建停下，未交付可用入口。
-- [ ] U7.2：在 U7.1 通过后接统一/分步入口、组件阶段、只读检查及原生一次性初始化；保留已有站点和外部依赖边界。
+- [ ] U7.1（按负责人最新范围停止）：原合并 Python/Docker CLI/Compose 方案只形成未发布草稿和本地构建产物，直接入口验收未执行；正式打包挂接已撤出，不按通过核销。目标机 Docker/Compose 改为前置条件，缺少则不部署；本轮补充交付沿用已验 Python 独立包。[范围调整与实际停点](site-configuration-20261129.md#u7-无宿主-python-的统一与分步部署2026-11-30实施前安排)
+- [ ] U7.2（本轮不启动）：统一/分步入口、组件阶段、只读检查及原生一次性初始化尚未交付；后续如继续，先按宿主已有 Docker/Compose 的范围调整实现方案，保留已有站点和外部依赖边界。
 - [ ] U7.3：完成必要本地隔离验证、随包清单及规划的手册/限定独审交接，分清代码、介质与现场实际版本；不重跑既有业务验收。
+- [x] U8.1：按[无宿主 Python 空库初始化安排](site-configuration-20261129.md#u8-空库初始化取消宿主-python-前提2026-11-30)，由宿主 shell 调度 Docker/Compose 和数据库客户端、已验 Python 镜像仅渲染与核文件。候选 03 的 profile/湖 AST 两项源码发现及限定复核闭合；第二批全新项目的真实 PG/湖表/Topic、读写账号、完成标记及配置保留读回通过，重复调用在数据库前拒绝。规划对获准报告和同一候选 80 份文件（其中 77 份安装文件）限定独审通过，准确目录/清单已交接。首轮失败和半完成项目保留；本步不发布、不改原 r2/Python v2 或现场，不恢复 U7 合并工具。[实际结果](../../../docs/operations/evidence/offline-shell-initialize-20261130-01/README.md#第二批准备机复验通过)
+- [x] U8.2：现场操作单已从固定 Git revision 归档到 `deployment/offline-deployment-steps.md`，沿原安装文件枚举纳入 `SHA256SUMS`；一次临时 Git 夹具的固定来源、目标字节/路径及原清单验证、规划单独限定复核均通过。正式包须固定包含新文档的实际提交，夹具不是发布基线；独立于 U8.1 数据库验收，不改镜像或旧包。[本步安排](site-configuration-20261129.md#u82-现场操作单随新包交付独立材料步骤)
+
+### 交互配置与定向清理（2026-11-30）
+
+- [ ] U9.1：按[阶段安排](site-configuration-20261129.md#u9-交互配置分阶段检查与定向清理2026-11-30)交付 configure-site.sh/check-site.sh，复用统一配置与纯 Python 镜像，保留密码/未改项，修网关别名与策略映射，直接验证配置生成/更新/检查及 pending/失败边界，交规划限定独审。首轮无宿主 Python 交互的 9 项核对及下列混合 Kafka 单组件验收已通过。后续配置入口修改仍待通过同版整体验收。
+- [x] U9.1 混合 Kafka 单组件：按[混合存储续接](site-configuration-20261129.md#u91-混合存储单步续接2026-12-01)修正显式存储检查对全站标记的错误依赖；保留全内置 pending 与半完成初始化拒绝，定向验证计划及隔离组件只读正/反读回，再交规划限定复核。第三批四次创建和分区检查通过，缺失 Topic 在预期断言被拒，配置与集合保持，规划已核对冻结源码及获准回执。[命令、退出码及第三批结果](../../../docs/operations/evidence/offline-mixed-storage-check-20261201-01/README.md#第三批复验)
+- [x] U9.1 PG 共用密码：按[单步安排](site-configuration-20261129.md#u91-新站-postgresql-一次输入共用密码2026-12-01)，新站两种模板和交互复用 owner 一次输入、统一派生五项 PG 凭据及全部调用文件；本地两项 CLI 检查已核两入口保存/读回及既有多密码保留，建库脚本只核源码复用已存凭据。规划对 16 份绑定文件、派生及旧站边界限定独审通过，未重测或发布。[独审回执](../../../docs/operations/evidence/offline-pg-shared-password-20261201-01/README.md#独审与交接)；组内即时登录另项未完，不以配置检查替代。
+- [x] U9.1 CH 共用密码：按[单步安排](site-configuration-20261129.md#u91-新站-clickhouse-一次输入共用密码2026-12-01)，新站两模板与交互复用 lake_admin 一次输入、派生现有三个 CH 账号及调用/导出文件；复用两项 CLI 检查核保存/读回、PG 独立输入和既有多密码保持。规划核 16 份绑定文件与范围后限定独审通过，不改账号权限或外部服务，不重测/发布。[独审回执](../../../docs/operations/evidence/offline-ch-shared-password-20261201-01/README.md#限定独审)
+- [ ] U9.1 配置选择与 PG 组：按[本步实施和结果](site-configuration-20261129.md#u91-postgresql-选择和组内检查实施2026-12-01)，已接两种输入的 PG 模式/四账号检查、失败停止和 pending，保存/读回及旧站保持通过；8 项代码检查、3 项原驱动检查和一次本机隔离真实 PG 登录通过。shell 的 Docker 边界用替身验证，新的 Linux 完整入口未实跑，整体保留未完；清后重建意图留初始化步骤，不同时展开其他组件。
+- [ ] U9.1 其余依赖逐组接线：依次接 Redis、CH、Kafka 的显式自建/复用与实际检查，复用已验探针；配置 Fusion 输入 Topic 默认及外部发布者的可达 listener，按步做必要读回。
+- [ ] U9.1 CH 组：按[单项安排](site-configuration-20261129.md#u91-下一单项clickhouse-选择和组内检查2026-12-01实施前安排)完成两种输入、显式 mode、一次密码、Native 双身份检查和保存/读回接线；12 个不同直接测试方法及限定源码独审通过，旧值、失败停止及 pending 保持。宿主/客户端本批使用替身，原查询实连证据复用，同版完整 Linux 入口仍交规划验收，未部署。[本批证据](../../../docs/operations/evidence/offline-clickhouse-group-20261201-01/README.md)
+- [ ] U9.1 初始化模式：复用 U8 原生安装链，逐步补混合组件准备及明确库/schema/表范围的清后重建；复用保留、新建同名停止。隔离目标直接验清理/建表/读回及范围外保留，不清空原失败批次或共享队列。
+- [x] U9.1 混合站 PG 单项（本地）：按[本步安排](site-configuration-20261129.md#u91-混合站-postgresql-单项初始化2026-12-02实施前安排)接齐显式 bundled PG + existing CH/Kafka 的原生初始化、独立回执及读取/维护。4项新增和1项原检查通过，限定独审通过；未生成全站完成或触碰外部存储。[本批记录](../../../docs/operations/evidence/offline-pg-component-20261202-01/README.md)。宿主 Docker/psql 使用替身，同版真实 PG 与整套 Linux 入口仍交规划验收，整体混合初始化未完成。
+- [x] U9.1 混合站 CH 单项（本地）：按[本步安排](site-configuration-20261129.md#u91-混合站-clickhouse-单项初始化2026-12-02实施前安排)接齐显式 bundled CH + existing PG/Kafka 的原湖初始化、AST 读回、独立标记及等待范围；3项新增、原 AST 和原 PG 共5方法首轮通过，限定独审通过，交规划。[本批记录](../../../docs/operations/evidence/offline-ch-component-20261202-01/README.md)。Docker/CH/AST 用替身，真实 CH 和完整 Linux 入口另验，不核销整体混合初始化。
+- [x] U9.1 默认运行配置兼容（本地）：按[本步修正](site-configuration-20261129.md#u91-默认运行配置与初始化兼容2026-12-02单步修正)让初始化识别随包已有探针字段，保留原8项必需与旧文件兼容；实际模板解析及原shell替身共3方法首轮通过，独审与126份源码绑定通过，已交规划。[本批记录](../../../docs/operations/evidence/offline-initialization-runtime-20261202-01/README.md)。完整Linux/真实DB另验，Kafka 单项未实施。
+- [x] U9.1 混合站 Kafka 单项（本地）：按[本步安排](site-configuration-20261129.md#u91-混合站-kafka-单项初始化2026-12-02实施前安排)，接齐显式 bundled Kafka + existing PG/CH 的四 Topic 准备、原参数及描述读回、独立标记和等待范围；3项新增及原CH共4方法首轮通过，限定源码独审通过，交规划。[本批记录](../../../docs/operations/evidence/offline-kafka-component-20261202-01/README.md)。Docker/Kafka 为命令替身，真实 broker、发布方可达及完整 Linux 另验，整体混合初始化仍未核销。
+- [ ] U9.1 Kafka 组与宿主监听：按[本步安排](site-configuration-20261129.md#u91-kafka-分组与自建宿主入口2026-12-01单项实施)接两输入与只读 Topic 检查、显式模式及公共监听、旧站保持、所有 Compose 入口同序选择和固定归档；本地配置/Compose 解析及一次隔离外部 metadata 读回后交规划限定验收，不发业务消息。
+- [x] U9.1 生成模型配置组：按[并行单组安排](site-configuration-20261129.md#u91-生成模型配置组2026-12-01并行单组)统一两输入、显式网关模式、原生策略和 provider/tokenizer/gateway 只读检查；保存/读回及旧值保持直接核对、宿主接线与独立源码审核完成，不触发生成请求。10 项直接受影响方法通过，使用本地替身，完整 Linux 入口及真实端点验证不在本步结论内。[本地结果](../../../docs/operations/evidence/offline-model-group-20261201-01/README.md)
+- [ ] U9.1 模型及可选配置收口：核真实上游、调查 alias/策略/计量的一次输入接线，知识沿 K1–K3、图沿实际 profile 与挂载逐项处理；不把当前 Ollama 实现或随包公开文件记为 vLLM/图数据已经接通。
+- [x] U9.1 可选身份图配置（本地）：按[本单步安排](knowledge-configuration-group-20261201.md#下一单步可选身份图配置与只读连接检查)，文件/交互共用原四字段与独立读取会话，私密可选文件、dispatcher、保存读回及只读探针已接齐；7项直接方法首轮通过，限定独立源码审核通过，已交规划。真实登录/同租户关系、新包和部署仍另验，不创建服务、账号/schema或导图。[本批结果](../../../docs/operations/evidence/offline-graph-group-20261201-01/README.md)
+- [x] U9.1 最终策略保存前校验（本地）：按[单步安排](site-configuration-20261129.md#u91-最终策略保存前校验2026-12-02单步安排)在共用临时文件核对中复用固定版本原生策略解析器，非法最终预算拒绝后已生效文件不变、新站不落地；3项新增及1项原更新检查首轮通过，固定来源归档与限定独审通过。[本批记录](../../../docs/operations/evidence/offline-policy-presave-20261202-01/README.md)。没有重复连接或业务检查，同版完整 Linux 入口及部署另验。
+- [x] U9.1 两项自建顺序初始化（本地）：按[本步安排](site-configuration-20261129.md#u91-两项自建混合站顺序初始化2026-12-02实施前安排)复用单项入口，允许另一自建组件的匹配完成记录，保留半完成/目标变化/外部与 all 边界。2项新增及原PG共3方法首轮通过，限定独审通过；仅文件/helper和夹具读回，不是实连。[本批记录](../../../docs/operations/evidence/offline-mixed-components-20261202-01/README.md)交规划，真实混合实装和整体 U9.1 另验。
+- [x] U9.1 同包原生探针启动（本地）：按[单步安排](site-configuration-20261129.md#u91-同包原生探针启动修正2026-12-02单步安排)已修七组同包标准输入启动，3项宿主边界检查及限定源码独审通过；第三批同包镜像禁网启动/import 定向脚本退出0。前两批失败原件保留，不推断其具体原因；本项不代表42首错关联或完整安装通过。[本步记录](../../../docs/operations/evidence/offline-probe-entry-20261202-01/README.md)
+- [ ] U9.1 共用宿主执行顺序：前述各步通过后将文件/交互汇入同一检查、依赖准备、应用部署及读回流程，保留纯 Python 文件处理和宿主 Docker/Compose 边界；统一交规划做必要联验及独审，不重复已有业务测试。
+- [ ] U9.2：按 U9 服务清理边界实现本项目容器/网络定向清理，卷及配置保留；本机隔离验证后交规划，不与配置步骤同时实施。
+- [ ] U9.3：核已保存批次清单及 PG/湖/Redis 草稿后，完成 `lyc` + tenant + 实际批次身份的定向清理与读回；不删共享 Kafka Topic/offset，不宣称当前草稿可用。
+
+### 知识 embedding OpenAI 兼容接入（分组实施，2026-12-01）
+
+已登记[源码差距、最小配置与验收安排](site-configuration-20261129.md#知识-embedding-的-openai-兼容接入评估2026-12-01)。本站已确认 vLLM、内网直连、embedding 无鉴权；不再询问 API Key。负责人随后明确按配置组多 agent 并行，现依[知识组边界](knowledge-configuration-group-20261201.md)先完成 K1 的必要协议接线；K2/K3 保持后续，不以本地替身检查或既有生成模型验收替代真实知识检索。
+
+- [x] K1：共用 embedding 客户端的显式 OpenAI 兼容协议及本站无鉴权接线已完成；旧缺省 Ollama profile/请求及指纹保留，规格 strict、3 项新增与2项既有直接合同检查通过，未参与实现者限定源码独审通过。原 Qdrant 认证合同不变，未新增其他站点 embedding 鉴权能力；K2 后续进展见下条，K3 未启动。[代码与验证边界](knowledge-configuration-group-20261201.md#k1-本地实现与直接验证)
+- [ ] K2：依[本轮配置组安排](knowledge-configuration-group-20261201.md#k2-本轮落点可选知识组的配置保存和探针接线)，本地文件/交互、可选profile保存读回、原生探针及固定来源清单接线已完成，8项直接方法与限定独立源码审核通过，原站未改文件/密码保持；集合缺失明确待索引。真实 embedding/向量连接、同文件管理端部署及新介质仍待规划验收，因此整体不勾选。[本地结果和交接边界](knowledge-configuration-group-20261201.md#k2-本地配置步骤结果与外部管理端交接)。K3 不以替身结果代替。
+- [ ] K3：服务方提供实际参数后，一份中性文档写入现有 PG/新 Qdrant 集合、一次同租户真实语义查询，核对分块及内容哈希并独立验收；不新增告警、Case 或生成模型调用。
 
 ### 4177 执行查阅核对（2026-11-29）
 

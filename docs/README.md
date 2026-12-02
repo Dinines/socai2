@@ -4,7 +4,7 @@
 
 | 内容 | 入口 |
 | --- | --- |
-| 调查服务离线部署 | [依赖连接、模块必填与默认值、镜像打包和最小测试](operations/offline-deployment-configuration-20261129.md) |
+| 调查服务离线部署 | [现场唯一指南](operations/offline-deployment-steps.md)、[固定版本打包与大文件交付](operations/offline-package-build.md)、[依赖连接与配置索引](operations/offline-deployment-configuration-20261129.md)、[知识示例](../examples/knowledge/README.md) |
 | 当前调查模块 | [调查导航](investigation/README.md) |
 | 现行设计与历史边界 | [设计入口](design/README.md)、[11-14旧设计与评审归档](handoff/history/2026-11-14-investigation-cleanup/README.md) |
 | 后端联调 | [C173 正式 HTTP 交接](integration/c173-backend-handoff-20261121.md)、[HTTP总指南](../FRONTEND_BACKEND_HANDOFF.md)、[组件/Kafka](integration/component-handoff-current.md)、[测试数据与操作](integration/backend-test-guide.md)、[4173测试页面](integration/test-page-4173.md)、[本地Swagger](../deploy/api-docs/README.md) |

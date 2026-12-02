@@ -22,11 +22,18 @@ class Config(BaseModel):
 
 
 class Embedding(Config):
+    protocol: Literal["ollama", "openai"] = "ollama"
     url: HttpUrl
     model: str = Field(min_length=1)
     dimension: int = Field(gt=0)
     timeout_seconds: int = Field(gt=0)
     options: dict
+
+    @model_validator(mode="after")
+    def protocol_options(self):
+        if self.protocol == "openai" and self.options:
+            raise ValueError("knowledge_openai_options_must_be_empty")
+        return self
 
 
 class Vector(Config):

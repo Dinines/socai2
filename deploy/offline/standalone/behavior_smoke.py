@@ -83,7 +83,14 @@ print(count)
 
 
 def run(site, receipts, wait_seconds):
+    from site_config import collect
+    from site_kafka import compose_environment, compose_files
+
     config = json.loads((site / "site.json").read_bytes())
+    composition_config = config if config.get("schema_version") else collect(site, config)
+    here = Path(__file__).resolve().parent
+    selected_compose = compose_files(composition_config, here)
+    environment = {**os.environ, **compose_environment(composition_config, site, here)}
     topic = json.loads((site / "topics.json").read_bytes())["raw_events"]
     event = behavior_event(config["tenant_id"], config["source_namespace"])
     wire = json.dumps(event).encode()
@@ -94,15 +101,14 @@ def run(site, receipts, wait_seconds):
         "compose",
         "--env-file",
         site / "compose.env",
-        "-f",
-        Path(__file__).with_name("compose.yaml"),
+        *(arg for path in selected_compose for arg in ("-f", path)),
         "exec",
         "-T",
     ]
 
     def execute(label, args, data=wire):
         result = subprocess.run(
-            [*dc, *args], input=data, capture_output=True, check=False
+            [*dc, *args], input=data, capture_output=True, check=False, env=environment
         )
         (receipts / (label + ".err")).write_bytes(result.stderr)
         (receipts / (label + ".out")).write_bytes(result.stdout)

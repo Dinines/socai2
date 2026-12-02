@@ -1,0 +1,12 @@
+# Load only after compose.yaml for a site with an explicit public_listener.
+services:
+  kafka:
+    ports:
+      - target: 19092
+        published: "${KAFKA_PUBLIC_PORT:?set the site's public Kafka port}"
+        host_ip: "${KAFKA_PUBLIC_BIND_ADDRESS:?set the site's Kafka bind address}"
+        protocol: tcp
+    environment:
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://${KAFKA_PUBLIC_ADVERTISED_HOST:?set the site's reachable Kafka host}:${KAFKA_PUBLIC_PORT:?set the site's public Kafka port}

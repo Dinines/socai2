@@ -2,6 +2,7 @@
 
 import copy
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -20,12 +21,24 @@ import site_config
 
 class SiteImportTests(unittest.TestCase):
     def setUp(self):
+        # The native validator and its adjacent profiles come from this fixture's
+        # public source tree; individual media tests can override the binding.
+        native_source = patch.object(configure, "DEPLOY", REPOSITORY / "deploy")
+        native_source.start()
+        self.addCleanup(native_source.stop)
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         root = Path(self.scratch.name)
         media = root / "media/deployment"
         media.mkdir(parents=True)
         self.media = media
+        shutil.copyfile(STANDALONE / "site.example.json", media / "site.example.json")
+        template = configure.load(media / "site.example.json")
+        if "public_listener" in template["connections"]["kafka"]:
+            template["connections"]["kafka"]["public_listener"]["advertised_host"] = "broker.fixture.invalid"
+            configure.save(media / "site.example.json", template)
+        for name in ("compose.yaml", "compose.kafka-public.yaml"):
+            shutil.copyfile(STANDALONE / name, media / name)
         configure.save(
             media.parent / "manifest.json",
             {
