@@ -14,6 +14,7 @@ from .baseline_context import reference
 from .baseline_contracts import Limits
 from .baseline_enrichment import S, error
 from .baseline_store import StoreError, digest, encoded
+from .incident_inputs import MEASURED_CAPACITY_ERRORS
 from .model_errors import (
     DEADLINE_BEFORE_DISPATCH,
     INPUT_CONTRACT_REJECTED,
@@ -132,8 +133,11 @@ class IncidentDiagnosisExecutor:
                 request["severity_opinion_version"] = prepared["severity_opinion_version"]
                 request["business_verdict_version"] = prepared["business_verdict_version"]
                 request_id = await self.save(store, run, model, "model_request", request)
-                await store.db.execute(update(S).where(*store.where(S, S.c.id == model)).values(
-                    input_artifact_id=request_id, provider=self.gateway.provider))
+                if reason in MEASURED_CAPACITY_ERRORS:
+                    await ai_delivery_store.save_capacity_rejection(store, run, stage, request_id, reason)
+                else:
+                    await store.db.execute(update(S).where(*store.where(S, S.c.id == model)).values(
+                        input_artifact_id=request_id, provider=self.gateway.provider))
                 deadline = asyncio.get_running_loop().time() + (limits.deadline_at - now).total_seconds()
             if reason:
                 await self.stop(tenant, rid, "failed", reason)

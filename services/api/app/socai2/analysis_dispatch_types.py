@@ -114,9 +114,15 @@ def model_dispatch_fact(error):
     return None
 
 
+@dataclass(frozen=True)
+class PreparationSkipped:
+    """The executor already ended the unbound attempt in its own transaction."""
+    reason: str
+
+
 class Executor(Protocol):
     async def load(self, task: dict) -> Material: ...
-    async def execute(self, context, material: Material) -> Outcome: ...
+    async def execute(self, context, material: Material) -> Outcome | PreparationSkipped: ...
 
 
 @dataclass

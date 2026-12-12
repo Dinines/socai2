@@ -16,6 +16,7 @@ from .human_task_contracts import (
     TaskRevisionView,
     TaskView,
 )
+from .human_task_sources import source_role
 
 T, V = m.Tasks.__table__, m.TaskRevisions.__table__
 M, F, R, O = m.AlertMaterials.__table__, m.Artifacts.__table__, m.Results.__table__, m.AlertObjects.__table__
@@ -60,20 +61,13 @@ class HumanTaskService(CaseService):
     async def references(self, store, case_id, requested, members):
         out = []
         for ref in requested:
-            table = {"alert_material": M, "artifact": F, "result": R, "task_revision": V}[ref.type]
-            row = await store.one(select(table).where(*store.where(table, table.c.id == ref.id)))
+            table, fields = {"alert_material": (M, [M.c.alert_id]), "artifact": (F, [F.c.case_id, F.c.alert_id]),
+                             "result": (R, [R.c.case_id]), "task_revision": (V, [V.c.case_id, V.c.state])}[ref.type]
+            row = await store.one(select(*fields).where(*store.where(table, table.c.id == ref.id)))
             if row is None:
                 raise StoreError("task_source_reference_not_found", 404)
-            if ref.type == "alert_material":
-                valid, role = row["alert_id"] in members, "observation"
-            elif ref.type == "artifact":
-                valid = row["case_id"] == case_id or (row["case_id"] is None and row["alert_id"] in members)
-                role = "execution_receipt"
-            elif ref.type == "result":
-                valid, role = row["case_id"] == case_id, "prior_analysis"
-            else:
-                valid, role = row["case_id"] == case_id, "human_statement" if row["state"] == "completed" else "execution_receipt"
-            if not valid:
+            role = source_role(ref.type, row, case_id, members)
+            if role is None:
                 raise StoreError("task_source_reference_outside_case", 422)
             out.append(reference(ref.type, ref.id, role))
         return out
@@ -113,11 +107,13 @@ class HumanTaskService(CaseService):
             feedback_same = old is not None and all(payload[k] == old[k] for k in ("result_text", "result_scope"))
             refs_same = old is not None and [(r["type"], r["id"]) for r in payload["source_refs"]] == [
                 (r["type"], r["id"]) for r in old["source_refs"]]
+            reattest = request.state == "completed" and (
+                old is None or old["state"] != "completed" or not feedback_same or not refs_same)
             members = await store.members(case_id)
-            if not feedback_same or (request.state == "completed" and old and (old["state"] != "completed" or not refs_same)):
+            if not feedback_same or reattest:
                 await self.scope(store, case_id, request.result_scope, members)
-            refs = old["source_refs"] if refs_same else await self.references(store, case_id, request.source_refs, members)
-            fields["source_refs"] = refs
+            fields["source_refs"] = (await self.references(store, case_id, request.source_refs, members)
+                                     if not refs_same or reattest else old["source_refs"])
             fields["result_scope"] = payload["result_scope"]
             unchanged = old is not None and all(fields[k] == old[k] for k in TaskFields.model_fields)
             if unchanged:
@@ -126,10 +122,10 @@ class HumanTaskService(CaseService):
                 now, revision_id = await store.now(), uuid4()
                 completed_at = completed_by = None
                 if request.state == "completed":
-                    if old and old["state"] == "completed" and feedback_same and refs_same:
-                        completed_at, completed_by = old["completed_at"], old["completed_by"]
-                    else:
+                    if reattest:
                         completed_at, completed_by = now, actor.user_id
+                    else:
+                        completed_at, completed_by = old["completed_at"], old["completed_by"]
                 values = {**fields, "id": revision_id, "tenant_id": tenant_id, "case_id": case_id, "task_id": tid,
                     "revision": old["revision"]+1 if old else 1, "completed_at": completed_at, "completed_by": completed_by,
                     "changed_at": now, "changed_by": actor.user_id}

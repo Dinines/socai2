@@ -809,27 +809,35 @@ def test_frozen_material_identity_projection_deduplicates_but_changed_value_does
 
 
 def test_history_duplicate_presentation_preserves_c3_and_final_dependencies(sample):
-    row = next(row for alert in sample["context"]["alerts"].values() for row in alert["queries"]
-               if row["content_json"]["tool_name"] == "history" and row["content_json"].get("rows"))
+    alert, row = next((alert, row) for alert in sample["context"]["alerts"].values() for row in alert["queries"]
+                      if row["content_json"]["tool_name"] == "history" and row["content_json"].get("rows"))
     body = row["content_json"]
     original = copy.deepcopy(body["rows"][0])
     duplicate = copy.deepcopy(original)
     duplicate["object_key"] = "same-record-another-object"
     body.update(rows=[original, duplicate], returned_rows=2)
     row.update(sha256=digest(body), size_bytes=len(encoded(body)))
+    # Catalog rows enter the model view when an upstream judgment actually cites them.
+    catalog_refs = [inputs.reference("artifact", row["id"], "source_label", f"$.rows.{i}") for i in range(2)]
+    alert["triage"].setdefault("source_refs", []).extend(catalog_refs)
     sample["context"]["citation_roles"].update(base_tests.queries.roles(sample["context"]))
-    context, base = prepared_sample(sample)
-    selected = [r for r in base["input_ledger"]["records"] if r.get("original_reference", {}).get("id") == row["id"]
-                and (r["original_reference"]["source_path"] or "").count(".") == 2]
-    assert len(selected) == 2 and selected[0]["id"] != selected[1]["id"]
-    assert "[" + ",".join(r["id"] for r in selected) + "]" in base["messages"][1]["content"]
-    final = inputs.build("C6", context, base, {})
+    context, base, prior = fixture(sample)
+    selected = [r for r in base["input_ledger"]["records"] if r.get("original_reference") in catalog_refs]
+    assert [r["original_reference"] for r in selected] == catalog_refs
+    selected_ids = [r["id"] for r in selected]
+    assert len(set(selected_ids)) == 2
+    assert base["messages"][1]["content"].count("[" + ",".join(selected_ids) + "]") == 1
+    prior["analysis"]["questions"][0]["evidence_ids"] = selected_ids
+    final = inputs.build("C6", context, base, {}, previous=prior, prior_id=uuid4())
     assert final["ready"]
     refs = [r["ref"] for r in selected]
     finals = [r for r in final["followup_boundary"]["records"] if r["ref"] in refs]
     assert len(finals) == 2
-    assert "[" + ",".join(r["id"] for r in finals) + "]" in final["messages"][1]["content"]
-    assert all(r["id"] in final["source_map"] for r in finals)
+    final_ids = [r["id"] for r in finals]
+    assert final["messages"][1]["content"].count("[" + ",".join(final_ids) + "]") == 1
+    restored = next(r for r in final["followup_boundary"]["records"] if r["block"] == "C3")
+    assert restored["value"]["questions"][0]["evidence_ids"] == final_ids
+    assert [final["source_map"][sid]["ref"] for sid in final_ids] == refs
     assert body["returned_rows"] == 2 and body["rows"] == [original, duplicate]
 
 

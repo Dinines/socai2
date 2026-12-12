@@ -40,7 +40,8 @@ async def follow_current(executor, tenant_id, case_id, *, automatic):
             I.c.active_case_id == case_id), new_members).order_by(I.c.id))).scalars())
         if automatic and incidents:
             context = await capture(store.db, tenant_id, case_id,
-                Start(expected_scope_revision=case["scope_revision"], operation_key=uuid4()))
+                Start(expected_scope_revision=case["scope_revision"], operation_key=uuid4()),
+                incident_policy=executor.incident_policy)
             # Gate automatic allocation too: a capacity continuation creates an
             # initial task. Check I's actual scope, independently of its overlap
             # with the old Case, so a full Case can hand over to its successor.
@@ -51,7 +52,8 @@ async def follow_current(executor, tenant_id, case_id, *, automatic):
         async with executor.service.transaction(tenant_id) as store:
             receipt = await case_relations.follow(store, case_id, iid,
                 FollowIncident(operation_key=uuid4(), incident_id=iid), AutomaticCaseActor(),
-                executor.allocation_policy, executor.task_service.policy)
+                executor.allocation_policy, executor.task_service.policy, automatic=automatic,
+                incident_policy=executor.incident_policy if automatic else None)
             if receipt is not None:
                 receipts.append(receipt)
     return receipts

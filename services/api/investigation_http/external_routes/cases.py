@@ -194,11 +194,16 @@ async def associate(
     )
 
 
-@router.post("/{case_id}/members/move", response_model=CaseMoveReceipt, responses=ALLOCATION_RESPONSES)
+@router.post("/{case_id}/members/move", response_model=CaseMoveReceipt, responses={
+    **ALLOCATION_RESPONSES,
+    422: {**ALLOCATION_RESPONSES[422], "description":
+          "指定目标或目标串实际接收案为源案时整批拒绝，detail.code 为 case_move_requires_different_target。"
+          "其他输入错误返回 invalid_input 或字段校验 detail 数组。"},
+})
 async def move_members(
     request: Request, case_id: UUID, body: MoveMembers, user: WriteUser, service: Service
 ):
-    """原子移出源案并分配至目标串；保留源案版本与各目标实际成员。"""
+    """移动前核对目标串接收案。成功后返回源案版本和各目标实际成员，同键同请求重放原回执。"""
     check_query(request, set())
     return await invoke_record(
         service.move_members(user.tenant_id, case_id, body, actor=actor(user))

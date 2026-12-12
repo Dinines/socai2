@@ -238,6 +238,17 @@ Q04 `/people` 已向本批两名启用的 Spirit Hub 测试人员接通。列表
 
 ## 5 状态、交付和空态
 
+本机 [P1-01 取材核验](docs/operations/evidence/case-incident-analysis-coverage-20261212-01/README.md)沿用既有告警交接字段。Case 工件中，事件原选入范围和实际覆盖分别看 `diagnosis_scope.input_selection` 与 `diagnosis_scope.analysis_coverage`，总体判断在本案的关联看 `case_covered_alert_ids`。交付完成或已选入不能推出该成员已分析。无可信覆盖时保留缺口，逐条发现仍保留自身原范围。此口径的本轮改动未发布到 21。
+
+以下为[本机贯通验证](docs/operations/evidence/case-audit-p1-linked-20261212-01/README.md)及分步验收后的服务端口径，未发布到 21。
+
+| 场景 | 页面及对接方应如何读回 |
+| --- | --- |
+| [I 已本地终结](docs/operations/evidence/case-incident-terminal-receipt-20261212-01/README.md) | `analysis_material` 可以有真实来源且 `units=[]`。以 `diagnosis_usable` 判断诊断可用性。读取 `receipt.execution` 保留发送三态和远端未知。[容量预检](docs/operations/evidence/case-incident-capacity-receipt-20261212-01/README.md)的 `kind=program`、`call_state=skipped`、`response=null` 表示未发送，原件只有请求。 |
+| [周期检查](docs/operations/evidence/case-incident-update-eligibility-20261212-01/README.md) | 执行前重新核对输入后，`skipped` 可带 `no_changes` 或 `automatic_attempts_stopped`，没有新 Run 或模型输出。后继仅在有新成员需要分配时创建。 |
+| [手动移动](docs/operations/evidence/case-move-effective-target-20261212-01/README.md) | 请求目标或其实际接收案为源案时，整批返回 422，`detail.code=case_move_requires_different_target`。保留原案成员，不展示成功或部分成功。 |
+| [人工反馈](docs/operations/evidence/human-feedback-source-scope-20261212-01/README.md) | 进入完成态、撤回后再完成或修改确认内容时同时复核范围和全部来源。来源不存在返回 404 `task_source_reference_not_found`，越案返回 422 `task_source_reference_outside_case`，两者均取字符串 `detail`。管理编辑、撤回、历史修订和原成功重放保留原口径。新调查按修订分别判断适用性，失效来源和陈述可追溯。 |
+
 | 要表达的含义 | 取值来源和展示规则 |
 | --- | --- |
 | 业务处理状态 | 告警／事件／Case 的状态字段；Run 结束不自动关闭案件 |

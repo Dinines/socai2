@@ -90,6 +90,14 @@ Case SHALL 在执行前固定所选I诊断的来源Run、输入工件、原选�
 - **WHEN** 所选I缺少可信冻结范围，或Case开始后事件增加成员/产生新诊断
 - **THEN** 缺范围时记录不可用而不猜测；已冻结Run保持原范围和原来源，其他Case材料仍可分析，读取不补写最新状态
 
+#### Scenario: Retained diagnosis units have narrower coverage than selection
+- **WHEN** I 已保留总体诊断单元，选入范围中有已分析待核成员和未审阅成员
+- **THEN** C1、C3、深入调查与 C6 SHALL 保留原选入范围，正文分组、可引用单元及来源反查只按可信已分析范围与本案的交集关联总体判断。交付完整度不能替代分析覆盖，独立发现和问题保留自己的声明范围
+
+#### Scenario: No verified member can receive the aggregate judgment
+- **WHEN** 实际覆盖缺失、分类矛盾、来源错配或已分析范围与本案无交集
+- **THEN** 系统 SHALL 记录原因并排除该总体判断的候选及引用，MUST NOT 用空成员把它转成共享材料。其他合法独立单元和本案自身材料仍可分析，历史冻结输入不得重写
+
 ### Requirement: Capacity failures preserve completed work without retry loops
 I和Case模型步骤 SHALL 按完整请求、输出预留和安全余量预检实际容量，条数上限不替代测量。超过输入/上下文或相关预算限制时 SHALL 记录失败原因、准备范围和测量，保留已完成模块结果及完整原始输入输出，结束本轮并释放本地占用；不得伪造成功、全量覆盖或模型已执行。系统 MUST NOT 因容量不足自动再删成员、截正文、拆分综合或将同输入投入pending重试。
 
@@ -98,6 +106,10 @@ I和Case模型步骤 SHALL 按完整请求、输出预留和安全余量预检�
 #### Scenario: A bounded Case still exceeds the model context
 - **WHEN** Case只有40条但下一模型步骤的完整请求超限，已有步骤保存了有效输出
 - **THEN** 保留这些输出和超限输入/测量，当前task如实失败收尾且不自动重试；N=1时下一主体可继续，未发送请求不计为模型执行
+
+#### Scenario: A measured incident request is rejected before the model call
+- **WHEN** I 已形成并测量完整请求，明确因容量不足在发送前停止
+- **THEN** 系统 SHALL 保存请求、测量、拒绝原因和只引用请求的 I 阶段程序回执，明确未发送、交付为空、无结论，原任务按容量失败收尾。MUST NOT 创建模型响应、模型调用或自动重试。请求未形成或测量失败不能冒充本场景
 
 ### Requirement: Case membership capacity routes overflow into linked successor Cases
 单Case关联上限 SHALL 从profile读取case.max_alerts，目标默认100。系统 SHALL 保存续接最初Case、前一Case及当前接收Case的关联，使用已有Case ID；自动事件跟随、手动检查补入和手工添加/移入 SHALL 共用当前接收Case路由，不因请求指定旧Case就继续向旧Case塞入新成员。
@@ -142,6 +154,14 @@ Case关系读取 SHALL 区分满额续建关系与共享事件关系；用于关
 - **WHEN** 当前接收Case已关闭而事件继续增加告警
 - **THEN** 不通过新建Case绕过关闭限制，原告警正常保存；其他Case的历史与独立状态保持
 
+#### Scenario: Moving through a former target would return members to the source
+- **WHEN** 移动请求指定源案以外的旧案，通过历史重放及常规业务校验后，锁内解析的目标串接收案仍为源案
+- **THEN** 系统 SHALL 在移出前整批返回 422 `case_move_requires_different_target`，即使源案原本已满。成员、排除、版本、业务活动、接收指针、后继及任务均保持不变，不产生移动成功回执
+
+#### Scenario: The locked receiver differs from the source or the operation is a replay
+- **WHEN** 目标实际接收案不同且满足原移动条件，或请求重放已经成功的移动
+- **THEN** 新移动 SHALL 使所选成员离开源案并返回目标串真实归属，同串不同接收案允许移动，跨串已有归属不得重复分配。成功重放 SHALL 原样返回已存回执，不因指针或范围版本后来变化再移动
+
 ### Requirement: Material checks compare meaningful saved inputs on configurable schedules
 事件/Case SHALL 分别按默认4小时/6小时的独立profile配置检查有效业务输入；I SHALL 比较本轮按最近归并策略选中的告警ID集合、可用A分诊业务内容及有效告警反馈，Case SHALL 另纳入有效H正文/范围/引用与撤回。告警材料链中的Case自动检查 SHALL 只对本案明确关联且作为活跃接收者的事件比较当前输入对应I的本地终结回执；完整/部分/不可用回执均可供Case继续自己的原材料分析，不把失败称为有效诊断。I尚未完成、等待合法重试或仅有旧stale诊断 SHALL 不触发；变化摘要 SHALL 使用冻结业务输入、可用单元内容及可用性，不使用错误时间、重试次数、Run/工件ID。相同输入已有可用I时，后来的失败不得用空内容替换该有效内容制造变化。程序 MUST NOT 仅比较数量或全行版本，也不新增模型调用判断价值。晚到A仍先供I检查，不得绕过I直接触发Case；单告警首次A晚到仅在下次调查读取。手动/自动I同规则，只更新当前活跃Case；手动Case调查使用原范围适用I，不改变事件接收者。
 
@@ -182,6 +202,18 @@ Case关系读取 SHALL 区分满额续建关系与共享事件关系；用于关
 #### Scenario: An incident result arrives while a Case is running
 - **WHEN** Case已保存本轮上游输入后，相关I才产生新的可用结论
 - **THEN** 保留本轮输入及独立有效输出；下一次自动检查重核事件活跃目标，只有仍由本Case接收才因新I更新，不改写本轮覆盖，不要求上游全部结束后才允许Case执行
+
+#### Scenario: A local failure has an authentic receipt but no parsed model analysis
+- **WHEN** 当前 I 的最后尝试已本地结束，任务已终结且无待重试，错误响应或容量预检原件与输入、步骤和阶段回执一致
+- **THEN** 系统 SHALL 允许当前活跃 Case 识别该输入的无内容交付，按自身原件继续，保留未知或未发送的原意。缺口不能成为可引用分析、可采用结论或比较基线，同输入重复失败不重复触发
+
+#### Scenario: A normal response is incomplete or a retry is pending
+- **WHEN** 正常响应缺失其必需的解析索引、来源无法核实、输入已过期、本地终结未证实或任务仍在重试
+- **THEN** 该尝试 MUST NOT 伪装为可跟随的空交付。相同输入已有合法可用内容时，后到空回执不能覆盖它
+
+#### Scenario: Automatic allocation or investigation eligibility changes after scanning
+- **WHEN** 扫描后准备自动扩员、容量续建或执行周期检查
+- **THEN** 分配事务 SHALL 按当前接收关系、期限及当前策略重新核对 I 终结资格，再按完整事件成员、已有归属和排除分配。资格失效不得扩员或续建。周期检查以实际冻结快照复核可用变化和停止条件，若无需执行则正常跳过且不留下 Run，不影响独立有效 H、首轮或明确重跑
 
 ### Requirement: Automatic checks respect rolling windows and business lifecycle
 系统 SHALL 从profile分别读取事件/Case自动窗口，默认7天；从最近正常完成分析的实际时间起算，无正常完成时用对象创建时间。扫描、通知、排队、失败、unknown及无变化跳过 MUST NOT 续期。开放对象在期限内外 SHALL 均允许手动check/rerun。关闭停止自动检查，重开本身不启动或续期。超期 SHALL 停止新受理自动任务；期限内已受理但尚未执行的任务 SHALL 允许执行这一轮，仍核关闭、当前输入、同主体串行及N，但不得因排队超期直接跳过。该轮失败 MUST NOT 自动重试，已等待的故障重试在关闭/超期时终止；运行中到期允许收尾。

@@ -15,12 +15,164 @@ from investigation_http.adapters.identity import BusinessContext
 from investigation_http.adapters.services import CaseBackend
 from investigation_http.dependencies import analysis_task_service, case_service
 from investigation_http.main import app
-from sqlalchemy import select
+from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 TABLES = (m.Alerts, m.Incidents, m.IncidentAlerts, m.Cases, m.CaseAlerts, m.CaseIncidents,
           m.CaseAlertExclusions, m.AnalysisTasks, m.AnalysisAttempts, m.AnalysisSubjectState,
           m.Runs, m.Activities, m.ActivityTargets)
+
+
+async def run_move_effective_target(writer, reader, tenant, actor, record):
+    """Use a fresh tenant, the real allocation policy, and separate read-only GETs."""
+    from app.socai2.case_allocation_policy import CaseAllocationPolicy
+
+    limit = CaseAllocationPolicy.load().max_alerts
+    assert 3 <= limit <= 100  # One partially filled successor and two full cases fit the create API.
+    write = CaseBackend(async_sessionmaker(writer, expire_on_commit=False))
+    read = CaseBackend(async_sessionmaker(reader, expire_on_commit=False))
+    aids = sorted(uuid4() for _ in range(2 * limit))
+    async with write.transaction(tenant) as store:
+        await store.db.execute(insert(m.Alerts), [
+            {"tenant_id": tenant, "id": aid, "title": "Move", "source_namespace": "lyc-move", "source_identity_key": str(aid)}
+            for aid in aids])
+
+    async def snapshot():
+        result = {}
+        async with read.transaction(tenant, readonly=True) as store:
+            for model in (*TABLES, m.CaseAssessments, m.CaseAssessmentMembers, m.CaseAssessmentSources):
+                table = model.__table__
+                rows = (await store.db.execute(select(table).where(table.c.tenant_id == tenant)
+                    .order_by(*table.primary_key))).mappings()
+                result[table.name] = [dict(row) for row in rows]
+        return result
+
+    async def request(method, path, status=200, body=None):
+        app.dependency_overrides[case_service] = lambda: read if method == "GET" else write
+        response = await client.request(method, "/api/v1/socai2/cases" + path, json=body)
+        record(method, path, body, response.status_code, response.json())
+        assert response.status_code == status
+        return response.json()
+
+    async def detail(cid):
+        return await request("GET", f"/{cid}")
+
+    async def create(ids):
+        return await request("POST", "", 201, {"title": "Move", "operation_key": str(uuid4()), "alert_ids": ids})
+
+    async def move_body(src, dst, members):
+        return {"operation_key": str(uuid4()), "target_case_id": dst, "alert_ids": sorted(members),
+            "expected_source_scope_revision": (await detail(src))["case"]["scope_revision"],
+            "expected_target_scope_revision": (await detail(dst))["case"]["scope_revision"]}
+
+    async def unchanged(src, body, code=None, replay=None):
+        targets = (src, body["target_case_id"])
+        before, views = await snapshot(), [await detail(cid) for cid in targets]
+        status = 200 if replay else 422 if code == "case_move_requires_different_target" else 409
+        result = await request("POST", f"/{src}/members/move", status, body)
+        if replay:
+            assert result == replay
+        else:
+            assert result["detail"]["code"] == code and result["detail"]["message"]
+            assert result["detail"]["context"] == {}
+        assert views == [await detail(cid) for cid in targets]
+        assert before == await snapshot()
+
+    async def moved(src, body, existing=()):
+        result = await request("POST", f"/{src}/members/move", body=body)
+        ids, allocation = body["alert_ids"], result["allocation"]
+        assert result["moved_alert_ids"] == result["source"]["removed_alert_ids"] == ids
+        assert result["source"]["scope_revision"] == (await detail(src))["case"]["scope_revision"]
+        items = allocation["allocations"]
+        assert sorted(a for item in items for a in item["existing_alert_ids"]) == sorted(existing)
+        assert sorted(a for item in items for a in item["added_alert_ids"]) == sorted(set(ids) - set(existing))
+        rows = await snapshot()
+        chain = {row["id"] for row in rows["cases"]
+                 if str(row["continuation_root_case_id"]) == allocation["continuation_root_case_id"]}
+        assert sorted(str(row["alert_id"]) for row in rows["case_alerts"]
+                      if row["case_id"] in chain and str(row["alert_id"]) in ids) == ids
+        assert not any(str(row["case_id"]) == src and str(row["alert_id"]) in ids for row in rows["case_alerts"])
+        assert not any(row["case_id"] in chain and str(row["alert_id"]) in ids for row in rows["case_alert_exclusions"])
+        if UUID(src) not in chain:
+            assert {str(row["alert_id"]) for row in rows["case_alert_exclusions"]
+                    if row["case_id"] == UUID(src)} >= set(ids)
+        for item in items:
+            view = await detail(item["case_id"])
+            assert view["case"]["scope_revision"] == item["scope_revision"]
+            assert set(item["added_alert_ids"] + item["existing_alert_ids"]) <= {m["alert_id"] for m in view["members"]}
+            if item["created"]:
+                task = item["initial_task"]
+                assert [(str(t["id"]), t["state"]) for t in rows["analysis_tasks"]
+                        if str(t["subject_id"]) == item["case_id"]] == [(task["task_id"], task["status"])]
+        async with read.transaction(tenant, readonly=True) as store:
+            key = UUID(body["operation_key"])
+            out = await store.receipt(UUID(src), key, "case_members_moved_out")
+            received = await store.receipt(UUID(body["target_case_id"]), key, "case_members_moved_in")
+            assert out == received and out["outcome"]["moved_alert_ids"] == ids
+        return result
+
+    original, context = dict(app.dependency_overrides), getattr(app.state, "business_context", None)
+    app.state.business_context = BusinessContext(tenant, actor, "Move")
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            alerts = list(map(str, aids))
+            first = await create(alerts[:limit + 2])
+            root, receiver = first["primary_case_id"], first["receiving_case_id"]
+            assert root != receiver
+            batch = first["allocations"][-1]["added_alert_ids"]
+            assert len(batch) == 2
+            async with write.transaction(tenant) as store:
+                cid, aid, now = UUID(receiver), uuid4(), await store.now()
+                revision = (await store.case(cid))["scope_revision"]
+                await store.db.execute(insert(m.CaseAssessments).values(id=aid, tenant_id=tenant, case_id=cid,
+                    revision=1, conclusion="Move", origin="human", validity="accepted", scope_revision=revision,
+                    formed_at=now, adopted_at=now, adopted_by=actor, actor={}, operation_key=str(uuid4())))
+                await store.db.execute(insert(m.CaseAssessmentMembers), [{"id": uuid4(), "tenant_id": tenant,
+                    "case_id": cid, "assessment_id": aid, "alert_id": UUID(member)} for member in batch])
+                await store.db.execute(update(m.Cases).where(m.Cases.tenant_id == tenant, m.Cases.id == cid)
+                    .values(current_assessment_id=aid))
+            assert (await detail(receiver))["current_assessment"]["scope_revision_changed"] is False
+            invalid = "case_move_requires_different_target"
+            await unchanged(receiver, await move_body(receiver, receiver, batch), invalid)
+            await unchanged(receiver, await move_body(receiver, root, batch[:1]), invalid)
+            indirect = await move_body(receiver, root, batch)
+            await unchanged(receiver, indirect, invalid)
+            await unchanged(receiver, indirect, invalid)
+            for field in ("expected_source_scope_revision", "expected_target_scope_revision"):
+                await unchanged(receiver, {**indirect, field: indirect[field] - 1}, "scope_conflict")
+
+            # Legal within the same chain. Filling the receiver must not change the self-move rule.
+            same_chain = await move_body(root, receiver, alerts[:limit - 2])
+            first_move = await moved(root, same_chain)
+            assert (await detail(receiver))["member_count"] == limit
+            await unchanged(receiver, await move_body(receiver, root, batch), invalid)
+            await unchanged(root, {**same_chain, "alert_ids": batch}, "operation_conflict")
+            overflow = await moved(root, await move_body(root, receiver, alerts[limit - 2:limit]))
+            successor = overflow["allocation"]["receiving_case_id"]
+            assert successor != receiver and overflow["allocation"]["allocations"][-1]["created"]
+            await unchanged(root, same_chain, replay=first_move)
+            # Both named cases are now older than the receiver. Rejection left no success to replay.
+            redirected = await move_body(receiver, root, alerts[:1])
+            redirected["operation_key"] = indirect["operation_key"]
+            accepted = await moved(receiver, redirected)
+            assert accepted["allocation"]["receiving_case_id"] == successor
+            assert accepted["allocation"]["requested_case_id"] == root
+
+            # A full destination already owns one alert. Only the other needs a new slot.
+            other = await create([batch[0], alerts[0], *alerts[limit + 2:]])
+            dst = other["primary_case_id"]
+            cross = await moved(receiver, await move_body(receiver, dst, batch), existing=batch[:1])
+            assert cross["allocation"]["receiving_case_id"] != dst
+            async with write.transaction(tenant) as store:
+                await store.db.execute(update(m.Cases).where(m.Cases.tenant_id == tenant,
+                    m.Cases.id == UUID(successor)).values(handling_status="resolved", resolved_at=await store.now(),
+                    resolved_by=actor, resolution_note="Move"))
+            await unchanged(dst, await move_body(dst, root, batch[:1]), "subject_closed")
+            assert not (await snapshot())["runs"]
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(original)
+        app.state.business_context = context
 
 
 async def run_checks(engine, record, only=None):

@@ -91,6 +91,8 @@
 
 ## 尚未完成
 
+调查流程独立审计的四项 P1 由[持续更新变更的分步任务](../schedule-streaming-investigation-updates/tasks.md#独立审计-p1-分步任务)统一承接。四项已完成本机分步和[贯通验证](../../../docs/operations/evidence/case-audit-p1-linked-20261212-01/README.md)，使用隔离 PostgreSQL 及受控模型替身，未部署。五项 P2 见[问题清单](../../../docs/investigation/current-issues.md#独立审计-p2-登记)。
+
 [字段与运行记录设计](subject-field-audit-20261118.md)承接负责人 2026-11-18 确认：严重程度自动只升不降、人工升降、时间线、优先级五档映射及人工覆盖、任务时间和文件异常日志。归 3.10、3.12、3.23、3.30，11-20恢复实施，S1–S6候选已验；告警取数和跳转参数已通过[真实数据接通方案](http-real-data-connection-20261120.md)中的候选验收。SF06 人工版本及工件来源链已候选验证，S7 保持。业务必需字段缺失仍是功能缺口，待复核不豁免。以下 S1–S7 是原任务内部的顺序子步骤，不另开 change，不核销原任务或其他 SF 缺口。
 
 ### 字段与运行记录分步实施

@@ -1,7 +1,7 @@
 """Case writes share capacity allocation and immutable operation receipts."""
 from uuid import uuid5
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from .baseline_store import C, StoreError, digest
@@ -109,7 +109,13 @@ async def move(store, case_id, request, actor, policy, task_policy):
     selected = set(request.alert_ids)
     if not selected <= await store.members(case_id):
         raise StoreError('case_move_member_not_in_source')
-    allocator = Allocator(store, policy, task_policy, actor, request.operation_key, roots[request.target_case_id])
+    target_root = roots[request.target_case_id]
+    # lock_chains holds the root through allocation. Removing members first
+    # would make room for them in the source even if it was full.
+    root = cases.get(target_root) or await store.case(target_root)
+    if root['receiving_case_id'] == case_id:
+        raise StoreError('case_move_requires_different_target', 422)
+    allocator = Allocator(store, policy, task_policy, actor, request.operation_key, target_root)
     removed = await allocator.remove(case_id, selected)
     current = await allocator.allocate(request.target_case_id, selected, {}, membership_source='move')
     allocation = await allocator.receipt(request.target_case_id, request.target_case_id, current)
@@ -119,8 +125,54 @@ async def move(store, case_id, request, actor, policy, task_policy):
     return await record(store, case_id, request, actor, 'case_members_moved_out', out)
 
 
-async def follow(store, case_id, incident_id, request, actor, policy, task_policy):
-    """Called by future periodic preparation, never schedules itself."""
+async def _automatic_selection(store, root, case_id, incident_id, task_policy, incident_policy):
+    """Recheck after the locks. The I selection and the full event share this statement snapshot."""
+    from .analysis_incident_executor import IncidentTaskPolicy
+    from .case_incident_material import freeze, source_sql
+
+    if not isinstance(incident_policy, IncidentTaskPolicy):
+        return None
+    await store.case(case_id)
+    event = await store.one(select(I.c.id).where(*store.where(I, I.c.id == incident_id)).with_for_update())
+    if event is None:
+        return None
+    sql = f"""
+    WITH members AS MATERIALIZED (
+        SELECT ia.alert_id, a.source_namespace
+        FROM socai2.incident_alerts ia
+        LEFT JOIN socai2.alerts a ON a.tenant_id=ia.tenant_id AND a.id=ia.alert_id
+        WHERE ia.tenant_id=:tenant AND ia.incident_id=:incident
+    ), chain AS MATERIALIZED (
+        SELECT id FROM socai2.cases WHERE tenant_id=:tenant AND continuation_root_case_id=:root
+    )
+    SELECT {source_sql()} AS candidate,
+           ARRAY(SELECT alert_id FROM members) AS members,
+           ARRAY(SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id=:case) AS owned
+    FROM socai2.incidents i
+    JOIN socai2.case_incidents ci ON ci.tenant_id=i.tenant_id AND ci.incident_id=i.id AND ci.case_id=i.active_case_id
+    JOIN socai2.cases c ON c.tenant_id=ci.tenant_id AND c.id=ci.case_id
+    JOIN socai2.cases root ON root.tenant_id=c.tenant_id AND root.id=c.continuation_root_case_id
+    JOIN socai2.analysis_subject_state s ON s.tenant_id=c.tenant_id AND s.subject_type='case' AND s.subject_id=c.id
+    WHERE i.tenant_id=:tenant AND i.id=:incident AND i.active_case_id=:case
+      AND root.id=:root AND root.receiving_case_id=c.id AND c.handling_status<>'resolved'
+      AND statement_timestamp() < coalesce(s.last_normal_completed_at,c.created_at) + make_interval(secs => :window)
+      AND c.source_namespace=i.source_namespace
+      AND NOT EXISTS (SELECT 1 FROM members WHERE source_namespace IS DISTINCT FROM i.source_namespace)
+      AND EXISTS (
+          SELECT alert_id FROM members
+          EXCEPT SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id IN (SELECT id FROM chain)
+          EXCEPT SELECT alert_id FROM socai2.case_alert_exclusions WHERE tenant_id=:tenant AND case_id IN (SELECT id FROM chain)
+      )"""
+    row = (await store.db.execute(text(sql), {"tenant": store.tenant_id, "root": root, "case": case_id,
+        "incident": incident_id, "window": task_policy.automatic_window_seconds,
+        "incident_limit": incident_policy.max_alerts_per_diagnosis})).mappings().one_or_none()
+    if row is None or freeze(incident_id, row["candidate"], row["owned"])[0] is None:
+        return None
+    return {incident_id: set(row["members"])}
+
+
+async def follow(store, case_id, incident_id, request, actor, policy, task_policy, *, automatic=False, incident_policy=None):
+    """Only an automatic follow requires a current, locally terminal I delivery."""
     prior = await replay(store, case_id, request, actor, 'case_event_followed', CaseAllocationReceipt)
     if prior is not None:
         return prior
@@ -128,18 +180,22 @@ async def follow(store, case_id, incident_id, request, actor, policy, task_polic
     prior = await replay(store, case_id, request, actor, 'case_event_followed', CaseAllocationReceipt)
     if prior is not None:
         return prior
-    event = await store.one(select(I).where(*store.where(I, I.c.id == incident_id)))
-    if event is None:
-        raise StoreError('case_incident_not_found', 404)
-    from .case_relationship_reader import receiving_status
-    status = await receiving_status(store, event, task_policy)
-    if event['active_case_id'] != case_id or not status.can_receive_automatically:
-        return None
+    if automatic:
+        incidents = await _automatic_selection(store, roots[case_id], case_id, incident_id, task_policy, incident_policy)
+        if incidents is None:
+            return None
+    else:
+        event = await store.one(select(I).where(*store.where(I, I.c.id == incident_id)))
+        if event is None:
+            raise StoreError('case_incident_not_found', 404)
+        from .case_relationship_reader import receiving_status
+        status = await receiving_status(store, event, task_policy)
+        if event['active_case_id'] != case_id or not status.can_receive_automatically:
+            return None
+        incidents = await incident_selection(store, [incident_id], policy.source_page_size)
+        event = await store.one(select(I).where(*store.where(I, I.c.id == incident_id)).with_for_update())
+        if event['active_case_id'] != case_id:
+            return None
     allocator = Allocator(store, policy, task_policy, actor, request.operation_key, roots[case_id])
-    incidents = await incident_selection(store, [incident_id], policy.source_page_size)
-    # Lock the event after loading its members, then recheck a concurrent explicit switch.
-    event = await store.one(select(I).where(*store.where(I, I.c.id == incident_id)).with_for_update())
-    if event['active_case_id'] != case_id:
-        return None
     current = await allocator.allocate(case_id, set(), incidents)
     return await record(store, case_id, request, actor, 'case_event_followed', await allocator.receipt(case_id, case_id, current))

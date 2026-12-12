@@ -4,15 +4,18 @@ import json
 from collections import Counter
 from fnmatch import fnmatchcase
 
-from . import case_context_input
+from . import case_context_input, case_incident_material
 from .alert_basic_contract import raw_field_role
 from .baseline_context import reference
 from .baseline_model_view import blocked
 from .baseline_store import digest, encoded
 from .case_c3_input_selection import (
     MISSING,
+    OUTSIDE_INCIDENT,
     describe,
+    incident_dependencies,
     material_path,
+    outside_incident,
     same_json_value,
     select_rows,
     serialized_mirror_path,
@@ -129,6 +132,14 @@ def material_entries(aid, material, config, omissions, candidate=None):
     return result
 
 
+def incident_heading(row, alias):
+    def names(ids):
+        return "、".join(alias(aid) for aid in ids)
+
+    return (f"选入={names(row['original_scope']['alert_ids'])}｜已分析={names(row['analyzed_alert_ids'])}"
+            f"｜本案关联={names(row['alert_ids'])}")
+
+
 def prepare(sample, config, business):
     config = copy.deepcopy(config)
     local = config["c3_input_selection"]
@@ -164,7 +175,7 @@ def prepare(sample, config, business):
             result["object_keys"] = [object_aliases.get(key, key) for key in result["object_keys"]]
         return result
 
-    def add(path, original, owners, role, block, value=None, scope=None, incident_refs=None):
+    def add(path, original, owners, role, block, value=None, scope=None, incident_refs=None, analyzed=None):
         entry = {"ref": reference("artifact", cid, role, path), "alert_ids": sorted(set(owners) & set(aliases)),
                  "value": copy.deepcopy(original if value is None else value),
                  "original_value": copy.deepcopy(original), "block": block}
@@ -172,7 +183,9 @@ def prepare(sample, config, business):
             entry["incident_source_refs"] = copy.deepcopy(incident_refs)
         if scope is not None:
             entry["original_scope"] = copy.deepcopy(scope)
-            if isinstance(entry["value"], dict):
+            if analyzed is not None:
+                entry["analyzed_alert_ids"] = analyzed
+            elif isinstance(entry["value"], dict):
                 entry["value"]["declared_scope"] = alias_scope(scope)
                 entry["value"]["outside_case_members"] = [owner_alias(a) for a in scope.get("alert_ids", []) if a not in aliases]
         entries.append(entry)
@@ -219,39 +232,20 @@ def prepare(sample, config, business):
 
     for iid, row in sorted(context["incidents"].items()):
         material = row.get("analysis_material")
-        if material:
-            for index, unit in enumerate(material["units"]):
-                path = f"$.incidents.{iid}.analysis_material.units.{index}.value"
-                add(path, unit["value"], unit["scope"]["alert_ids"], "prior_analysis", unit["kind"],
-                    scope=unit["scope"], incident_refs=unit["source_refs"])
-            if material["receipt"]["delivery"]["state"] != "complete":
-                notices.append(incident_aliases[iid] + "：事件分析不完整，仅保留已有分析；未回答部分仍需结合原告警核实。")
-            continue
-        frozen_scope = row.get("diagnosis_scope")
-        if not row["diagnosis_usable"] or not frozen_scope or not frozen_scope["case_covered_alert_ids"]:
-            notices.append("相关事件诊断不可作为当前有效判断使用。")
-            continue
-        base, diagnosis = f"$.incidents.{iid}.diagnosis", row["diagnosis"]
-        original_scope = {"alert_ids": frozen_scope["input_selection"]["selected_alert_ids"]}
-        owners = frozen_scope["case_covered_alert_ids"]
-        overall_refs = diagnosis["diagnosis"].get("source_refs", [])
-        add(base + ".summary", diagnosis["summary"], owners, "prior_analysis", "incident", scope=original_scope, incident_refs=overall_refs)
-        for key in ("conclusion", "limitations"):
-            if key in diagnosis["diagnosis"]:
-                value = diagnosis["diagnosis"][key]
-                add(base + ".diagnosis." + key, value, owners, "prior_analysis", "incident", scope=original_scope, incident_refs=overall_refs)
-        notices.append(incident_aliases[iid] + " 事件背景原范围：" + render(alias_scope(original_scope), config))
-        for kind, values, path in (("finding", diagnosis["diagnosis"].get("findings", []), base + ".diagnosis.findings"),
-                                   ("question", diagnosis.get("open_questions", []), base + ".open_questions")):
-            for index, value in enumerate(values):
-                scope = value.get("scope")
-                if not isinstance(scope, dict) or not isinstance(scope.get("alert_ids"), list):
-                    raise TypeError("incident_item_scope_missing")
-                if not set(scope["alert_ids"]) <= set(original_scope["alert_ids"]):
-                    omissions.append({"path": path + f".{index}", "reason": "incident_item_outside_frozen_selection"})
-                    continue
-                selected = select(value, rules[kind], omissions, path + f".{index}")
-                add(path + f".{index}", value, scope["alert_ids"], "prior_analysis", kind, selected, scope)
+        units = case_incident_material.bindings(iid, row, aliases)
+        for path, binding in units.items():
+            if binding.reason:
+                omissions.append({"path": path, "reason": binding.reason})
+                continue
+            unit = binding.unit
+            kind, value = unit["kind"], unit["value"]
+            projected = select(value, rules[kind], omissions, path) if not material and kind != "incident" else None
+            add(path, value, binding.alert_ids, "prior_analysis", kind, projected,
+                scope=unit["scope"], incident_refs=unit.get("source_refs"), analyzed=binding.analyzed_alert_ids)
+        if not any(b.analyzed_alert_ids for b in units.values()):
+            notices.append(incident_aliases[iid] + "：相关事件诊断不可作为当前有效判断使用。")
+        if material and material["receipt"]["delivery"]["state"] == "partial":
+            notices.append(incident_aliases[iid] + "：事件分析不完整，仅保留已有分析；未回答部分仍需结合原告警核实。")
 
     for aid, row in verified_queries:
         for ref, original, projected, owners in query_items(aid, row, cfg):
@@ -287,8 +281,23 @@ def prepare(sample, config, business):
                            "visible_value_sha256": digest(entry["value"]), **metadata(entry)}
         if "original_scope" in entry:
             source_map[sid]["original_scope"] = entry["original_scope"]
+        if "analyzed_alert_ids" in entry:
+            source_map[sid]["analyzed_alert_ids"] = entry["analyzed_alert_ids"]
 
-    rows = select_rows(rows, context, config, cfg, omissions)
+    questions = [q for q in context["questions"]
+                 if not config.get("program_output", {}).get("c3_coverage") or q["id"] != "coverage"]
+    members = set(context["alerts"])
+    explicit = [ref for q in questions for ref in q["evidence_refs"]]
+    needed = incident_dependencies(rows, members, explicit, whole_case=True)
+    visible = []
+    for row in rows:
+        if outside_incident(row, members) and encoded(row["ref"]) not in needed:
+            # Keep only a locator. The original business value stays in immutable C1.
+            omissions.append({"reason": OUTSIDE_INCIDENT, "ref": row["ref"], "block": row["block"],
+                              "original_scope": row["original_scope"], "value_sha256": digest(row["original_value"])})
+        else:
+            visible.append(row)
+    rows = select_rows(visible, context, config, cfg, omissions)
     source_map = {r["id"]: source_map[r["id"]] for r in rows}
     index_by_ref = {encoded(r["ref"]).decode(): i for i, r in enumerate(rows)}
 
@@ -382,7 +391,8 @@ def prepare(sample, config, business):
         history_scope = row.get("membership_basis")
         if history_scope not in {"history_record_outside_case", "history_record_identity_unverified"}:
             history_scope = None
-        return row["block"], tuple(members), row["ref"]["role"], history_scope
+        coverage = incident_heading(row, owner_alias) if "analyzed_alert_ids" in row else None
+        return row["block"], tuple(members), row["ref"]["role"], history_scope, coverage
 
     # Keep all references; share only exact material/history representations.
     groups, seen = [], {}
@@ -408,8 +418,6 @@ def prepare(sample, config, business):
     presentation.append({"reason": "grouped_by_member_and_role", "groups": [g["ids"] for g in groups]})
     scope = project(alias_scope(context["scope"]), "scope", config, omissions, "context.scope")
     blocks = [config["task"], "调查范围：" + render(scope, config), "[本轮要回答的问题]"]
-    questions = [q for q in context["questions"]
-                 if not config.get("program_output", {}).get("c3_coverage") or q["id"] != "coverage"]
     blocks += [q["id"] + "：" + q["text"] + "；依据要求：" + "；".join(q["evidence_requirements"]) for q in questions]
     blocks += ["[" + q["id"] + " 的回答边界] " + config["question_instructions"][q["id"]]
                for q in questions if q["id"] in config["question_instructions"]]
@@ -467,6 +475,8 @@ def prepare(sample, config, business):
                           current_heading[3], "、".join(current_heading[1]) or "案件背景")
             if row["block"] in {"finding", "question"}:
                 owners = "原范围=" + owners
+            elif current_heading[4]:
+                owners = current_heading[4]
             role = "查询结果" if row["ref"]["role"] == "execution_receipt" else cfg['roles'][row['ref']['role']]
             blocks.append(f"[{config['block_labels'][row['block']]}｜{owners}｜{role}]")
             last = current_heading

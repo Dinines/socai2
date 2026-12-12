@@ -29,6 +29,7 @@ Offset = Annotated[int, Query(ge=0, le=100000)]
 
 @router.post("", response_model=TaskMutation)
 async def create(case_id: UUID, body: TaskCreate, user: WriteUser, service: Service):
+    """创建人工任务。提交完成结果时核对当前案件范围及全部引用来源。"""
     return await invoke(service.write(user.tenant_id, case_id, body, actor=actor(user)))
 
 
@@ -36,6 +37,12 @@ async def create(case_id: UUID, body: TaskCreate, user: WriteUser, service: Serv
 async def edit(
     case_id: UUID, task_id: UUID, body: TaskEdit, user: WriteUser, service: Service
 ):
+    """完成任务、撤回后再完成或修改已确认的正文、范围、来源时，重新核对范围和全部来源。
+
+    来源不存在返回 404，detail 为 task_source_reference_not_found。
+    来源已不属于本案返回 422，detail 为 task_source_reference_outside_case。
+    只修改管理字段保留原确认，单纯撤回可保留历史引用。同键同请求重放原结果。
+    """
     return await invoke(
         service.write(user.tenant_id, case_id, body, actor=actor(user), task_id=task_id)
     )

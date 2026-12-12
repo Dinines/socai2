@@ -55,6 +55,9 @@ def build(context, context_id, enrichment, states, materials, *, execution_time=
         if legacy.blocked(item["original"]):
             rejected.append({"source": ref, "reason": "input_guard", "required": item["required"]})
             continue
+        if path.startswith("$.incidents.") and ".analysis_material.units." in path:
+            # prepare() projects these units together from the same C1, with verified coverage.
+            continue
         value = item["original"] if case_context_input.kind(ref) else item["value"]
         data["items"].append({"source": ref, "value": value, "limitations": item["limitations"]})
         source_map[str(index)] = {"ref": ref, "alert_ids": source_members(context, ref, {})}
