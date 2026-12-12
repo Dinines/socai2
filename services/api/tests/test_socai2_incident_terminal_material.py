@@ -24,6 +24,9 @@ def candidate(kind='partial'):
     return {'attempt': a, 'task': next(t for t in db['analysis_tasks'] if t['id'] == a['task_id']),
         'run': next(r for r in db['runs'] if r['id'] == rid),
         'input': next(f for f in fs if f['id'] == a['input_artifact_id']), 'receipt': receipt,
+        'stage_step': next(s for s in db['run_steps'] if s['run_id'] == rid and s['kind'] == 'stage'),
+        'model_step': next(s for s in db['run_steps'] if s['run_id'] == rid and s['kind'] == 'model'),
+        'diagnosis': next(d for d in db['incident_diagnoses'] if d['source_run_id'] == rid),
         'response': next(f for f in fs if f['kind'] == 'model_response'),
         'originals': [f for f in fs if f['id'] in {o['artifact_id'] for o in receipt['content_json']['originals']}]}
 
@@ -49,7 +52,8 @@ def test_saved_real_complete_partial_none_keep_actual_business(kind):
     if kind == 'partial':
         assert value['units'][0]['value']['assessment'] == c['response']['content_json']['received_analysis']['members'][0]['assessment']
         assert len(value['units'][0]['scope']['alert_ids']) == 1
-        assert source_members(value, '$.incidents.I.analysis_material.units.0.value', value['case_selected_alert_ids']) == value['units'][0]['scope']['alert_ids']
+        path = f"$.incidents.{value['incident_id']}.analysis_material.units.0.value"
+        assert source_members({"analysis_material": value}, path, value['case_selected_alert_ids']) == value['units'][0]['scope']['alert_ids']
 
 
 @pytest.mark.parametrize('bad', ['running', 'retry', 'task_end', 'input_hash', 'receipt_hash', 'response_hash', 'original_hash', 'tenant', 'input_id', 'input_digest'])
@@ -78,6 +82,8 @@ def test_generated_identity_errors_aliases_do_not_change_business():
     text = json.dumps(new)
     for before, after in mapping.items(): text = text.replace(before, after)
     new = json.loads(text)
+    if new['run']['state'] == 'completed':
+        new['stage_step']['output_artifact_id'] = str(uuid.uuid5(uuid.UUID(new['run']['id']), 'publication'))
     for f in [new['input'],new['response'],*new['originals']]: rehash(f)
     for original in new['receipt']['content_json']['originals']:
         original['sha256'] = next(f['sha256'] for f in new['originals'] if f['id'] == original['artifact_id'])

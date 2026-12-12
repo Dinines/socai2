@@ -19,6 +19,35 @@ SOURCE_SQL = """(SELECT jsonb_build_object(
  WHERE d.tenant_id=:tenant AND d.incident_id=i.id AND d.id=i.latest_diagnosis_id)"""
 
 
+def _member_set(values):
+    if not isinstance(values, list) or not all(isinstance(aid, str) and aid for aid in values):
+        raise ValueError("invalid_member_ids")
+    ids = set(values)
+    if len(ids) != len(values):
+        raise ValueError("duplicate_member_ids")
+    return ids
+
+
+def verified_analyzed(selection, diagnosis):
+    """Require the member lists, without requiring unrelated review metadata on older deliveries."""
+    try:
+        assessment = diagnosis["delivery_assessment"]
+        directory = assessment["member_coverage"]
+        expected = _member_set(directory["expected_ids"])
+        analyzed = _member_set(directory["analyzed_ids"])
+        unread = _member_set(directory["not_reviewed_ids"])
+        missing = _member_set(directory["missing_ids"])
+        unresolved = _member_set(assessment["review_items"]["unresolved_member_ids"])
+        if (expected != _member_set(selection["selected_alert_ids"])
+                or analyzed | unread | missing != expected
+                or analyzed & unread or analyzed & missing or unread & missing
+                or not unresolved <= analyzed):
+            return None
+        return analyzed
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def freeze(incident_id, diagnosis, source, case_members):
     """An unavailable upstream scope excludes that judgment, not the whole Case."""
     from .baseline_store import digest, encoded
@@ -29,6 +58,7 @@ def freeze(incident_id, diagnosis, source, case_members):
         return None, ["diagnosis_scope_unavailable"]
     body = source.get("content_json")
     if (not isinstance(body, dict) or source.get("run_state") != "completed"
+            or str(diagnosis.get("incident_id")) != str(incident_id)
             or source.get("material_state") != "complete" or source.get("blob_ref") is not None
             or source.get("source_run_id") != diagnosis.get("source_run_id")
             or source.get("input_artifact_id") != diagnosis.get("input_artifact_id")
@@ -52,9 +82,14 @@ def freeze(incident_id, diagnosis, source, case_members):
                 or selection["omitted_count"] < 0
                 or selection["total_member_count"] != len(selected) + selection["omitted_count"]):
             return None, ["diagnosis_scope_selection_invalid"]
-        actual = coverage(body, diagnosis.get("diagnosis"))
     except (KeyError, TypeError, ValueError):
         return None, ["diagnosis_scope_selection_invalid"]
+    if verified_analyzed(selection, diagnosis.get("diagnosis")) is None:
+        return None, ["diagnosis_analysis_coverage_unavailable"]
+    try:
+        actual = coverage(body, diagnosis["diagnosis"])
+    except (TypeError, ValueError):
+        return None, ["diagnosis_analysis_coverage_unavailable"]
     if not actual or actual["state"] == "unknown":
         return None, ["diagnosis_analysis_coverage_unavailable"]
     members = set(map(str, case_members))
@@ -69,16 +104,29 @@ def freeze(incident_id, diagnosis, source, case_members):
     return result, reasons
 
 
-def source_members(item, path, case_members):
-    """Association for a diagnosis field; individual statements keep their scope."""
-    frozen = item.diagnosis_scope
-    if not item.diagnosis_usable or not frozen:
-        return []
-    parts = path.split(".")
-    if "findings" in parts or "open_questions" in parts:
-        value = item.diagnosis
-        for part in parts[4:]:  # $.incidents.<id>.diagnosis
-            value = value[int(part)] if isinstance(value, list) else value[part]
-        selected = set(frozen["input_selection"]["selected_alert_ids"])
-        return sorted(set((value.get("scope") or {}).get("alert_ids", [])) & selected & set(case_members))
-    return list(frozen["case_covered_alert_ids"])
+def analyzed(iid, incident, members):
+    """Older C1 flags can predate directory validation. Recheck only the frozen identities."""
+    item = incident if isinstance(incident, dict) else vars(incident)
+    scope, diagnosis = item.get("diagnosis_scope"), item.get("diagnosis")
+    if not scope or not diagnosis or not item.get("diagnosis_usable"):
+        return None
+    try:
+        if (iid != diagnosis["incident_id"] or scope["source_run_id"] != diagnosis["source_run_id"]
+                or scope["input_artifact_id"] != diagnosis["input_artifact_id"]
+                or scope["source_fingerprint"] != diagnosis["source_fingerprint"]):
+            return None
+        material = item.get("analysis_material")
+        if material and (not material["receipt"]["use"]["conclusion_available"]
+                or iid != material["incident_id"] or material["source_run_id"] != scope["source_run_id"]
+                or material["input"]["id"] != scope["input_artifact_id"]
+                or material["input"]["sha256"] != scope["source_fingerprint"]
+                or material["input_selection"] != scope["input_selection"]):
+            return None
+        covered = verified_analyzed(scope["input_selection"], diagnosis["diagnosis"])
+        if (not covered or scope["analysis_coverage"]["state"] not in {"partial", "complete"}
+                or covered != _member_set(scope["analysis_coverage"]["covered_alert_ids"])
+                or covered & set(members) != _member_set(scope["case_covered_alert_ids"])):
+            return None
+        return covered
+    except (KeyError, TypeError, ValueError):
+        return None

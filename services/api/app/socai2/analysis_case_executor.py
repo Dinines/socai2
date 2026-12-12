@@ -5,9 +5,11 @@ from sqlalchemy import insert, select, update
 
 from app.models.tenant import User
 
-from .analysis_dispatch_types import Material, Outcome
+from .analysis_dispatch_store import preparation_skip_reason
+from .analysis_dispatch_types import Material, Outcome, PreparationSkipped
+from .analysis_incident_executor import IncidentTaskPolicy
 from .analysis_incident_executor import executors as ai_executors
-from .analysis_task_store import A, S, T
+from .analysis_task_store import A, AnalysisTaskStore, S, T
 from .baseline_context import capture
 from .baseline_contracts import FULL_EXECUTOR_VERSION, Actor, Start
 from .baseline_executor import BaselineExecutor
@@ -22,10 +24,12 @@ from .runtime_policy import active_policy
 
 
 class CaseTaskExecutor:
-    def __init__(self, service, policy, task_service, scan_batch_size, allocation_policy, *, gateway_factory=None, lake_factory=None):
+    def __init__(self, service, policy, task_service, scan_batch_size, allocation_policy, *,
+                 incident_policy: IncidentTaskPolicy, gateway_factory=None, lake_factory=None):
         if type(scan_batch_size) is not int or scan_batch_size < 1:
             raise ValueError("invalid Case scan batch size")
         self.service, self.policy = service, policy
+        self.incident_policy = incident_policy
         self.task_service, self.scan_batch_size, self.allocation_policy = task_service, scan_batch_size, allocation_policy
         self.gateway_factory, self.lake_factory = gateway_factory, lake_factory
 
@@ -42,9 +46,14 @@ class CaseTaskExecutor:
     async def load_in_store(self, store, case_id, *, automatic):
         case = await store.case(case_id, lock=False)
         context = await capture(store.db, store.tenant_id, case_id,
-            Start(expected_scope_revision=case["scope_revision"], operation_key=uuid4()))
+            Start(expected_scope_revision=case["scope_revision"], operation_key=uuid4()),
+            incident_policy=self.incident_policy if automatic else None)
         if not context.alerts:
             raise StoreError("baseline_scope_empty")
+        material, _ = await self.compare_context(store, case_id, context, automatic=automatic)
+        return material
+
+    async def compare_context(self, store, case_id, context, *, automatic):
         view = business_view(context)
         selected = {iid for iid, item in context.incidents.items()
             if item.linked_from_case and item.incident.get("active_case_id") == str(case_id)} if automatic else None
@@ -68,7 +77,7 @@ class CaseTaskExecutor:
                     if state["automatic_stop_reason"] == "capacity_exceeded":
                         prior_capacity = (old.update_context or {}).get("capacity_profile")
                         capacity_changed = prior_capacity is not None and prior_capacity != self.capacity_profile()
-        return Material(digest(view), view, capacity_changed, completed_id, stopped_id)
+        return Material(digest(view), view, capacity_changed, completed_id, stopped_id), state
 
     async def load(self, task):
         if task["intent"] not in {"initial", "check", "rerun"}:
@@ -94,6 +103,10 @@ class CaseTaskExecutor:
             now, run_id = await store.now(), uuid4()
             comparison = await select_previous(store, case_id, await store.members(case_id))
             rid = UUID(comparison["comparison_result_id"]) if comparison["comparison_result_id"] else None
+            automatic = task["source"] != "user"
+            # A periodic signal may disappear between begin() and C1. Keep the
+            # task outside this savepoint so an ineligible check can end normally.
+            pending = await store.db.begin_nested() if automatic and task["intent"] == "check" else None
             await store.db.execute(insert(R).values(id=run_id, tenant_id=tenant_id, case_id=case_id,
                 kind="baseline", title="完整基础调查", purpose="调查当前 Case 全部关联告警",
                 trigger="retry" if context.attempt["attempt_no"] > 1 else "case_created" if task["intent"] == "initial"
@@ -105,10 +118,20 @@ class CaseTaskExecutor:
                 Start(expected_scope_revision=case["scope_revision"], operation_key=context.operation_key,
                     comparison_result_id=rid),
                 actor=actor, executor_version=FULL_EXECUTOR_VERSION,
+                incident_policy=self.incident_policy if automatic else None,
                 limits=policy.case.limits(now, policy.identity), attempt_id=context.attempt["id"], query_policy=self.policy,
                 update_context={"version": VERSION, "comparison_context": comparison,
                     "capacity_profile": self.capacity_profile()})
             frozen = await store.read_context(case_id, run_id)
+            if pending is not None:
+                material, state = await self.compare_context(store, case_id, frozen, automatic=True)
+                reason = await preparation_skip_reason(store, state, material)
+                if reason:
+                    await pending.rollback()
+                    tasks = AnalysisTaskStore(store.db, tenant_id, self.task_service.policy)
+                    await tasks.skip_preparation(context.attempt["id"], reason)
+                    return PreparationSkipped(reason)
+                await pending.commit()
             actual_digest = digest(frozen.update_context["business_view"])
             policy_id = (await store.db.execute(select(F.c.id).where(*store.where(F,
                 F.c.run_id == run_id, F.c.schema_version == "socai2.runtime-policy.v1")))).scalar_one()
@@ -123,6 +146,8 @@ class CaseTaskExecutor:
         # load() only gates preparation. Freeze the latest Case once, in claim's
         # transaction; never substitute whatever membership exists on completion.
         claim = await self.prepare(context)
+        if isinstance(claim, PreparationSkipped):
+            return claim
         gateway = self.gateway_factory(claim) if self.gateway_factory else None
         lake = self.lake_factory(claim) if self.lake_factory else None
         await BaselineExecutor(self.service, context.task["tenant_id"], gateway=gateway, lake=lake)(claim)
@@ -144,5 +169,6 @@ def executors(config, task_service):
         raise ValueError("explicit Case scan batch size required")
     scan_batch_size = case.pop("scan_batch_size")
     result["case_investigation"] = CaseTaskExecutor(BaselineService(task_service.sessions),
-        CaseExecutionPolicy.from_config(case), task_service, scan_batch_size, CaseAllocationPolicy.load())
+        CaseExecutionPolicy.from_config(case), task_service, scan_batch_size, CaseAllocationPolicy.load(),
+        incident_policy=result["incident_diagnosis"].policy)
     return result

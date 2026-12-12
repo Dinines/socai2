@@ -1,8 +1,9 @@
 """Task-specific followup views; select structure, never summarize prose."""
 import copy
 
+from . import case_incident_material
 from .baseline_store import StoreError, encoded
-from .case_c3_input_selection import select_rows
+from .case_c3_input_selection import OUTSIDE_INCIDENT, select_rows
 from .case_input_hierarchy import project
 
 REFERENCE_KEYS = {"evidence_ids", "source_ids", "support_ids", "counter_ids"}
@@ -48,6 +49,43 @@ def references(value, mapping):
         for child in value:
             result.extend(references(child, mapping))
     return result
+
+
+def rebind_incidents(base, context):
+    """A saved C3 ledger can predate the coverage check. Never rewrite that ledger."""
+    bindings = {path: binding for iid, item in context.incidents.items()
+                for path, binding in case_incident_material.bindings(iid, item, context.alerts).items()}
+    ledger = base["input_ledger"]
+    rows, omissions = [], []
+
+    def lookup(row):
+        ref = row["ref"]
+        path = ref["source_path"]
+        binding = bindings.get(path)
+        if (not binding or binding.reason or ref["type"] != "artifact" or ref.get("external") is not None
+                or ref.get("row_keys") or ref["role"] != "prior_analysis" or context.citation_roles.get(path) != ref["role"]
+                or binding.unit["kind"] != row["block"]):
+            return None
+        return binding
+
+    for row in ledger["records"]:
+        path = row["ref"].get("source_path") or ""
+        if not path.startswith("$.incidents.") or not (".analysis_material.units." in path or ".diagnosis." in path):
+            rows.append(row)
+            continue
+        binding = lookup(row)
+        if binding and binding.unit["value"] == row.get("original_value"):
+            rows.append({**row, **binding.metadata()})
+        else:
+            omissions.append({"ref": row["ref"], "reason": "incident_unit_not_applicable"})
+    for item in base["omissions"]:
+        path = item.get("ref", {}).get("source_path") or ""
+        if item.get("reason") == OUTSIDE_INCIDENT:
+            binding = lookup(item)
+            if not binding or binding.alert_ids or binding.unit["scope"] != item["original_scope"]:
+                continue
+        omissions.append(item)
+    return {**base, "input_ledger": {**ledger, "records": rows}, "omissions": omissions}
 
 
 def records(base, context, config, business, required, omissions):

@@ -5,6 +5,7 @@ C1's one statement; the stored receipt is checked against its saved originals.
 """
 import copy
 from collections import Counter
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
@@ -15,24 +16,27 @@ MATERIAL_VERSION = "socai2.case-incident-material.v1"
 
 
 def source_sql():
-    current = incident_source_sql(selection_limit="CAST(f.content_json->'input_selection'->>'limit' AS integer)")
+    # Only manual reads may use the historical selection limit. The automatic
+    # path binds the I executor's current policy and compares the resulting inputs.
+    current = incident_source_sql(selection_limit="""COALESCE(CAST(:incident_limit AS bigint),
+        CASE WHEN f.content_json->'input_selection'->>'limit' ~ '^[1-9][0-9]{0,17}$'
+             THEN CAST(f.content_json->'input_selection'->>'limit' AS bigint) ELSE 0 END)""")
     # SOURCE_SQL has its own `incidents i`; using i.id there would select every
     # tenant incident. Bind the outer task's subject through a distinct alias.
     current = current.replace(":kind", "'incident_diagnosis'").replace(":id", "case_material_task.subject_id").replace(":version", "'" + VERSION + "'")
     # Select only one immutable answer; never merge units from different Runs.
     return f"""(SELECT jsonb_build_object('task',to_jsonb(case_material_task),'attempt',to_jsonb(a),
       'run',to_jsonb(r),'input',to_jsonb(f),'receipt',to_jsonb(d),
-      'diagnosis',(SELECT to_jsonb(j) FROM socai2.incident_diagnoses j
-        WHERE j.tenant_id=r.tenant_id AND j.incident_id=i.id AND j.source_run_id=r.id LIMIT 1),
-      'response',(SELECT to_jsonb(m) FROM socai2.artifacts m
-        WHERE m.tenant_id=r.tenant_id AND m.incident_id=i.id AND m.run_id=r.id
-          AND m.kind='model_response' AND m.content_json ? 'received_analysis'
-          AND m.content_json->'citation_review'->>'original_response_artifact_id' IN
-            (SELECT o->>'artifact_id' FROM jsonb_array_elements(d.content_json->'originals') o WHERE o->>'kind'='response')
-        ORDER BY m.captured_at DESC,m.id DESC LIMIT 1),
+      'diagnosis',to_jsonb(j),
+      'stage_step',to_jsonb(ip),'model_step',to_jsonb(im),'response',to_jsonb(reply),
+      'has_call',CASE WHEN d.content_json->'execution'->>'kind'='program' THEN
+        EXISTS (SELECT 1 FROM socai2.run_steps ms WHERE ms.tenant_id=r.tenant_id AND ms.run_id=r.id AND ms.kind='model')
+        OR EXISTS (SELECT 1 FROM socai2.artifacts mr WHERE mr.tenant_id=r.tenant_id AND mr.run_id=r.id AND mr.kind='model_response')
+        END,
       'originals',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM socai2.artifacts o
         WHERE o.tenant_id=r.tenant_id AND o.incident_id=i.id AND o.run_id=r.id
-          AND o.id::text IN (SELECT x->>'artifact_id' FROM jsonb_array_elements(d.content_json->'originals') x)))
+          AND o.id::text IN (SELECT x->>'artifact_id' FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(d.content_json->'originals')='array' THEN d.content_json->'originals' END) x)))
       FROM socai2.analysis_attempts a
       JOIN socai2.analysis_tasks case_material_task ON case_material_task.tenant_id=a.tenant_id AND case_material_task.id=a.task_id
         AND case_material_task.subject_type='incident' AND case_material_task.subject_id=i.id AND case_material_task.kind='incident_diagnosis'
@@ -43,9 +47,18 @@ def source_sql():
       JOIN socai2.artifacts d ON d.tenant_id=r.tenant_id AND d.run_id=r.id AND d.incident_id=i.id
         AND d.schema_version='socai2.stage-delivery.v1' AND d.kind='source_snapshot'
         AND d.content_json->>'stage'='I'
+      LEFT JOIN socai2.incident_diagnoses j ON j.tenant_id=r.tenant_id AND j.incident_id=i.id AND j.source_run_id=r.id
+      LEFT JOIN socai2.run_steps ip ON ip.tenant_id=r.tenant_id AND ip.run_id=r.id AND ip.id=d.step_id
+        AND ip.kind='stage' AND ip.stage_code='I'
+      LEFT JOIN socai2.run_steps im ON im.tenant_id=r.tenant_id AND im.run_id=r.id AND im.parent_step_id=ip.id
+        AND im.kind='model' AND im.stage_code='I'
+        AND d.content_json->'originals' @> jsonb_build_array(jsonb_build_object('kind','request','artifact_id',im.input_artifact_id))
+      LEFT JOIN socai2.artifacts reply ON reply.tenant_id=r.tenant_id AND reply.run_id=r.id AND reply.incident_id=i.id
+        AND reply.id=im.output_artifact_id AND reply.step_id=im.id AND reply.kind='model_response'
       WHERE a.tenant_id=:tenant AND a.subject_type='incident' AND a.subject_id=i.id
         AND a.kind='incident_diagnosis' AND a.local_state='ended' AND a.local_ended_at IS NOT NULL
         AND case_material_task.state IN ('completed','failed') AND case_material_task.ended_at IS NOT NULL
+        AND case_material_task.next_retry_at IS NULL
         AND r.state IN ('completed','failed','unknown')
         AND NOT EXISTS (SELECT 1 FROM socai2.analysis_attempts newer
           WHERE newer.tenant_id=a.tenant_id AND newer.task_id=a.task_id AND newer.attempt_no>a.attempt_no)
@@ -55,8 +68,17 @@ def source_sql():
               (active.state='waiting' AND active.started_at IS NOT NULL AND active.next_retry_at IS NOT NULL)))
         AND f.content_json->>'selection_version'='{SELECTION_VERSION}'
         AND f.content_json->'change_view'=(({current})->'change_view')
-      ORDER BY (d.content_json->'use'->>'conclusion_available'='true') DESC,
-        (d.content_json->'delivery'->>'state'<>'none') DESC,a.local_ended_at DESC,a.id DESC,d.id DESC LIMIT 1)"""
+      ORDER BY CASE
+        WHEN d.content_json->'use'->>'conclusion_available'='true'
+          AND r.state='completed' AND j.state='completed' AND j.input_artifact_id=f.id AND j.source_fingerprint=f.sha256
+          AND j.diagnosis->>'validation_state'='accepted'
+          AND j.diagnosis->'delivery_assessment'->'member_coverage'->'analyzed_ids'->>0 IS NOT NULL THEN 2
+        WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(CASE
+          WHEN jsonb_typeof(d.content_json->'retained_units')='array' THEN d.content_json->'retained_units' END) u
+          WHERE d.content_json->'use'->'material_paths' @> jsonb_build_array(u->>'path')
+            AND (u->>'kind' IN ('findings','open_questions') OR
+              (u->>'kind'='members' AND u->'value'->>'state' IN ('summarized','unresolved')))) THEN 1
+        ELSE 0 END DESC,a.local_ended_at DESC,a.id DESC,d.id DESC LIMIT 1)"""
 
 
 def checked_artifact(row, tenant, incident, run):
@@ -119,9 +141,11 @@ def semantic_ref(resolved, source, input_id, source_map):
 
 def project(receipt, analysis, source, input_id, source_map):
     """Project only the already saved normalized units; keep prose unchanged."""
+    from . import business_verdict, severity_opinion
     from .baseline_store import encoded
     counters, units, semantic = Counter(), [], []
     selected = source['input_selection']['selected_alert_ids']
+    selected_ids = set(selected)
     allowed = set(receipt['use']['material_paths'])
     for raw in receipt['retained_units']:
         path = raw['path']
@@ -138,14 +162,25 @@ def project(receipt, analysis, source, input_id, source_map):
                 continue
             owners = selected if receipt['use']['conclusion_available'] else []
             kind = 'incident'
+        elif path == business_verdict.PATH:
+            owners = [member['alert_id'] for member in analysis.get('members', [])
+                      if member['state'] in {'summarized', 'unresolved'}]
+            value = {field: raw['value']}
+            kind = 'incident'
+        elif path == severity_opinion.PATH:
+            owners = selected
+            # I's aliases belong to its original request. Carry the resolved refs below.
+            value = {field: {key: copy.deepcopy(item) for key, item in raw['value'].items()
+                             if key != 'source_refs'}}
+            kind = 'incident'
         else:
             value = copy.deepcopy(analysis[field][counters[field]])
             counters[field] += 1
             owners = [value['alert_id']] if field == 'members' else value['alert_ids']
-            if not set(owners) <= set(selected):
-                raise ValueError('incident_material_unit_scope_invalid')
             value = {k: v for k, v in value.items() if k not in {'alert_id', 'alert_ids', 'source_ids', 'id'}}
             kind = 'question' if field == 'open_questions' else 'finding'
+        if not selected_ids.issuperset(owners):
+            raise ValueError('incident_material_unit_scope_invalid')
         scope = {'alert_ids': sorted(owners)}
         refs = [r['ref'] for r in raw['resolved_refs']]
         units.append({'path': path, 'kind': kind, 'value': value, 'scope': scope, 'source_refs': refs})
@@ -154,9 +189,33 @@ def project(receipt, analysis, source, input_id, source_map):
     return units, sorted(semantic, key=encoded)
 
 
+def business_signal(candidate, receipt, selected, content):
+    """Rank the I result before intersecting it with this Case's members."""
+    from .case_incident_scope import verified_analyzed
+
+    diagnosis = candidate.get("diagnosis") or {}
+    body = diagnosis.get("diagnosis") or {}
+    run, frozen = candidate["run"], candidate["input"]
+    available = bool(receipt["use"]["conclusion_available"] and run["state"] == "completed"
+        and diagnosis.get("state") == "completed" and diagnosis.get("source_run_id") == run["id"]
+        and diagnosis.get("incident_id") == run["incident_id"] and diagnosis.get("tenant_id") == run["tenant_id"]
+        and diagnosis.get("input_artifact_id") == frozen["id"] and diagnosis.get("source_fingerprint") == frozen["sha256"]
+        and isinstance(body, dict) and body.get("validation_state") == "accepted"
+        and verified_analyzed(frozen["content_json"]["input_selection"], body))
+    if not available:
+        # Preserve the actual receipt and unit offsets. A summary without a
+        # judgment, an empty array or an unread placeholder is not new analysis.
+        content = [item for item in content if isinstance(item["value"], dict)
+                   and (item["kind"] in {"findings", "open_questions"} or
+                        item["kind"] == "members" and item["value"]["state"] in {"summarized", "unresolved"})]
+    return {"input_digest": candidate["attempt"]["input_digest"], "conclusion_available": available,
+            "content": content, "member_ids": sorted(selected)}
+
+
 def freeze(incident_id, candidate, case_members):
     """Invalid/missing sources are gaps, never a fallback to a mutable pointer."""
     from .baseline_store import digest
+    from .case_incident_receipt import checked_delivery
     from .stage_delivery import validate_sources
     if not candidate:
         return None, ['incident_terminal_material_unavailable']
@@ -166,6 +225,8 @@ def freeze(incident_id, candidate, case_members):
         if (a['local_state'] != 'ended' or not a['local_ended_at'] or t['state'] not in {'completed', 'failed'}
                 or not t['ended_at'] or t.get('next_retry_at') is not None
                 or r['state'] not in {'completed', 'failed', 'unknown'}
+                or r['kind'] != 'incident_diagnosis' or str(r['incident_id']) != iid
+                or a['outcome'] != r['state'] or (t['state'] == 'completed') != (r['state'] == 'completed')
                 or str(a['tenant_id']) != tenant or str(t['tenant_id']) != tenant
                 or str(a['run_id']) != rid or str(a['task_id']) != str(t['id'])
                 or a['subject_type'] != 'incident' or t['subject_type'] != 'incident'
@@ -174,7 +235,8 @@ def freeze(incident_id, candidate, case_members):
             raise ValueError('incident_material_not_terminal')
         source = checked_artifact(candidate['input'], tenant, iid, rid)
         rec = checked_artifact(candidate['receipt'], tenant, iid, rid)
-        response = checked_artifact(candidate['response'], tenant, iid, rid)
+        if candidate['response'] is not None:
+            checked_artifact(candidate['response'], tenant, iid, rid)
         originals = {str(o['id']): checked_artifact(o, tenant, iid, rid) for o in candidate['originals']}
         receipt = validate_sources(rec, originals).model_dump(mode='json')
         input_id = str(candidate['input']['id'])
@@ -182,21 +244,26 @@ def freeze(incident_id, candidate, case_members):
                 or str(a['input_artifact_id']) != input_id or str(r['input_artifact_id']) != input_id
                 or source['kind'] != 'incident_diagnosis' or source['version'] != VERSION
                 or source['parent']['id'] != iid or source['selection_version'] != SELECTION_VERSION
-                or a['input_digest'] != digest(source['change_view'])
-                or response['citation_review']['original_response_artifact_id'] not in originals):
+                or a['input_digest'] != digest(source['change_view'])):
             raise ValueError('incident_material_identity_invalid')
         selected = source['input_selection']['selected_alert_ids']
-        if len(set(selected)) != len(selected) or set(selected) != {m['alert']['id'] for m in source['members']}:
+        if (not isinstance(selected, list) or not selected or len(set(selected)) != len(selected)
+                or sorted(selected) != sorted(m['alert']['id'] for m in source['members'])
+                or sorted(selected) != sorted(m['alert_id'] for m in source['change_view']['members'])):
             raise ValueError('incident_material_selection_invalid')
-        request = next(originals[o['artifact_id']] for o in receipt['originals'] if o['kind'] == 'request')
-        units, content = project(receipt, response['received_analysis'], source, input_id, request['source_map'])
-        signal = {'input_digest': digest(source['change_view']), 'conclusion_available': receipt['use']['conclusion_available'],
-                  'content': content, 'member_ids': sorted(selected)}
+        call = checked_delivery(candidate, receipt)
+        if call is None:
+            units, content = [], []
+        else:
+            analysis, source_map = call
+            units, content = project(receipt, analysis, source, input_id, source_map)
+        signal = business_signal(candidate, receipt, selected, content)
         # The full immutable input stays on its original I Run; C1 freezes an
         # exact source identity, not a copy of raw alert records for the model.
         value = {'version': MATERIAL_VERSION, 'tenant_id': tenant, 'incident_id': iid, 'source_run_id': rid,
             'task_id': str(t['id']), 'attempt_id': str(a['id']), 'input': identity(candidate['input']),
-            'response': identity(candidate['response']), 'receipt_source': identity(candidate['receipt']),
+            'response': identity(candidate['response']) if candidate['response'] is not None else None,
+            'receipt_source': identity(candidate['receipt']),
             'originals': [identity(o) for o in candidate['originals']], 'receipt': receipt,
             'input_selection': copy.deepcopy(source['input_selection']), 'units': units,
             'case_selected_alert_ids': sorted(set(selected) & set(map(str, case_members))),
@@ -206,9 +273,88 @@ def freeze(incident_id, candidate, case_members):
         return None, ['incident_terminal_material_invalid']
 
 
-def source_members(material, path, case_members):
-    parts = path.split('.')
-    if len(parts) < 7 or parts[4:5] != ['units'] or not parts[5].isdigit():
+@dataclass(frozen=True)
+class UnitBinding:
+    unit: dict
+    alert_ids: list[str]
+    analyzed_alert_ids: list[str] | None = None
+    reason: str | None = None
+
+    def metadata(self):
+        result = {"original_scope": self.unit["scope"], "alert_ids": self.alert_ids}
+        if self.analyzed_alert_ids is not None:
+            result["analyzed_alert_ids"] = self.analyzed_alert_ids
+        return result
+
+
+def _legacy_units(iid, judgment, selected):
+    """Read pre-ledger C1 fields at their original paths, without generating a new I."""
+    base = f"$.incidents.{iid}.diagnosis"
+    body = judgment["diagnosis"]
+    for field, parent in (("summary", judgment), ("conclusion", body), ("limitations", body)):
+        if field in parent:
+            path = f"{base}.summary" if field == "summary" else f"{base}.diagnosis.{field}"
+            yield path, {"kind": "incident", "value": parent[field], "scope": {"alert_ids": selected},
+                         "source_refs": body.get("source_refs", [])}
+    for kind, values, path in (("finding", body.get("findings", []), base + ".diagnosis.findings"),
+                               ("question", judgment.get("open_questions", []), base + ".open_questions")):
+        for index, value in enumerate(values):
+            yield f"{path}.{index}", {"kind": kind, "value": value, "scope": value.get("scope")}
+
+
+def _unread(unit):
+    if unit["kind"] != "finding":
+        return False
+    value = unit["value"]
+    if "path" in unit:
+        return unit["path"].startswith("$.members[") and value.get("state") == "not_reviewed"
+    # In older diagnoses unresolved also represented an unread member.
+    return (value.get("id", "").startswith("member:")
+            and "member_coverage:not_reviewed" in value.get("limitations", []))
+
+
+def bindings(iid, incident, case_members):
+    """Use immutable I unit offsets. Only individual items may be outside dependencies."""
+    from .case_incident_scope import analyzed
+
+    item = incident if isinstance(incident, dict) else vars(incident)
+    material = item.get("analysis_material")
+    frozen = material or item.get("diagnosis_scope")
+    if not frozen or not (material or item.get("diagnosis_usable") and item.get("diagnosis")):
+        return {}
+    members = set(map(str, case_members))
+    selection = frozen["input_selection"]["selected_alert_ids"]
+    selected = set(selection)
+    covered = analyzed(iid, item, members)
+    if material:
+        units = ((f"$.incidents.{iid}.analysis_material.units.{index}.value", unit)
+                 for index, unit in enumerate(material["units"]))
+    else:
+        units = _legacy_units(iid, item["diagnosis"], selection)
+    result = {}
+    for path, unit in units:
+        declared = set((unit.get("scope") or {}).get("alert_ids", []))
+        if not declared or not declared <= selected:
+            binding = UnitBinding(unit, [], reason="incident_unit_scope_unavailable")
+        elif unit["kind"] == "incident":
+            actual = declared & (covered or set())
+            owners = sorted(actual & members)
+            binding = (UnitBinding(unit, owners, sorted(actual)) if owners else
+                       UnitBinding(unit, [], reason="incident_judgment_not_applicable"))
+        elif _unread(unit):
+            binding = UnitBinding(unit, [], reason="incident_member_not_reviewed")
+        else:
+            binding = UnitBinding(unit, sorted(declared & members))
+        result[path] = binding
+    return result
+
+
+def source_members(incident, path, case_members):
+    parts = path.split(".")
+    if len(parts) < 4:
         return []
-    unit = material['units'][int(parts[5])]
-    return sorted(set(unit['scope']['alert_ids']) & set(case_members))
+    if parts[3:] == ["diagnosis"]:
+        from .case_incident_scope import analyzed
+        return sorted((analyzed(parts[2], incident, case_members) or set()) & set(case_members))
+    binding = bindings(parts[2], incident, case_members).get(path)
+    return binding.alert_ids if binding else []

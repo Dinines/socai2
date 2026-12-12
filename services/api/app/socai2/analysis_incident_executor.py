@@ -13,11 +13,12 @@ from .analysis_dispatch_types import Material, Outcome
 from .analysis_task_store import A, S
 from .baseline_store import StoreError, digest
 from .incident_diagnosis_executor import IncidentDiagnosisExecutor
+from .incident_inputs import MEASURED_CAPACITY_ERRORS
 from .runtime_policy import active_policy, execution_policy
 from .stage_results import F, R, StageResultService, source_input
 
 LOG = logging.getLogger(__name__)
-CAPACITY_ERRORS = {"model_context_capacity_exceeded", "model_token_budget_insufficient", "incident_member_directory_too_large"}
+CAPACITY_ERRORS = MEASURED_CAPACITY_ERRORS | {"incident_member_directory_too_large"}
 
 
 @dataclass(frozen=True)

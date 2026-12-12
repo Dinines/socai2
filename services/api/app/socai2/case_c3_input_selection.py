@@ -8,6 +8,7 @@ from .case_input_hierarchy import project
 from .knowledge_content import project_content
 
 UNMAPPED_REASON = "configured_case_unmapped_material"
+OUTSIDE_INCIDENT = "incident_analysis_outside_frozen_case"
 MISSING = object()
 
 
@@ -119,6 +120,25 @@ def prior_refs(rows):
         elif row["block"] == "incident":
             result.extend(row.get("incident_source_refs", []))
     return result
+
+
+def outside_incident(row, case_members):
+    members = row.get("original_scope", {}).get("alert_ids")
+    return (row["block"] in {"incident", "finding", "question"} and row["ref"]["role"] == "prior_analysis"
+            and bool(members) and case_members.isdisjoint(members))
+
+
+def incident_dependencies(rows, case_members, explicit_refs, *, whole_case=False):
+    """Expand only testimony or prior analysis actually selected for this task."""
+    direct = {encoded(ref) for ref in explicit_refs}
+    linked = (row for row in rows if (whole_case or encoded(row["ref"]) in direct)
+              and row["ref"]["role"] in {"human_statement", "prior_analysis"}
+              and not outside_incident(row, case_members))
+    return direct | {encoded(ref) for ref in prior_refs(linked)}
+
+
+def incident_reference(ref):
+    return ref.get("type") == "artifact" and (ref.get("source_path") or "").startswith("$.incidents.")
 
 
 def unique_object(pairs):

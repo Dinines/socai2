@@ -14,11 +14,18 @@ from .baseline_evidence_tools import binding_subject
 from .baseline_final_evidence import query_candidates
 from .baseline_model_view import blocked, blocked_message, draft_limit
 from .baseline_store import StoreError, digest, encoded
-from .case_c3_input_selection import UNMAPPED_REASON, within
+from .case_c3_input_selection import (
+    OUTSIDE_INCIDENT,
+    UNMAPPED_REASON,
+    incident_dependencies,
+    incident_reference,
+    outside_incident,
+    within,
+)
 from .case_c3_input_selection import describe as business_provenance
 from .case_c3_input_selection import semantic as material_semantic
 from .case_input_hierarchy import project, render, render_tools, shared_fields
-from .case_input_text import field_hint, project_context
+from .case_input_text import field_hint, incident_heading, project_context, select
 from .case_model_boundary import selected_profile
 from .case_program_output import enabled, observation_literals
 from .case_source_scope import describe, frozen_query_scope
@@ -32,9 +39,8 @@ REFERENCES = {"evidence_ids", "source_ids", "support_ids", "counter_ids"}
 
 
 def scope_metadata(row):
-    return {**query_metadata(row), **({"original_scope": copy.deepcopy(row["original_scope"])}
-                                   if "original_scope" in row else {}),
-            **{key: copy.deepcopy(row[key]) for key in ("context_kind", "context_identity", "context_label") if key in row}}
+    keys = ("original_scope", "analyzed_alert_ids", "context_kind", "context_identity", "context_label")
+    return {**query_metadata(row), **{key: copy.deepcopy(row[key]) for key in keys if key in row}}
 
 
 def execution_receipt(payload):
@@ -87,7 +93,8 @@ def identities(value, boundary):
 
 
 class Sources:
-    def __init__(self, context, base, artifacts, extra, records=None, field_selection=False, comparison_id=None):
+    def __init__(self, context, base, artifacts, extra, records=None, field_selection=False,
+                 comparison_id=None, incident_refs=()):
         self.artifacts, self.context = artifacts, context
         self.field_selection = field_selection
         self.comparison_id = comparison_id
@@ -101,6 +108,12 @@ class Sources:
         self.query_numbers = {}
         records = base["input_ledger"]["records"] if records is None else records
         self.base_records = {encoded(r["ref"]): r for r in records}
+        self.incident_refs = incident_refs
+        self.deferred_incidents = {encoded(item["ref"]): item for item in base["omissions"]
+                                   if item.get("reason") == OUTSIDE_INCIDENT}
+        members = set(context.alerts)
+        self.outside_incidents = self.deferred_incidents.keys() | {
+            encoded(r["ref"]) for r in base["input_ledger"]["records"] if outside_incident(r, members)}
         for row in records:
             for origin in row.get("knowledge", {}).get("origins", []):
                 self.base_records[encoded(origin["ref"])] = row
@@ -174,10 +187,15 @@ class Sources:
 
     def resolve(self, source):
         ref = source["ref"]
-        row = self.by_ref.get(encoded(ref))
+        if incident_reference(ref) and (ref.get("external") is not None or ref.get("row_keys")):
+            return None
+        key = encoded(ref)
+        if key in self.outside_incidents and key not in self.incident_refs:
+            return None
+        row = self.by_ref.get(key)
         if row:
             return row["id"]
-        original = self.base_records.get(encoded(ref))
+        original = self.base_records.get(key)
         if original:
             if original.get("knowledge"):
                 # A cited historical judgment needs its whole card and conditions;
@@ -198,6 +216,31 @@ class Sources:
         if artifact.get("schema_version") == "socai2.baseline-context.v1":
             if payload.get("citation_roles", {}).get(path) != ref["role"]:
                 return None
+            if key in self.deferred_incidents:
+                item = self.deferred_incidents[key]
+                if str(payload.get("case_id")) != str(self.context.case_id):
+                    return None
+                try:
+                    value = path_value(payload, path)
+                except (IndexError, KeyError, TypeError, ValueError):
+                    return None
+                if digest(value) != item["value_sha256"] or blocked(value):
+                    return None
+                cfg, kind = selected_profile(self.context).config, item["block"]
+                projected = select(value, cfg["rules"][kind], self.omissions, path)
+                projected = project(projected, kind, cfg["c3_input_selection"], self.omissions, ref)
+                projected = project(projected, kind, cfg, self.omissions, ref)
+                return self.add(ref, projected, [], "dependency", original=value, original_scope=item["original_scope"])
+            if path and path.startswith("$.incidents."):
+                if ".analysis_material.units." in path or ".diagnosis." in path:
+                    # Only admit units checked against the original frozen coverage.
+                    return None
+                if path.endswith(".diagnosis"):
+                    from .model_input_view import source_members
+                    owners = source_members(self.context, ref, {})
+                    if not owners:
+                        return None
+                    source = {**source, "alert_ids": owners}
             value = path_value(payload, path)
             query_identity = frozen_query_scope(payload, path, self.context.alerts)
             if query_identity is not None:
@@ -227,7 +270,6 @@ class Sources:
                 if member.get("id") and self.unmapped_dependency(
                         reference("alert_material", member["id"], ref["role"], "$." + ".".join(parts[4:])), ref):
                     return None
-            from .case_input_text import select
             kind = "triage" if path.endswith(".triage") else "incident" if path.endswith(".diagnosis") else None
             projected = select(value, cfg["rules"][kind], self.omissions, path) if kind else value
             return self.add(ref, projected, source["alert_ids"], "dependency", original=value)
@@ -400,8 +442,12 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     if stage == "Deep" and question is None:
         raise StoreError("question_outside_frozen_scope", 422)
     selected_analysis, selection_omissions = None, []
+    base = selection.rebind_incidents(base, context)
     selected_records = base["input_ledger"]["records"]
     required = []
+    declared = [ref.model_dump(mode="json") for q in ([question] if question else context.questions)
+                for ref in q.evidence_refs]
+    question_dependencies = list(declared)
     if task_selection:
         cfg = copy.deepcopy(cfg)
         cfg["presentation"]["labels"].update(cfg["c3_input_selection"]["labels"])
@@ -410,19 +456,35 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
             selected_analysis = selection.prior(previous["analysis"], question, lead, prior_id, cfg,
                 selection_omissions, program_owned=enabled(base["case_boundary"]))
             required.extend(selection.references(selected_analysis, previous["source_map"]))
-        if stage == "C6":
-            for artifact in artifacts.values():
-                payload = artifact.get("content_json") or {}
-                if payload.get("type") == "deep_summary" and payload.get("answer"):
-                    required.extend(selection.references(payload["answer"], payload["source_map"]))
-            for row in lead:
-                plan = artifacts.get(str(row["source"]["ref"]["id"]), {}).get("content_json", {})
-                required.extend(selection.references(row["original"], plan.get("source_map", {})))
+            if question:
+                # Other findings can share the same members without answering this question.
+                own = {k: selected_analysis[k] for k in ("question", "followups") if k in selected_analysis}
+                question_dependencies.extend(selection.references(own, previous["source_map"]))
+    elif previous and previous.get("analysis"):
+        analysis = previous["analysis"]
+        if question:
+            own = [q for q in analysis.get("questions", []) if q["id"] == question.id]
+            own.extend(f for f in analysis.get("followups", []) if f["question_id"] == question.id)
+            question_dependencies.extend(selection.references(own, previous["source_map"]))
+        else:
+            required.extend(selection.references(analysis, previous["source_map"]))
+    if stage == "C6":
+        for artifact in artifacts.values():
+            payload = artifact.get("content_json") or {}
+            if payload.get("type") == "deep_summary" and payload.get("answer"):
+                required.extend(selection.references(payload["answer"], payload["source_map"]))
+        for row in lead:
+            plan = artifacts.get(str(row["source"]["ref"]["id"]), {}).get("content_json", {})
+            required.extend(selection.references(row["original"], plan.get("source_map", {})))
+    if task_selection:
         selected_records = selection.records(base, context, cfg, profile.business, required, selection_omissions)
     comparison = (extra or {}).get("comparison", {})
+    members = set(context.alerts)
+    incident_refs = incident_dependencies(selected_records, members,
+        question_dependencies if question else [*declared, *required])
     reg = Sources(context, base, artifacts, [previous, extra, lead, graphs], records=selected_records,
                   field_selection=task_selection, comparison_id=comparison.get("result_id")
-                  if stage == "C6" and comparison.get("state") == "eligible" else None)
+                  if stage == "C6" and comparison.get("state") == "eligible" else None, incident_refs=incident_refs)
     reg.omissions.extend(selection_omissions)
     boundary, ledger = reg.boundary, base["input_ledger"]
     required_missing = False
@@ -435,6 +497,9 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     # Retain cross-member/common/unknown-scope and all human material. The
     # current frozen questions usually cover the whole Case; no pretend filter.
     for row in selected_records:
+        if outside_incident(row, members) and encoded(row["ref"]) not in incident_refs:
+            reg.omissions.append({"ref": row["ref"], "reason": "incident_analysis_not_linked_to_question"})
+            continue
         if row.get("knowledge"):
             continue  # Restore prior dependencies first, then select optional knowledge.
         if (stage == "C6" and selected_analysis is not None
@@ -645,10 +710,14 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         members = "、".join(boundary["member_aliases"].get(a, "案件外成员") for a in original_members) or "共同背景/范围不明"
         block = ("case_record" if row["ref"]["type"] == "artifact" and row["ref"]["source_path"] == "$.case"
                  else "query_receipt" if row["ref"]["role"] == "execution_receipt" else row["block"])
-        heading = block, members, row["ref"]["role"], row.get("membership_basis")
+        scope_label = "原范围=" + members
+        if "analyzed_alert_ids" in row:
+            scope_label = incident_heading(row, lambda aid: boundary["member_aliases"].get(
+                aid, ledger.get("external_member_aliases", {}).get(aid, "案件外成员")))
+        heading = block, scope_label, row["ref"]["role"], row.get("membership_basis")
         if heading != last:
             role = "" if task_selection and row["ref"]["role"] == "execution_receipt" else "｜" + row["ref"]["role"]
-            blocks.append(f"[{policy['labels'][block]}｜原范围={members}{role}"
+            blocks.append(f"[{policy['labels'][block]}｜{scope_label}{role}"
                           + ("｜仅查询绑定，非逐行归属" if row.get("membership_basis") == "query_binding_only" else "") + "]")
             last = heading
         path = row["ref"]["source_path"] or ""

@@ -77,6 +77,8 @@ def candidate(source, state="partial"):
         "run": next(row for row in source["runs"] if row["id"] == rid), "attempt": attempt,
         "task": next(row for row in source["analysis_tasks"] if row["id"] == attempt["task_id"]),
         "input": artifacts[attempt["input_artifact_id"]], "receipt": receipt,
+        "stage_step": next(s for s in source["run_steps"] if s["run_id"] == rid and s["kind"] == "stage"),
+        "model_step": next(s for s in source["run_steps"] if s["run_id"] == rid and s["kind"] == "model"),
         "response": next(row for row in artifacts.values() if row["kind"] == "model_response"),
         "originals": [artifacts[o["artifact_id"]] for o in receipt["content_json"]["originals"]],
         "diagnosis": next(row for row in source["incident_diagnoses"] if row["source_run_id"] == rid),
@@ -102,6 +104,8 @@ def execution_copy(row):
     for old, new in mapping.items():
         raw = raw.replace(old, new)
     result = json.loads(raw)
+    if result["run"]["state"] == "completed":
+        result["stage_step"]["output_artifact_id"] = str(uuid5(UUID(result["run"]["id"]), "publication"))
     result["task"]["reason_code"] = "controlled_execution_noise"
     result["attempt"]["error_code"] = "controlled_execution_noise"
     result["attempt"]["local_ended_at"] = "2026-11-16T16:00:00+00:00"
@@ -367,14 +371,18 @@ async def test_B09_follow_current_uses_terminal_material_gate(source, monkeypatc
     async def transaction(*args, **kwargs):
         yield store
     follow = AsyncMock(return_value={"controlled_follow_receipt": True})
-    monkeypatch.setattr(case_update_scanner, "capture", AsyncMock(return_value=context))
+    precheck = AsyncMock(return_value=context)
+    monkeypatch.setattr(case_update_scanner, "capture", precheck)
     monkeypatch.setattr(case_update_scanner.case_relations, "follow", follow)
-    executor = SimpleNamespace(service=SimpleNamespace(transaction=transaction), allocation_policy=object(),
+    executor = SimpleNamespace(service=SimpleNamespace(transaction=transaction), allocation_policy=object(), incident_policy=object(),
         task_service=SimpleNamespace(policy=object()))
     result = await case_update_scanner.follow_current(executor, UUID(row["run"]["tenant_id"]), cid, automatic=True)
     assert bool(result) is expected and follow.await_count == int(expected)
+    assert precheck.await_args.kwargs["incident_policy"] is executor.incident_policy
     if expected:
         assert follow.await_args.args[2] == iid
+        assert follow.await_args.kwargs["automatic"] is True
+        assert follow.await_args.kwargs["incident_policy"] is executor.incident_policy
     record("B09-gate-" + state, {"follow_called": expected, "actual_allocation": "owner_PG_pending"})
 
 

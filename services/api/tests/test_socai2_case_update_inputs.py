@@ -94,6 +94,24 @@ def test_automatic_case_changes_wait_for_usable_incident_business(change):
     assert not unchanged(original, business_view(updated))
 
 
+def test_periodic_eligibility_uses_active_receiver_and_independent_feedback():
+    previous, new = context(), context()
+    incident = next(iter(new.incidents))
+    gap = {"input_digest": "1" * 64, "member_ids": ["a"], "content": [], "conclusion_available": False}
+    for snapshot in (previous, new):
+        snapshot.incidents[incident].diagnosis_usable = False
+    new.incidents[incident].analysis_material = {"business_view": gap}
+    assert not unchanged(previous, business_view(new), {incident})
+    assert unchanged(previous, business_view(new), set())
+    previous = deepcopy(new)
+    assert unchanged(previous, business_view(new), {incident})
+    gap["content"] = [{"kind": "members", "value": {"state": "unresolved"}}]
+    assert not unchanged(previous, business_view(new), {incident})
+    assert unchanged(previous, business_view(new), set())
+    next(iter(new.tasks.values())).usable_feedback = False
+    assert not unchanged(previous, business_view(new), set())
+
+
 def test_effective_case_H_still_updates_automatically_without_events():
     original, updated = context(), context()
     updated.tasks["h"].revision["result_text"] = "新的人工调查结论"

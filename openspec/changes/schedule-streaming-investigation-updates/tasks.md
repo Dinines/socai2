@@ -4,6 +4,20 @@
 
 当前范围核对、文档对齐、独立审计及归档条件见[结束核对](closeout-scope-20261118.md)；后置原需求与恢复出口见[后置范围](deferred-scope.md)。既有运行及批次状态以[PROGRESS](../../../PROGRESS.md)和原回执为准。本轮只核结构，不读取业务数据、不新增模型/服务验证，不因文档整理发布或同步Git。
 
+## 独立审计 P1 分步任务
+
+[方案、依赖与通过条件](investigation-audit-p1-20261212.md) · [原审计](../../../docs/operations/evidence/investigation-independent-audit-20261212-01/README.md) · [P2 仅登记](../../../docs/investigation/current-issues.md#独立审计-p2-登记)
+
+本次四项 P1 已完成本机分步验收。各步骤分别核对输入、处理、保存、读回和独立批次。下方最后一项单列贯通验证与结束审计。
+
+- [x] P1-01 统一 C1、C3、深入调查、C6 及来源反查的实际覆盖判定。核对待核、未分析、交集为空、跨成员、缺失或矛盾覆盖及旧 Run 读回。[本机分步证据与两项扩展回归失败](../../../docs/operations/evidence/case-incident-analysis-coverage-20261212-01/README.md)保留，真库至 C3，深入调查及 C6 验输入构造。
+- [x] P1-02a 区分正常解析与已保存的本地失败回执。隔离库已核合法缺口、损坏来源拒绝、部分交付及同输入复扫，见[本机分步证据](../../../docs/operations/evidence/case-incident-terminal-receipt-20261212-01/README.md)。
+- [x] P1-02b 为实测容量拒绝保存请求及未发送回执。已核零调用、无响应、失败收尾和同输入不重复，见[五组本机对照](../../../docs/operations/evidence/case-incident-capacity-receipt-20261212-01/README.md)。
+- [x] P1-02c 重核自动分配和执行时的输入、接收资格、重试与停止条件。已验跟随、排除、续建、去重和准备跳过，见[分配、取材与调度证据](../../../docs/operations/evidence/case-incident-update-eligibility-20261212-01/README.md)。
+- [x] P1-03 移出前判定实际接收案。已核间接同案整批拒绝、合法移动、已有归属、双版本及重放，见[双案读回](../../../docs/operations/evidence/case-move-effective-target-20261212-01/README.md)。
+- [x] P1-04 重新确认时同验范围与全部来源。已核撤回再完成、管理编辑、已采用修订与当前修订，见[写入、C1 与后续取材证据](../../../docs/operations/evidence/human-feedback-source-scope-20261212-01/README.md)。
+- [x] 四项通过后完成[贯通验证](../../../docs/operations/evidence/case-audit-p1-linked-20261212-01/README.md)、[交接](../../../FRONTEND_BACKEND_HANDOFF.md#5-状态交付和空态)与[独立结束复审](../../../docs/operations/evidence/investigation-p1-closeout-20261212-01/README.md)。复审提出的排序问题已修并复验，保留两项既有扩围失败与未验边界。
+
 ## 阶段顺序与直接产出
 
 | 阶段/原任务 | 解决的问题与落点 | 直接产出 |

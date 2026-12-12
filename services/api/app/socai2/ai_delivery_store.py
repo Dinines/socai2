@@ -100,17 +100,38 @@ async def save_local_failure(store, run, stage_step, model_step, request_id, sch
         quality_policy="transport_receipt_no_business_judgment"):
     """Local end does not establish a remote result or authorize queue retries."""
     from .baseline_analysis_model import usage
-    now, response_id, identity = await store.now(), uuid4(), uuid4()
+    now, response_id = await store.now(), uuid4()
     code = payload["validation_error"]
     recorded = usage(None)
     failure = {**error(code, now), "request_dispatched": dispatched}
     response = {"schema_version": schema, **payload, "request_dispatched": dispatched, "usage": recorded}
     await artifact(store, run, response_id, "model_response", response, now,
         [reference("artifact", request_id, "execution_receipt")], step_id=model_step, schema_version=schema)
-    sources, originals = await saved_originals(store, run, ((request_id, "request"), (response_id, "response")))
+    await store.db.execute(update(S).where(*store.where(S, S.c.id == model_step, S.c.run_id == run["id"])).values(
+        state=state, ended_at=now if state == "failed" else None, output_artifact_id=response_id, usage=recorded, error=failure))
+    return await save_empty_delivery(store, run, stage_step, now, code,
+        ((request_id, "request"), (response_id, "response")), kind="model", state=state, dispatched=dispatched,
+        parse_state=parse_state, retry_reason=retry_reason, quality_policy=quality_policy)
+
+
+async def save_capacity_rejection(store, run, stage_step, request_id, code):
+    """The measured request is the only original. No model step or usage exists."""
+    from .incident_inputs import MEASURED_CAPACITY_ERRORS
+
+    if run["kind"] != "incident_diagnosis" or code not in MEASURED_CAPACITY_ERRORS:
+        raise ValueError("incident_measured_capacity_rejection_required")
+    return await save_empty_delivery(store, run, stage_step, await store.now(), code, ((request_id, "request"),),
+        kind="program", state="skipped", dispatched=False, parse_state="no_response",
+        retry_reason="capacity_preflight_no_dispatch", quality_policy="capacity_preflight_no_business_judgment")
+
+
+async def save_empty_delivery(store, run, stage_step, now, code, items, *, kind, state, dispatched,
+                              parse_state, retry_reason, quality_policy):
+    identity = uuid4()
+    sources, originals = await saved_originals(store, run, items)
     value = {"schema_version": VERSION, "type": "stage_delivery", "run_id": run["id"], "step_id": stage_step,
         "stage": "A" if run["kind"] == "alert_basic" else "I", "input_artifact_id": run["input_artifact_id"],
-        "originals": originals, "execution": {"kind": "model", "call_state": state, "local_state": "ended",
+        "originals": originals, "execution": {"kind": kind, "call_state": state, "local_state": "ended",
             "local_ended_at": now, "request_dispatched": dispatched, "finish_reason": None,
             "error": error(code, now), "retry_allowed": False,
             "retry_reason": retry_reason},
@@ -125,10 +146,9 @@ async def save_local_failure(store, run, stage_step, model_step, request_id, sch
     value = validate_sources(value, sources).model_dump(mode="json")
     await artifact(store, run, identity, "source_snapshot", value, now,
         [reference("artifact", key, "execution_receipt") for key in sources], step_id=stage_step, schema_version=VERSION)
-    await store.db.execute(update(S).where(*store.where(S, S.c.id == model_step, S.c.run_id == run["id"])).values(
-        state=state, ended_at=now if state == "failed" else None, output_artifact_id=response_id, usage=recorded, error=failure))
+    binding = {"input_artifact_id": items[0][0]} if kind == "program" else {}
     await store.db.execute(update(S).where(*store.where(S, S.c.id == stage_step, S.c.run_id == run["id"])).values(
-        output_artifact_id=identity))
+        output_artifact_id=identity, **binding))
     await store.db.execute(update(R).where(*store.where(R, R.c.id == run["id"])).values(delivery_state="none",
         row_version=R.c.row_version + 1))
     return identity, value

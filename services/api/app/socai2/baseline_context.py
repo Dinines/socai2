@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, Field, JsonValue, ValidationError
 from sqlalchemy import text
 
-from . import case_incident_material
+from . import case_incident_material, human_task_sources
 from .baseline_contracts import Contract, Question, Scope
 from .case_incident_scope import freeze as freeze_diagnosis_scope
 from .stage_inputs import Freshness, same_material_triage_sql
@@ -18,7 +18,7 @@ SCHEMA = "socai2.baseline-context.v1"
 PROJECTION = "socai2.baseline-manifest.v2"
 
 
-def feedback_validity(revision, member_ids):
+def feedback_validity(revision, member_ids, owners=None):
     """Keep historical scope literal; never expand 'whole_case' to new members."""
     reasons = []
     if revision["state"] != "completed" or not (revision.get("result_text") or "").strip():
@@ -33,6 +33,7 @@ def feedback_validity(revision, member_ids):
             reasons.append("feedback_scope_empty")
         if declared - set(map(str, member_ids)):
             reasons.append("feedback_scope_extends_beyond_case")
+    reasons.extend(dict.fromkeys(human_task_sources.source_gaps(revision, owners or {}, member_ids)))
     return not reasons, reasons
 
 
@@ -119,6 +120,12 @@ WITH c AS MATERIALIZED (
 ), judgment_sources AS MATERIALIZED (
  SELECT s.* FROM socai2.case_assessment_sources s JOIN current_judgment j ON j.id=s.assessment_id
  WHERE s.tenant_id=:tenant AND s.case_id=:case
+), current_feedback AS MATERIALIZED (
+ SELECT v.* FROM socai2.tasks t JOIN socai2.task_revisions v ON v.id=t.current_revision_id AND v.task_id=t.id
+ AND v.tenant_id=t.tenant_id AND v.case_id=t.case_id WHERE t.tenant_id=:tenant AND t.case_id=:case
+), adopted_feedback AS MATERIALIZED (
+ SELECT v.* FROM socai2.task_revisions v WHERE v.tenant_id=:tenant AND v.case_id=:case
+ AND v.id IN (SELECT task_revision_id FROM judgment_sources)
 ), relevant_incidents AS MATERIALIZED (
  SELECT incident_id FROM socai2.case_incidents WHERE tenant_id=:tenant AND case_id=:case
  UNION SELECT ia.incident_id FROM socai2.incident_alerts ia JOIN a ON a.id=ia.alert_id
@@ -160,9 +167,9 @@ SELECT jsonb_build_object(
    '_terminal_material',__TERMINAL_MATERIAL__
  ) ORDER BY i.id) FROM socai2.incidents i JOIN relevant_incidents ri ON ri.incident_id=i.id
  WHERE i.tenant_id=:tenant),'{}'),
- 'tasks',COALESCE((SELECT jsonb_object_agg(t.id::text,jsonb_build_object('task_id',t.id,'revision',to_jsonb(v)) ORDER BY t.id)
-   FROM socai2.tasks t JOIN socai2.task_revisions v ON v.id=t.current_revision_id AND v.task_id=t.id
-   AND v.tenant_id=t.tenant_id AND v.case_id=t.case_id WHERE t.tenant_id=:tenant AND t.case_id=:case),'{}'),
+ 'tasks',COALESCE((SELECT jsonb_object_agg(v.task_id::text,jsonb_build_object('task_id',v.task_id,'revision',to_jsonb(v))
+   ORDER BY v.task_id) FROM current_feedback v),'{}'),
+ '_feedback_owners',__FEEDBACK_OWNERS__,
  'current_assessment',(SELECT to_jsonb(j) FROM current_judgment j),
  'assessment_members',COALESCE((SELECT jsonb_agg(to_jsonb(m) ORDER BY m.alert_id)
    FROM socai2.case_assessment_members m JOIN current_judgment j ON j.id=m.assessment_id
@@ -174,8 +181,7 @@ SELECT jsonb_build_object(
    FROM socai2.results r WHERE r.tenant_id=:tenant AND r.case_id=:case
    AND (r.id=CAST(:comparison AS uuid) OR r.id IN (SELECT result_id FROM judgment_sources))),'{}'),
  'adopted_task_revisions',COALESCE((SELECT jsonb_object_agg(v.id::text,to_jsonb(v) ORDER BY v.id)
-   FROM socai2.task_revisions v WHERE v.tenant_id=:tenant AND v.case_id=:case
-   AND v.id IN (SELECT task_revision_id FROM judgment_sources)),'{}'),
+   FROM adopted_feedback v),'{}'),
  'adopted_artifacts',COALESCE((SELECT jsonb_object_agg(f.id::text,
    to_jsonb(f)-ARRAY['content_json','content_text','blob_ref'] ORDER BY f.id)
    FROM socai2.artifacts f WHERE f.tenant_id=:tenant AND f.case_id=:case
@@ -186,6 +192,7 @@ SELECT jsonb_build_object(
 
 CAPTURE_SQL = CAPTURE_SQL.replace("__TRIAGE_FRESHNESS__", same_material_triage_sql("a.id", "a.latest_triage_id"))
 CAPTURE_SQL = CAPTURE_SQL.replace("__TERMINAL_MATERIAL__", case_incident_material.source_sql())
+CAPTURE_SQL = CAPTURE_SQL.replace("__FEEDBACK_OWNERS__", human_task_sources.SOURCE_SQL)
 
 
 QUESTIONS = (
@@ -198,7 +205,7 @@ QUESTIONS = (
 )
 
 
-async def capture(db, tenant_id, case_id, request) -> Context:
+async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> Context:
     """Called with the Case and pending Run locked, before any Run input freezes."""
     from . import case_query_snapshot
     from .runtime_policy import execution_policy
@@ -206,6 +213,7 @@ async def capture(db, tenant_id, case_id, request) -> Context:
     profile = execution_policy("case_io").case_io
     sql = case_query_snapshot.capture_sql(CAPTURE_SQL)
     raw = (await db.execute(text(sql), {"tenant": tenant_id, "case": case_id,
+        "incident_limit": incident_policy.max_alerts_per_diagnosis if incident_policy is not None else None,
         "comparison": request.comparison_result_id})).scalar_one()
     raw["case_input_profile"] = profile.identity
     omissions, roles = [], {"$.case": "source_label"}
@@ -259,21 +267,24 @@ async def capture(db, tenant_id, case_id, request) -> Context:
         material = item["analysis_material"]
         diagnosis = candidate.get("diagnosis") if candidate and material and material["receipt"]["use"]["conclusion_available"] else None
         item["diagnosis"] = diagnosis
-        item["diagnosis_freshness"] = "current" if material else "unavailable"
+        item["diagnosis_freshness"] = "current" if diagnosis else "unavailable"
         item["case_member_ids"] = sorted(set(item["member_ids"]) & member_ids)
         source = ({**candidate["input"], "source_run_id": candidate["run"]["id"],
                    "run_state": candidate["run"]["state"], "input_artifact_id": candidate["input"]["id"]}
                   if material else None)
         item["diagnosis_scope"], scope_reasons = freeze_diagnosis_scope(iid, diagnosis, source, member_ids)
         reasons.extend(scope_reasons)
-        if material:
-            roles.update({f"$.incidents.{iid}.analysis_material.units.{index}.value": "prior_analysis"
-                          for index, _ in enumerate(material["units"])})
         validity = (diagnosis.get("diagnosis") or {}).get("validation_state") if diagnosis else None
         item["diagnosis_usable"] = bool(diagnosis and diagnosis["state"] == "completed"
                                        and validity == "accepted" and item["diagnosis_scope"]
                                        and item["diagnosis_scope"]["case_covered_alert_ids"]
                                        and item["diagnosis_freshness"] == "current")
+        for path, binding in case_incident_material.bindings(iid, item, member_ids).items():
+            if binding.reason:
+                if binding.reason not in reasons:
+                    reasons.append(binding.reason)
+            else:
+                roles[path] = "prior_analysis"
         if set(item["member_ids"]) - member_ids:
             reasons.append("incident_scope_extends_beyond_case")
         if not item["case_member_ids"]:
@@ -303,9 +314,10 @@ async def capture(db, tenant_id, case_id, request) -> Context:
         item["limitations"] = reasons
         for reason in reasons:
             omit("incidents", iid, reason)
+    owners = raw.pop("_feedback_owners", {})
     for tid, item in raw["tasks"].items():
         revision = item["revision"]
-        usable, reasons = feedback_validity(revision, member_ids)
+        usable, reasons = feedback_validity(revision, member_ids, owners)
         item.update(usable_feedback=usable, limitations=reasons)
         roles[f"$.tasks.{tid}.revision"] = "human_statement" if usable else "execution_receipt"
         for reason in reasons:
@@ -321,7 +333,7 @@ async def capture(db, tenant_id, case_id, request) -> Context:
         roles[f"$.prior_results.{rid}"] = "prior_analysis"
     for vid in raw["adopted_task_revisions"]:
         revision = raw["adopted_task_revisions"][vid]
-        usable, reasons = feedback_validity(revision, member_ids)
+        usable, reasons = feedback_validity(revision, member_ids, owners)
         roles[f"$.adopted_task_revisions.{vid}"] = "human_statement" if usable else "execution_receipt"
         for reason in reasons:
             omit("adopted_task_revisions", vid, reason)
@@ -343,6 +355,14 @@ def reference(kind, identity, role, path=None):
             "row_keys": [], "role": role}
 
 
+def incident_artifacts(material):
+    yield material["input"]
+    if material["response"] is not None:
+        yield material["response"]
+    yield material["receipt_source"]
+    yield from material["originals"]
+
+
 def selected_refs(context):
     refs = [reference("alert_material", a.material["id"], "observation")
             for a in context.alerts.values() if a.material]
@@ -358,6 +378,5 @@ def selected_refs(context):
     for incident in context.incidents.values():
         material = incident.analysis_material
         if material:
-            refs.extend(reference("artifact", row["id"], "execution_receipt") for row in
-                        [material["input"], material["response"], material["receipt_source"], *material["originals"]])
+            refs.extend(reference("artifact", row["id"], "execution_receipt") for row in incident_artifacts(material))
     return list({(ref["type"], ref["id"]): ref for ref in refs}.values())

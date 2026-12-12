@@ -85,6 +85,63 @@ def test_c6_independent_grade_does_not_manufacture_result_core(incident, ending)
     assert any(u["path"] == PATH for u in received["retained_units"])
 
 
+@pytest.mark.parametrize("with_verdict,with_opinion,partial", [
+    (False, False, False), (True, False, False), (False, True, False),
+    (True, True, False), (True, True, True),
+])
+def test_case_projects_admitted_incident_fields(incident, with_verdict, with_opinion, partial):
+    from app.socai2 import business_verdict, case_incident_material
+
+    prepared, body = incident
+    reviewed = next(iter(prepared["member_aliases"]))
+    unread = str(uuid4())
+    unread_alias = "M2"
+    prepared["member_aliases"][unread] = unread_alias
+    prepared["data"]["members"].append({**prepared["data"]["members"][0], "alert_id": unread, "included": 0})
+    body["members"].append({**body["members"][0], "alert_ref": unread_alias,
+                            "state": "not_reviewed", "source_ids": []})
+    if partial:
+        body = {"diagnosis": {"summary": body["diagnosis"]["summary"]},
+                "severity_opinion": body["severity_opinion"]}
+    if with_verdict:
+        prepared["business_verdict_version"] = business_verdict.VERSION
+        body["business_verdict"] = "needs_review"
+    if not with_opinion:
+        prepared.pop("severity_opinion_version")
+        body.pop("severity_opinion")
+
+    received = ai_stage_delivery.receive("I", json.dumps(body), prepared, str(uuid4()))
+    assert received["use"]["conclusion_available"] is (not partial)
+    if partial:
+        assert received["delivery"]["state"] == "partial"
+    selected = [reviewed, unread]
+    source = {"input_selection": {"selected_alert_ids": selected},
+              "members": [{"alert": {"id": member}} for member in selected]}
+    units, _ = case_incident_material.project(received, received["analysis"], source,
+                                               str(uuid4()), prepared["source_map"])
+    by_path = {unit["path"]: unit for unit in units}
+    assert by_path["$.diagnosis.summary"]["value"] == body["diagnosis"]["summary"]
+    assert (business_verdict.PATH in by_path) == with_verdict
+    assert (PATH in by_path) == with_opinion
+    if with_verdict:
+        verdict = by_path[business_verdict.PATH]
+        assert verdict["kind"] == "incident"
+        assert verdict["value"] == {"business_verdict": body["business_verdict"]}
+        assert verdict["scope"]["alert_ids"] == ([] if partial else [reviewed])
+    if with_opinion:
+        projected = by_path[PATH]
+        assert projected["kind"] == "incident"
+        assert projected["value"] == {"severity_opinion": {
+            k: v for k, v in body["severity_opinion"].items() if k != "source_refs"}}
+        assert projected["scope"]["alert_ids"] == sorted(selected)
+        assert projected["source_refs"] == [prepared["source_map"][alias]["ref"]
+                                             for alias in body["severity_opinion"]["source_refs"]]
+        path = f"$.incidents.event.analysis_material.units.{units.index(projected)}.value"
+        incident_item = {"analysis_material": {"units": units, "input_selection": source["input_selection"]}}
+        # The saved opinion keeps its original selection. It cannot prove an unread member was analyzed.
+        assert case_incident_material.source_members(incident_item, path, [unread]) == []
+
+
 @pytest.fixture
 def guard():
     row = {"risk_metadata": {"manual_severity_revision": 0}, "severity": "medium", "severity_source": "member_max"}

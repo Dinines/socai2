@@ -15,6 +15,7 @@ from .analysis_dispatch_types import (
     Completion,
     CompletionFiles,
     Outcome,
+    PreparationSkipped,
     classify_failure,
 )
 from .baseline_store import StoreError
@@ -109,6 +110,8 @@ class AnalysisDispatcher:
                 bind_log_context(stage=stage)
                 result = await self.executors[task["kind"]].execute(
                     AttemptContext(self.repository, task, attempt), material)
+                if isinstance(result, PreparationSkipped):
+                    return Completion(task, None, self.clock(), action="done")
                 if not isinstance(result, Outcome) or result.outcome not in {"completed", "failed", "unknown"}:
                     raise ValueError("invalid execution outcome")
                 if result.outcome != "completed":

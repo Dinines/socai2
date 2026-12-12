@@ -214,7 +214,7 @@ class BaselineStore:
 
     async def claim(self, case_id: UUID, run_id: UUID, request: Start, *,
                     actor: Actor, executor_version: str, limits: Limits, attempt_id: UUID | None = None,
-                    query_policy=None, update_context=None) -> Claim:
+                    query_policy=None, update_context=None, incident_policy=None) -> Claim:
         cas = await self.case(case_id)
         run = await self.run(case_id, run_id)
         intent = digest({"case_id": str(case_id), "actor": str(actor.user_id),
@@ -254,7 +254,8 @@ class BaselineStore:
                 raise StoreError("comparison_result_not_found", 404)
         from .subject_risk_opinions import initialize_for_analysis
         await initialize_for_analysis(self, "case", case_id)
-        context = await c1.capture(self.db, self.tenant_id, case_id, request)
+        options = {"incident_policy": incident_policy} if incident_policy is not None else {}
+        context = await c1.capture(self.db, self.tenant_id, case_id, request, **options)
         if not context.alerts:
             raise StoreError("baseline_scope_empty")
         if query_policy is not None:
@@ -380,6 +381,15 @@ class BaselineStore:
         # Legacy contexts already froze this scalar in the alert object. Accept
         # only that exact child path/role without rewriting the old artifact.
         for row in contexts:
+            # A terminal I with no analysis is traceable as a whole receipt.
+            # Its error details cannot be cited as Case findings.
+            context = row["content_json"]
+            for incident in context.get("incidents", {}).values():
+                material = incident.get("analysis_material")
+                if material and material["receipt"]["delivery"]["state"] == "none":
+                    for artifact in c1.incident_artifacts(material):
+                        if artifact["id"] not in context.get("adopted_artifacts", {}):
+                            context_roles[UUID(artifact["id"])] = {}
             for aid, member in row["content_json"]["alerts"].items():
                 path = f"$.alerts.{aid}.alert"
                 if context_roles[row["id"]].get(path) == "source_label" and member["alert"].get("event_time") is not None:

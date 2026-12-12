@@ -1,6 +1,7 @@
 """Event selection and semantic update identity, separate from preserved raw inputs."""
 
 SELECTION_VERSION = "socai2.incident-selection.v1"
+MEASURED_CAPACITY_ERRORS = frozenset({"model_context_capacity_exceeded", "model_token_budget_insufficient"})
 
 
 def selected_source_sql(source_sql, limit_sql):

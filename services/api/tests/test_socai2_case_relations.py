@@ -2,7 +2,7 @@
 import asyncio
 import traceback
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4, uuid5
 
 from app.api.v1.deps import CurrentUser, get_current_user
@@ -26,6 +26,38 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 T, OTHER, USER = UUID(int=1), UUID(int=2), UUID(int=3)
 ACTOR = Actor(user_id=USER, name="synthetic-relations@example.invalid")
 I, IA, CI = m.Incidents.__table__, m.IncidentAlerts.__table__, m.CaseIncidents.__table__
+
+
+def test_move_checks_locked_receiver_before_removal():
+    from app.socai2 import case_relations
+
+    root, source, old_target = uuid4(), uuid4(), uuid4()
+    selected = [uuid4(), uuid4()]
+    request = MoveMembers(operation_key=uuid4(), target_case_id=old_target, alert_ids=selected,
+        expected_source_scope_revision=1, expected_target_scope_revision=1)
+    locked = set()
+
+    async def case(cid, *, lock=True):
+        if lock:
+            locked.add(cid)
+        return {"id": cid, "continuation_root_case_id": root, "source_namespace": "lyc-move",
+            "scope_revision": 1, "handling_status": "new",
+            "receiving_case_id": source if cid == root else None}
+
+    store = AsyncMock()
+    store.case = case
+    store.receipt.return_value = None
+    store.members.return_value = set(selected)
+    with patch.object(case_relations.Allocator, "remove", side_effect=AssertionError("removed before check")) as remove:
+        try:
+            asyncio.run(case_relations.move(store, source, request, ACTOR, None, None))
+        except StoreError as exc:
+            assert exc.status == 422 and exc.code == "case_move_requires_different_target"
+        else:
+            raise AssertionError("indirect self-move accepted")
+        remove.assert_not_awaited()
+    assert locked == {root, source, old_target}
+    assert store.receipt.await_count == 2
 
 
 async def run_checks(engine, record, only=None):

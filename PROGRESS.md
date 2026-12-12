@@ -34,6 +34,8 @@
 
 ## 仍需保留的工作边界
 
+- [调查流程审计的四项 P1](docs/operations/evidence/investigation-p1-closeout-20261212-01/README.md) 已完成本机分步验收、[贯通验证](docs/operations/evidence/case-audit-p1-linked-20261212-01/README.md)和独立复审。事件终结、自动跟随、成员移动与人工反馈已用隔离 PostgreSQL、HTTP 和模型替身核对，复审发现的可用性排序问题已修正。267 项定向测试通过，保留 P1-01 扩围的两项既有失败。[五项 P2](docs/investigation/current-issues.md#独立审计-p2-登记)仅登记。未验证真实模型及现场定时进程，未发布到 21。
+
 | 项目 | 状态 |
 | --- | --- |
 | 事件输出精简 | 已完成 [结构审计与最小方案](openspec/changes/complete-socai2-investigation-chain/incident-output-structure-audit-20261128.md)，逐成员正文造成增长的原因已明确；提示、输出 Schema 和装配仍未实施，不混入当前发布。 |

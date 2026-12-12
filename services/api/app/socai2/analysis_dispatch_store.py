@@ -11,6 +11,25 @@ from .baseline_store import StoreError
 LOG = logging.getLogger(__name__)
 
 
+async def preparation_skip_reason(store, state, material, *, load_failed=False):
+    """Apply the same input and capacity gates at admission and final freeze."""
+    if not state:
+        return None
+    completed = await store.one(select(A.c.input_digest).where(*store.where(A,
+        A.c.id == state["last_completed_attempt_id"]))) if state["last_completed_attempt_id"] else None
+    if material and completed and (material.digest == completed["input_digest"]
+            or material.unchanged_from_attempt_id == state["last_completed_attempt_id"]) and not material.capacity_changed:
+        return "no_changes"
+    if (state["automatic_stop_reason"] and (
+            load_failed
+            or material and (material.digest == state["stopped_input_digest"]
+                or material.unchanged_from_stopped_task_id is not None
+                and material.unchanged_from_stopped_task_id == state["stopped_task_id"]))
+            and not (material and state["automatic_stop_reason"] == "capacity_exceeded" and material.capacity_changed)):
+        return "automatic_attempts_stopped"
+    return None
+
+
 class DispatchRepository:
     def __init__(self, service, tenant_id):
         self.service, self.tenant_id = service, tenant_id
@@ -99,20 +118,7 @@ class DispatchRepository:
             state = await store.one(select(S).where(*store.where(S,
                 S.c.subject_type == task["subject_type"], S.c.subject_id == task["subject_id"])))
             ordinary = current["intent"] in {"initial", "check"}
-            reason = None
-            if ordinary and state:
-                completed = await store.one(select(A.c.input_digest).where(*store.where(A,
-                    A.c.id == state["last_completed_attempt_id"]))) if state["last_completed_attempt_id"] else None
-                if material and completed and (material.digest == completed["input_digest"]
-                        or material.unchanged_from_attempt_id == state["last_completed_attempt_id"]) and not material.capacity_changed:
-                    reason = "no_changes"
-                elif (state["automatic_stop_reason"] and (
-                        load_failed
-                        or material and (material.digest == state["stopped_input_digest"]
-                            or material.unchanged_from_stopped_task_id is not None
-                            and material.unchanged_from_stopped_task_id == state["stopped_task_id"]))
-                        and not (material and state["automatic_stop_reason"] == "capacity_exceeded" and material.capacity_changed)):
-                    reason = "automatic_attempts_stopped"
+            reason = await preparation_skip_reason(store, state, material, load_failed=load_failed) if ordinary else None
             if reason:
                 if prepared:
                     await store.skip_preparation(prepared["id"], reason)

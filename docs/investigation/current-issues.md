@@ -126,6 +126,18 @@
 
 源标签正例随后按负责人明确授权完成两文件21受控链路更新及一笔真实投递，唯一Kafka/落湖/created、保存和HTTP、8181告警检测标签/事件战术卡与计数均通过统筹独验（[回执](../operations/evidence/alert-incident-tactics-example-20261126-01/README.md)）。原组保持；既有自动A/I完成、4177同Run资料可读，没有手动重派。该修正仅用于已审受控一次性进程，未全局切换常驻服务。人工源标签传递正例不能替代AI判断，A提示/证据角色/接收约束问题仍未修复；事件AI战术展示需另明确来源/聚合合同。负责人现要求[主机安全多行为上下文场景](../../openspec/changes/complete-socai2-investigation-chain/host-context-scenario-20261126.md)，先准备结构完整的独立数据包，不通过样例特判补功能。另有旧列表用例期待文案与当前资产组件不同，系静态发现且本批未执行，见资产卡前端回执；不据此追加回归或改变生产功能。
 
+## 独立审计 P2 登记
+
+沿用 [2026-12-12 独立审计](../operations/evidence/investigation-independent-audit-20261212-01/README.md)的原编号。以下五项均开放，仅登记触发条件、影响和复核入口，不纳入[四项 P1 的实施与验收](../../openspec/changes/schedule-streaming-investigation-updates/investigation-audit-p1-20261212.md)。隔离复现不代表现场发生频次或生产配置。
+
+| 编号 | 触发条件 | 影响及结论边界 | 代码与原复核入口 |
+| --- | --- | --- | --- |
+| P2-05 | I 发现引用的来源可解析，但来源成员与声明成员不一致 | 已记录范围诊断，引用仍可能进入 `findings[].support` 并通过引用校验。不能据此认定正文为真或错误 | [引用投影](../../services/api/app/socai2/ai_stage_delivery.py#L72) · [保存校验](../../services/api/app/socai2/stage_results.py#L56) · [范围探针后半](../operations/evidence/investigation-independent-audit-20261212-01/probes/incident_scope.py) |
+| P2-06 | 开放旧案通过成员替换提交空列表，仅需移除，串内当前接收案已结案 | 移除仍进入分配器的接收案可编辑校验，整笔操作被挡。与移动回源案是两条路径 | [替换](../../services/api/app/socai2/case_relations.py#L71) · [分配](../../services/api/app/socai2/case_allocation.py#L138) · [成员探针第二项](../operations/evidence/investigation-independent-audit-20261212-01/probes/case_members.py) |
+| P2-07 | `case.max_alerts` 配置允许超过 200，实际案内成员也超过全案输出合同上限 | 分配可接受，要求逐成员完整输出时无法同时满足合同。未据此判断现场已启用超限配置 | [容量配置](../../services/api/app/socai2/case_allocation_policy.py#L17) · [全案成员合同](../../services/api/app/socai2/baseline_analysis_contract.py#L94) · [成员探针第三项](../operations/evidence/investigation-independent-audit-20261212-01/probes/case_members.py) |
+| P2-08 | 调度器恢复中断的事件尝试，关联诊断和步骤此前处于运行中 | Run 进入未知状态后，诊断及步骤仍可能显示运行中。状态不一致不能证明仍占执行槽或远端已经结束 | [中断收尾](../../services/api/app/socai2/analysis_dispatch_store.py#L170) · [中断探针](../operations/evidence/investigation-independent-audit-20261212-01/probes/interrupted_run.py) |
+| P2-09 | 数据库已记下次尝试入队，队列项此后丢失且未出现能引发全量补投的错误 | 常规补投跳过已标记任务，下一次全量补投前可能持续等待。未证明任务永久丢失 | [待投筛选](../../services/api/app/socai2/analysis_dispatch_store.py#L27) · [补投](../../services/api/app/socai2/analysis_dispatcher.py#L214) · [队列探针](../operations/evidence/investigation-independent-audit-20261212-01/probes/queue_loss.py) |
+
 ## 当前功能缺口与实施入口
 
 - 21 手册部署演练后的 Case 容量失败仍未核销：[原部署/恢复回执](../operations/evidence/investigation-manual-d2d3-20261127-01/README.md)。M0c/M0d 与 M0e 第三步 B 本地入口修正保持；第三步 C 新批 02 已完成一次计量入口及临时连接收尾，[操作回执](../operations/evidence/case-input-capacity-m0e-20261128-02/README.md)，实际统计/最小诊断按用户限定回传保存在私密范围。当前补源码职责审阅：Case 准备字节上限、共享 classifier 字符上限、token 准入与网关重复校验，以及内容检查的原因合并；不把源码风险当未经核定的实际命中，不增预算或关闭检查，尚未实施新行为。旧批与首次连接启动失败均保留，临时 SSH 已关闭。
