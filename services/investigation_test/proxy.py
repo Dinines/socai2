@@ -4,7 +4,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import httpx
@@ -48,6 +48,20 @@ class UpstreamConfig(Record):
         return config.model_copy(update={"openapi_file": str((path.parent / config.openapi_file).resolve())})
 
 
+def _allows_repeated_query(parameter):
+    if parameter.get("style", "form") != "form" or parameter.get("explode", True) is not True:
+        return False
+    schema = parameter.get("schema")
+    if not isinstance(schema, dict):
+        return False
+    types = schema.get("type")
+    if types == "array":
+        return True
+    if types is None:
+        types = [branch.get("type") if isinstance(branch, dict) else None for branch in schema.get("anyOf", [])]
+    return isinstance(types, list) and "array" in types and all(kind in ("array", "null") for kind in types)
+
+
 class ReadProxy:
     def __init__(self, config, *, transport=None):
         self.config = config
@@ -68,7 +82,7 @@ class ReadProxy:
             params = item.get("parameters", []) + item["get"].get("parameters", [])
             if any("$ref" in param for param in params):
                 raise ValueError("unresolved upstream parameter")
-            queries = {p["name"] for p in params if p["in"] == "query"}
+            queries = {p["name"]: _allows_repeated_query(p) for p in params if p["in"] == "query"}
             self.routes.append((path, re.compile(expression), queries))
         if not self.routes:
             raise ValueError("no investigation GET contract")
@@ -103,14 +117,18 @@ class ReadProxy:
         allowed = next((params for _, pattern, params in self.routes if pattern.fullmatch(path)), None)
         if allowed is None:
             return self.error("read_path_not_allowed", 404)
-        if any(key not in allowed or len(request.query_params.getlist(key)) != 1 for key in request.query_params):
-            return self.error("invalid_proxy_query", 422)
+        query = request.query_params.multi_items()
+        seen = set()
+        for key, _ in query:
+            if key not in allowed or (key in seen and not allowed[key]):
+                return self.error("invalid_proxy_query", 422)
+            seen.add(key)
         if self.client is None:
             return self.error("proxy_not_started", 503)
         response = None
         try:
-            upstream = self.client.build_request("GET", self.config.base_url.rstrip("/") + path,
-                params=list(request.query_params.multi_items()), headers={"Accept-Encoding": "identity"})
+            url = httpx.URL(self.config.base_url.rstrip("/") + path).copy_with(query=urlencode(query).encode("ascii") or None)
+            upstream = self.client.build_request("GET", url, headers={"Accept-Encoding": "identity"})
             response = await self.client.send(upstream, stream=True)
             if 300 <= response.status_code < 400 and response.status_code != 304:
                 await response.aclose()

@@ -59,6 +59,23 @@ class FolderImportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "database tables"):
             importer.checked_rows(data, self.tenant, counts)
 
+    def test_only_freshness_saved_with_the_verified_database_can_reach_the_page(self):
+        manifest, _ = self.capture()
+        path = self.source / "input-freshness.json"
+        path.write_text("[]")
+        readers = (lambda: next(importer.folder_cases(self.source)),
+                   lambda: importer.site.page_export(self.source, self.source))
+        for read in readers:
+            self.assertIsNone(read()[-1]["input_freshness"])
+        manifest["sources"].append({"file": path.name, "sha256": importer.site.sha(path.read_bytes())})
+        (self.source / "manifest.json").write_text(json.dumps(manifest))
+        for read in readers:
+            self.assertEqual(read()[-1]["input_freshness"], [])
+        path.write_text("[{}]")
+        for read in readers:
+            with self.assertRaises(ValueError):
+                read()
+
     def test_lifecycle_snapshot_keeps_composite_subject_and_checks_attempt_owner(self):
         _, data = self.capture()
         task_id = str(uuid4())

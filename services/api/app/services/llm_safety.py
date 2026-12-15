@@ -39,7 +39,7 @@ whichever path the traffic did not take.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 import httpx
@@ -99,6 +99,7 @@ async def safe_chat_completions_request(
     extra_headers: dict[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
     response_decoder: Callable[[httpx.Response], dict[str, Any]] | None = None,
+    stream_decoder: Callable[[httpx.Response], Awaitable[dict[str, Any]]] | None = None,
     **extra_body: Any,
 ) -> dict[str, Any]:
     """Validate ``messages``, then POST them to a chat-completions endpoint.
@@ -132,8 +133,21 @@ async def safe_chat_completions_request(
         headers.update(extra_headers)
     payload: dict[str, Any] = {"model": model, "messages": validated, **extra_body}
 
+    async def receive_stream(session):
+        async with session.stream("POST", url, headers=headers, json=payload, timeout=timeout) as response:
+            if response.is_error:
+                await response.aread()
+            response.raise_for_status()
+            return await stream_decoder(response)
+
     try:
-        if client is not None:
+        if stream_decoder is not None:
+            if client is not None:
+                result = await receive_stream(client)
+            else:
+                async with httpx.AsyncClient(timeout=timeout) as owned:
+                    result = await receive_stream(owned)
+        elif client is not None:
             response = await client.post(url, headers=headers, json=payload, timeout=timeout)
             response.raise_for_status()
             result = response_decoder(response) if response_decoder is not None else dict(response.json())

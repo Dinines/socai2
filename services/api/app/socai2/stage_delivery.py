@@ -1,7 +1,4 @@
 """Strict immutable stage-delivery receipts; storage uses existing artifacts."""
-import hashlib
-import json
-import re
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -16,8 +13,12 @@ from pydantic import (
 
 from .baseline_contracts import Contract, EvidenceRef
 from .baseline_store import digest
+from .stage_delivery_source import (  # noqa: F401 -- public receipt API
+    VERSION,
+    decoded_unit,
+    original_value,
+)
 
-VERSION = "socai2.stage-delivery.v1"
 Sha = Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -138,16 +139,6 @@ class StageDelivery(Contract):
         return self
 
 
-def original_value(value, path):
-    if not re.fullmatch(r"\$(?:\.[^.[\]]+|\[\d+\])+", path):
-        raise ValueError("stage_delivery_content_path_invalid")
-    for name, index in re.findall(r"\.([^.[\]]+)|\[(\d+)\]", path[1:]):
-        value = value[name] if name else value[int(index)]
-    if not isinstance(value, str):
-        raise TypeError("stage_delivery_original_content_not_string")
-    return value
-
-
 def validate_sources(receipt, originals):
     """Check the saved source bodies, not a normalized copy of their JSON."""
     value = StageDelivery.model_validate(receipt)
@@ -155,11 +146,7 @@ def validate_sources(receipt, originals):
         if digest(originals[str(original.artifact_id)]) != original.sha256:
             raise ValueError("stage_delivery_original_hash_mismatch")
     for unit in value.retained_units:
-        text = original_value(originals[str(unit.original_artifact_id)], unit.original_content_path)
-        start, end = unit.value_span
-        part = text[start:end]
-        if end > len(text) or hashlib.sha256(part.encode("utf-8")).hexdigest() != unit.value_sha256:
-            raise ValueError("stage_delivery_unit_hash_mismatch")
-        if json.loads(part) != unit.value:
+        if decoded_unit(originals[str(unit.original_artifact_id)], unit.original_content_path,
+                        unit.value_span, unit.value_sha256) != unit.value:
             raise ValueError("stage_delivery_unit_value_mismatch")
     return value

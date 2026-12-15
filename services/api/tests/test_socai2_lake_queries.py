@@ -319,3 +319,34 @@ def test_profile_missing_or_database_mismatch():
         with pytest.raises(LakeReadError) as raised:
             LakeQueryProfile.load(path, database=database)
         assert raised.value.state == "unavailable"
+@pytest.mark.parametrize("over_limit", [False, True])
+def test_frozen_binding_and_lake_query_share_source_window_limit(profile, monkeypatch, over_limit):
+    from datetime import timedelta
+
+    from app.core.config import settings
+    from app.socai2 import lake_queries
+    from app.socai2.baseline_evidence_tools import (
+        LakeGateway,
+        binding_unavailable_reason,
+    )
+
+    monkeypatch.setattr(settings, "CLICKHOUSE_HOST", "localhost")
+    monkeypatch.setattr(settings, "AISOC_DISABLE_CLICKHOUSE", False)
+    monkeypatch.setattr(lake_queries, "active_profile", lambda: profile)
+    search = query()
+    search = search.model_copy(update={"end": search.start + timedelta(seconds=profile.max_window_seconds,
+                                                                        microseconds=int(over_limit))})
+    scope = next(s for s in profile.scopes if s["source_namespace"] == search.source_namespace
+                 and s["mapping_version"] == search.mapping_version)
+    value = {**scope, "tool_name": "process_activity", "contract_version": "socai2.c4-lake.v2",
+             "scope": {"window_start": search.start.isoformat(), "window_end": search.end.isoformat()},
+             "source_database": profile.database, "query_profile_digest": profile.digest}
+    reason = binding_unavailable_reason(value, LakeGateway())
+    if over_limit:
+        assert reason == "invalid_lake_time_window"
+        with pytest.raises(lake_queries.LakeReadError) as caught:
+            lake_queries.search_sql(profile, scope["tenant_id"], search)
+        assert caught.value.code == reason
+    else:
+        assert reason is None
+        lake_queries.search_sql(profile, scope["tenant_id"], search)

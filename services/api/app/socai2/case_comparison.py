@@ -7,6 +7,23 @@ from .analysis_task_store import A
 from .baseline_contracts import Scope
 from .baseline_model_view import blocked, field_limit
 from .baseline_store import RES, F, R, digest, encoded
+from .case_contracts import CaseComparison
+
+
+def report_basis(run, context):
+    """Use the selection frozen at claim. It is separate from this Run's ability to compare."""
+    saved = (context.update_context or {}).get("comparison_context")
+    selection = CaseComparison.model_validate(saved) if saved is not None else None
+    result_id = selection.comparison_result_id if selection else run["comparison_result_id"]
+    limitations = ["comparison_is_between_recorded_judgments_not_independent_evidence"]
+    if selection and selection.reason_code:
+        limitations.append(selection.reason_code)
+    return {
+        "result_id": str(result_id) if result_id else None,
+        "state": selection.state if selection else "unavailable",
+        "prior_scope": None, "added_alert_ids": [], "removed_alert_ids": [], "shared_alert_ids": [],
+        "limitations": limitations,
+    }, selection
 
 
 async def select_previous(store, case_id, member_ids):

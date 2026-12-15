@@ -8,6 +8,7 @@ from investigation_http.adapters.identity import BusinessContext, business_conte
 from investigation_http.analysis_submission_contracts import (
     AnalysisSubmitRequest,
     AnalysisTaskReceipt,
+    CaseInvestigationSubmitRequest,
 )
 from investigation_http.dependencies import analysis_submission_service
 from investigation_http.errors import check_query, invoke_record
@@ -28,7 +29,7 @@ incident_router = APIRouter(prefix="/socai2", responses=RESPONSES)
 
 @case_router.post("/cases/{case_id}/investigations", response_model=AnalysisTaskReceipt,
              status_code=202, tags=["socai2-cases"], summary="提交案件检查或再次调查")
-async def case_investigation(request: Request, case_id: UUID, body: AnalysisSubmitRequest, user: Context, service: Service):
+async def case_investigation(request: Request, case_id: UUID, body: CaseInvestigationSubmitRequest, user: Context, service: Service):
     """保存任务后返回原受理ID及查询地址；202不等于调查已执行。"""
     check_query(request, set())
     return await invoke_record(service.submit(user.tenant_id, "case", case_id, body, actor_id=user.user_id))

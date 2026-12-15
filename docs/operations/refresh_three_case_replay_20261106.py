@@ -236,8 +236,10 @@ def verified_cases(root, folder):
         require(set(pages) == KEYS, "expected page reads for the three replay subjects")
     for card in plan["cases"]:
         rows = dict(records[card["key"]])
-        verify_case(card, rows, rows.pop("input_freshness"), complete=True)
+        freshness = rows.pop("input_freshness")
+        verify_case(card, rows, freshness, complete=True)
         extras = {"snapshot_at": (summary.get("snapshot") or {}).get("at"),
+                  "input_freshness": freshness,
                   "plan": {"processing_batch": REPLAY, "upstream_material_source": SOURCE,
                   **{k: card[k] for k in ("key", "title", "incident_id", "case_id", "alert_ids", "operation_keys",
                                            "window_start", "window_end") if k in card}},

@@ -20,11 +20,12 @@ SCHEMA = FULL_EXECUTOR_VERSION
 
 
 class BaselineExecutor(ModelSteps):
-    def __init__(self, service, tenant_id, *, gateway=None, lake=None):
+    def __init__(self, service, tenant_id, *, gateway=None, lake=None, before_finalize=None):
         super().__init__(service, SCHEMA)
         self.tenant_id = tenant_id
         self.gateway = gateway or TenantChatGateway()
         self.lake = lake or LakeGateway(service)
+        self.before_finalize = before_finalize
 
     async def record(self, store, run, code, payload, refs):
         # These completed steps record planning/dispatch decisions. They do not
@@ -123,5 +124,9 @@ class BaselineExecutor(ModelSteps):
             }, [reference("artifact", plan_id, "execution_receipt"),
                 reference("artifact", stage["output_artifact_id"], "execution_receipt"),
                 reference("artifact", graph["artifact_id"], "execution_receipt")])
+        # Release the routing transaction before preparing or dispatching any
+        # question. The final model only consumes the accounting, not candidates.
+        if self.before_finalize is not None:
+            await self.before_finalize(claim)
         # C6 performs post-evidence synthesis and report generation in one call.
         return await self.service.finalize(tenant_id, case_id, run_id, gateway=self.gateway)

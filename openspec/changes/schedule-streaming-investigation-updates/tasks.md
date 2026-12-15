@@ -4,6 +4,8 @@
 
 当前范围核对、文档对齐、独立审计及归档条件见[结束核对](closeout-scope-20261118.md)；后置原需求与恢复出口见[后置范围](deferred-scope.md)。既有运行及批次状态以[PROGRESS](../../../PROGRESS.md)和原回执为准。本轮只核结构，不读取业务数据、不新增模型/服务验证，不因文档整理发布或同步Git。
 
+本次正常业务审计的 Case 周期检查恢复和 4177 代理多选导出共用[分步修复及本地验收记录](../complete-socai2-investigation-chain/normal-business-audit-repairs-20261202.md)，分别见第三步和第十一步。
+
 ## 独立审计 P1 分步任务
 
 [方案、依赖与通过条件](investigation-audit-p1-20261212.md) · [原审计](../../../docs/operations/evidence/investigation-independent-audit-20261212-01/README.md) · [P2 仅登记](../../../docs/investigation/current-issues.md#独立审计-p2-登记)

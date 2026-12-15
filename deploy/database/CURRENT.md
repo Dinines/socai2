@@ -17,6 +17,12 @@
 
 `install_reader.py lake-alert-receipts --profile <显式配置>`复用[lake_alert_receipts.sql](lake_alert_receipts.sql)。需既有128及`analysis`/`analysis_ingress`配置，给入口角色SELECT/INSERT、reader SELECT；回执不可更新/删除，保留租户隔离。新装current入口在配置analysis_ingress时包含同一130，verify按迁移账本增加1表10列，保留未应用130库的旧计数。03隔离批验证新装、重复增量及只读verify；[接收证据](../../docs/operations/evidence/lake-alert-receive-4b-20261119-03/README.md)与[运行配置](../aisoc21/lake-alert-receive-4b/README.md)分别说明实际范围。
 
+## 整案人工判断增量 137
+
+新装 current 在 135 之后包含 [137](../../services/api/migrations/137_socai2_human_assessment.sql)。既有库先核已有 135，使用明确的原 reader 配置与 analysis 节执行 `install_reader.py human-assessment --profile <选定配置>`，再用同配置执行 `verify`，之后才加载依赖新字段的调查服务。不得对既有库重放空库初始化。V1 原件不变。
+
+新增可空的 `case_assessments.human_verdict`、`previous_assessment_id`，前版外键限定同租户同案，旧记录不回填。原自动采用函数在持锁时保留人工判断。本条描述迁移入口，实际部署另核。
+
 ## 正式增量 130–136
 
 升级已有库时，通过 `install_reader.py <子命令> --profile <选定配置>` 应用缺少的增量。21 已应用并读回以下增量。

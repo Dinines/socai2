@@ -1,0 +1,23 @@
+{
+  "host": "127.0.0.1",
+  "ready_seconds": 90,
+  "transport_seconds": 25,
+  "postgres": {"image": "postgres:16-alpine", "port": 5432},
+  "redis": {"image": "redis:7-alpine", "port": 6379},
+  "kafka": {
+    "image": "confluentinc/cp-kafka:7.5.0",
+    "port": 9092,
+    "internal": 29092,
+    "controller": 29093,
+    "heap": "-Xms256m -Xmx512m"
+  },
+  "analysis": {
+    "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE": "analysis-tasks.json",
+    "SOCAI2_CASE_ALLOCATION_CONFIG_FILE": "case-allocation.json",
+    "SOCAI2_INVESTIGATION_POLICY": "investigation-policy-case-v1.toml",
+    "SOCAI2_SUBJECT_RISK_CONFIG_FILE": "subject-risk.json",
+    "SOCAI2_INVESTIGATION_MEMORY_PROFILE": "investigation-memory-context.json"
+  },
+  "case_window": "case-context-80k.example.toml",
+  "case_calls": "case-model-calls.example.toml"
+}

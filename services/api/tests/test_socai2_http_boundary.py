@@ -108,6 +108,39 @@ def normalize_documented_contract_deltas(before, normalized, after):
                     "required": list(properties) if required is None else required}
         assert schemas.pop(name) == expected
 
+    # Keep the old metric, location, optionality and order. Only the approved
+    # extra case queue filter is removed before the full baseline comparison.
+    cases = "/api/v1/socai2/cases"
+    metric = json.loads((ROOT / "docs/integration/case-queue-metric.openapi.json").read_text())
+    parameters = normalized["paths"][cases]["get"]["parameters"]
+    current_metric, = [p for p in parameters if p["name"] == "metric"]
+    assert current_metric == metric
+    assert current_metric["schema"]["anyOf"][0]["enum"].pop() == "resolved_with_open_tasks"
+
+    # Compare the whole published task contract, including the shared DTOs.
+    # Existing operations and fields must still equal the historical contract.
+    tasks = cases + "/{case_id}/tasks"
+    task = tasks + "/{task_id}"
+    revisions = task + "/revisions"
+    contract = json.loads((ROOT / "docs/integration/case-human-tasks.openapi.json").read_text())
+    assert set(contract["paths"]) == {tasks, task, revisions, revisions + "/{revision_id}"}
+    for path, methods in contract["paths"].items():
+        assert after["paths"][path] == methods
+    assert set(contract["components"]["schemas"]) == {
+        "EvidenceRef", "HTTPValidationError", "Scope", "TaskCreate", "TaskEdit", "TaskMutation",
+        "TaskPage", "TaskReference", "TaskRevisionPage", "TaskRevisionView", "TaskState",
+        "TaskView", "ValidationError",
+    }
+    for name, dto in contract["components"]["schemas"].items():
+        assert current[name] == dto
+    for path, method in ((tasks, "post"), (task, "put")):
+        assert "description" not in before["paths"][path][method]
+        assert normalized["paths"][path][method].pop("description") == contract["paths"][path][method]["description"]
+    for name, version in (("TaskCreate", "expected_question_version"), ("TaskView", "origin_question_version")):
+        properties = schemas[name]["properties"]
+        assert properties.pop("origin_question_id") == field("origin_question_id", nullable(uuid))
+        assert properties.pop(version) == field(version, nullable({"type": "integer", "minimum": 1}))
+
     # The committed people endpoint and both closed response records.
     people = normalized["paths"].pop("/api/v1/socai2/people")
     assert set(people) == {"get"}
@@ -219,6 +252,9 @@ def normalize_documented_contract_deltas(before, normalized, after):
         assert schemas[name]["properties"].pop("business_verdict") == field(
             "business_verdict", verdict_type, description)
         assert "business_verdict" not in schemas[name]["required"]
+    for key, shape in (("human_verdict", verdict_type), ("previous_assessment_id", nullable(uuid))):
+        assert schemas["AssessmentPageView"]["properties"].pop(key) == field(key, shape)
+        assert key not in schemas["AssessmentPageView"]["required"]
     closed("AssessmentSourceReference", {
         "result_id": field("result_id", nullable(uuid)),
         "task_revision_id": field("task_revision_id", nullable(uuid)),
@@ -229,7 +265,8 @@ def normalize_documented_contract_deltas(before, normalized, after):
                         "Run owning artifact_id; null for a Case-level artifact or another source type."),
     }, required=["result_id", "task_revision_id", "artifact_id"])
     assert schemas["CaseDetail"]["properties"]["current_assessment"].pop("description") == (
-        "Saved adoption with sources and business_verdict from its unique accepted model Result, or null. "
+        "Saved judgment with value.human_verdict and value.previous_assessment_id when recorded. "
+        "business_verdict comes only from its unique accepted model Result, or null. "
         "Each source preserves result_id/task_revision_id/artifact_id and adds task_id for the frozen human "
         "revision and run_id for a Run-level artifact; never resolves through the current task version.")
 
@@ -406,6 +443,26 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
     receipt = normalized["components"]["schemas"].pop("AnalysisTaskReceipt")
     assert set(receipt["properties"]) == {"task_id", "subject_type", "subject_id", "status", "status_url"}
     assert receipt["properties"]["status"]["const"] == "accepted"
+    war_room = normalized["paths"].pop("/api/v1/socai2/cases/{case_id}/war-room")
+    assert set(war_room) == {"get"}
+    assert war_room["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/WarRoom",
+    }
+    for increment in ("actions", "replies", "reviews"):
+        contract = json.loads((ROOT / f"docs/integration/case-war-room-{increment}.openapi.json").read_text())
+        for path, methods in contract["paths"].items():
+            assert normalized["paths"].pop(path) == methods
+        for name, model in contract["components"]["schemas"].items():
+            assert model == after["components"]["schemas"][name]
+            if name == "AnalysisTaskReceipt" or (increment == "reviews" and name == "ActionReceipt"):
+                # The corresponding submission/action check has already removed the DTO.
+                continue
+            if name not in {"BoundField", "RecordError", "RecordErrorDetail", "RecordValidationError",
+                            "EvidenceRef", "Scope"}:
+                assert normalized["components"]["schemas"].pop(name) == model
+    for model in ("WarRoom", "RoomHandover", "RoomCounts", "RoomChange", "AnswerChange",
+                  "RoomQuestion", "RoomState", "BoundField"):
+        normalized["components"]["schemas"].pop(model)
     info_summary = normalized["paths"].pop("/api/v1/socai2/cases/{case_id}/info-summary")
     assert set(info_summary) == {"get"}
     assert info_summary["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
@@ -425,7 +482,18 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
     for name in ("CaseInvestigationCard", "CaseInvestigationPage", "CaseInvestigationLookup",
                  "CaseInvestigationPreview", "CaseInvestigationUsage"):
         normalized["components"]["schemas"].pop(name)
-    assert case_submit["post"]["requestBody"] == operation["requestBody"]
+    assert case_submit["post"]["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/CaseInvestigationSubmitRequest"}
+    schemas = normalized["components"]["schemas"]
+    case_body = schemas.pop("CaseInvestigationSubmitRequest")
+    assert case_body["required"] == submission["required"] and case_body["additionalProperties"] is False
+    selection = case_body["properties"].pop("question_continuation")
+    assert selection["anyOf"] == [{"$ref": "#/components/schemas/QuestionSelection"}, {"type": "null"}]
+    assert case_body["properties"] == submission["properties"]
+    selector = schemas.pop("QuestionSelection")
+    assert selector["additionalProperties"] is False
+    assert set(selector["required"]) == set(selector["properties"]) == {
+        "source_run_id", "source_context_artifact_id", "source_question_id", "target_question_id"}
     case_responses, incident_responses = (copy.deepcopy(value["responses"])
         for value in (case_submit["post"], operation))
     for responses in (case_responses, incident_responses):
@@ -539,8 +607,14 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
     assert "200" in normalized["paths"][adoption]["post"]["responses"]
     normalized["paths"][adoption] = before["paths"][adoption]
     assert set(normalized["paths"].pop(adoption + "ion-preview")) == {"get"}
-    assert set(normalized["paths"].pop("/api/v1/socai2/cases/{case_id}/assessments")) == {"get"}
-    for name in ("AdoptedAssessment", "AssessmentHistory", "ResultAdoptionPreview",
+    assessments = normalized["paths"].pop("/api/v1/socai2/cases/{case_id}/assessments")
+    assert set(assessments) == {"get", "post"}
+    assert assessments["post"]["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/HumanAssessmentRequest"}
+    assert assessments["post"]["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/HumanAssessmentReceipt"}
+    for name in ("HumanAssessmentRequest", "HumanAssessmentReceipt",
+                 "AdoptedAssessment", "AssessmentHistory", "ResultAdoptionPreview",
                  "ResultAdoptionReceipt", "ResultAdoptionRequest"):
         normalized["components"]["schemas"].pop(name)
     normalized["components"]["schemas"]["AdoptCaseAIResult"] = before["components"]["schemas"]["AdoptCaseAIResult"]

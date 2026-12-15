@@ -1,4 +1,5 @@
 """Tenant model adapter and budget accounting; never persist credentials."""
+import asyncio
 import logging
 import os
 
@@ -30,6 +31,18 @@ class TenantChatGateway:
     schema_profile = "standard"
     model = "unresolved"
 
+    @property
+    def supports_c3_initial(self):
+        # Respect both class and instance overrides of the transport.
+        return (getattr(self.complete, "__func__", None) is TenantChatGateway.complete
+                or type(self).complete_c3_initial is not TenantChatGateway.complete_c3_initial)
+
+    @property
+    def supports_c6_stream(self):
+        # A custom complete() adapter keeps its dispatch semantics until it opts in.
+        return (type(self).complete is TenantChatGateway.complete
+                or type(self).complete_c6_stream is not TenantChatGateway.complete_c6_stream)
+
     async def configure(self, service, tenant_id):
         async with service.transaction(tenant_id) as store:
             self.config = await resolve_llm_config(store.db, tenant_id)
@@ -45,13 +58,35 @@ class TenantChatGateway:
             return False
         return bool(self.config.allowed and self.config.api_key)
 
-    async def complete(self, body, timeout):
+    async def complete_c3_initial(self, body, remaining):
+        from .runtime_policy import active_policy
+        policy = active_policy()
+        common = policy.single_model_timeout_seconds
+        read = getattr(policy, "c3_read_timeout_seconds", common)
+        return await self._request(body, min(remaining, common), stream=None,
+                                   read_timeout=min(remaining, read))
+
+    async def complete_c6_stream(self, body, timeout, stream):
+        from .runtime_policy import active_policy
+        # The caller supplies the remaining absolute deadline. Use the same
+        # bounded window for the whole stream and the HTTP transport.
+        timeout = min(timeout, active_policy().c6_stream_timeout_seconds)
+        async with asyncio.timeout(timeout):
+            return await self._request(body, timeout, stream=stream)
+
+    async def complete(self, body, timeout, *, stream=None):
         from .runtime_policy import active_policy
         timeout = min(timeout, active_policy().single_model_timeout_seconds)
+        return await self._request(body, timeout, stream=stream)
+
+    async def _request(self, body, timeout, *, stream, read_timeout=None):
         if timeout <= 0:
             from .analysis_dispatch_types import ExecutionFailure
             raise ExecutionFailure(DEADLINE_BEFORE_DISPATCH, stage="execute",
                 not_executed=True, temporary=False)
+        if read_timeout is not None and read_timeout != timeout:
+            # HTTPX read applies per receive. ModelSteps keeps the outer deadline.
+            timeout = httpx.Timeout(timeout, read=read_timeout)
         try:
             if self.provider == DEEPSEEK_PROTOCOL:
                 return await complete_deepseek(self.config, body, timeout)
@@ -61,6 +96,8 @@ class TenantChatGateway:
                 model=body["model"], messages=body["messages"], timeout=timeout,
                 response_decoder=lambda response: decode_response(response, self.config.api_key),
                 max_tokens=body["max_tokens"], response_format=body["response_format"],
+                **({"stream_decoder": stream.read, "stream": body["stream"],
+                    "stream_options": body["stream_options"]} if stream is not None else {}),
                 **({"temperature": body["temperature"]} if "temperature" in body else {}))
         except LLMContractViolation:
             from .analysis_dispatch_types import ExecutionFailure

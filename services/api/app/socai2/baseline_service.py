@@ -117,9 +117,10 @@ class BaselineService:
         from .baseline_evidence import BaselineEvidence
         return await BaselineEvidence(self).model_view(tenant_id, case_id, run_id, question_id)
 
-    async def deepen(self, tenant_id, case_id, run_id, question_id, *, gateway=None, lake=None):
+    async def deepen(self, tenant_id, case_id, run_id, question_id, *, gateway=None, lake=None, query_routes=()):
         from .baseline_deep import BaselineDeep
-        return await BaselineDeep(self).execute(tenant_id, case_id, run_id, question_id, gateway, lake)
+        return await BaselineDeep(self).execute(tenant_id, case_id, run_id, question_id, gateway, lake,
+                                                query_routes=query_routes)
 
     async def reanalyze(self, tenant_id, case_id, run_id, *, gateway=None):
         from .baseline_reanalysis import BaselineReanalysis

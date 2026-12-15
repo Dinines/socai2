@@ -121,6 +121,12 @@ class LakeQueryProfile:
             fail("lake_query_scope_not_configured")
         return scope
 
+    def require_window(self, start, end):
+        start, end = stamp(start), stamp(end)
+        if not 0 < (end - start).total_seconds() <= self.max_window_seconds:
+            fail("invalid_lake_time_window")
+        return start, end
+
 
 def active_profile():
     from app.core.config import settings
@@ -168,9 +174,7 @@ def search_sql(profile, tenant, query, *, full=False):
         fail("legacy_object_role_unavailable")
     if (query.time_basis == "legacy_event" and not legacy) or (query.time_basis == "event" and legacy):
         fail("incompatible_lake_time_basis")
-    start, end = query.start.astimezone(UTC), query.end.astimezone(UTC)
-    if not 0 < (end - start).total_seconds() <= profile.max_window_seconds:
-        fail("invalid_lake_time_window")
+    start, end = profile.require_window(query.start, query.end)
     limit = query.limit if query.limit is not None else profile.default_page_size
     if not 1 <= limit <= profile.max_page_size:
         fail("invalid_lake_page_size")

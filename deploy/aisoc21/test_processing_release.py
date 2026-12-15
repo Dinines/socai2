@@ -90,6 +90,7 @@ def test_case_profile_packages_frozen_query_and_input_output_modules(tmp_path):
         for name in ('case-input-v1.json', 'case_model_boundary.py', 'case_input_text.py',
                      'case_input_hierarchy.py', 'case_query_snapshot.py', 'case_output_adapter.py',
                      'case_followup_input.py', 'case_followup_loader.py', 'case_followup_output.py',
+                     'knowledge_fulltext.py', 'knowledge-fulltext-v1.json',
                      'baseline_context.schema.json', 'incident-input-v1.json', 'alert-input-v1.json'):
             assert archive.extractfile('app/socai2/' + name).read() == (ROOT / 'services/api/app/socai2' / name).read_bytes()
         assert archive.extractfile('investigation-policy.toml').read() == (ROOT / 'deploy/local-investigation/investigation-policy-case-v1.toml').read_bytes()

@@ -48,11 +48,19 @@ class TaskCreate(TaskFields):
     expected_scope_revision: int = Field(ge=0)
     origin_result_id: UUID | None = None
     origin_finding_id: str | None = Field(default=None, min_length=1, max_length=200)
+    origin_question_id: UUID | None = None
+    expected_question_version: int | None = Field(default=None, strict=True, ge=1)
 
     @model_validator(mode="after")
     def origin_pair(self):
         if self.origin_finding_id is not None and self.origin_result_id is None:
             raise ValueError("finding requires origin result")
+        if (self.origin_question_id is None) != (self.expected_question_version is None):
+            raise ValueError("question and version must occur together")
+        if self.origin_question_id is not None and self.origin_result_id is not None:
+            raise ValueError("choose a question or a result")
+        if self.origin_question_id is not None and self.assignee_id is None:
+            raise ValueError("a question delegation requires an assignee")
         return self
 
 
@@ -87,6 +95,8 @@ class TaskView(Contract):
     current_revision_id: UUID
     origin_result_id: UUID | None
     origin_finding_id: str | None
+    origin_question_id: UUID | None = None
+    origin_question_version: int | None = Field(default=None, strict=True, ge=1)
     created_at: datetime
     created_by: UUID | None
     updated_at: datetime

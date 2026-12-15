@@ -47,8 +47,25 @@ def check(key, doc, profile, card=None):
         actual = key.get("facets", {}).get(name)
         (unknown if not actual else matched if set(actual) & set(values) else conflicts).append(name)
     topic_match = any(cfg.facets[name].topic for name in matched)
-    reason = ("applicability_conflict" if conflicts else "required_condition_unknown" if unknown and not generic else
-              "comparable_topic_missing" if not topic_match else None)
+    authored = {}
+    if card is None and key.get("purpose") == "investigation_guidance":
+        prefix = cfg.tag_prefix + "question="
+        declared = sorted({tag[len(prefix):] for tag in tags if tag.startswith(prefix)})
+        if declared:
+            members = set(key["alert_ids"])
+            scoped = [{"question_id": scope["question_id"], "alert_ids": sorted(shared)}
+                      for scope in key.get("question_scopes", []) if scope["question_id"] in declared
+                      and (shared := members.intersection(scope["alert_ids"]))]
+            authored = {"declared_questions": declared, "question_scopes": scoped}
+    reason = None
+    if conflicts:
+        reason = "applicability_conflict"
+    elif unknown and (authored or not generic):
+        reason = "required_condition_unknown"
+    elif authored and not authored["question_scopes"]:
+        reason = "knowledge_question_not_in_scope"
+    elif not authored and not topic_match:
+        reason = "comparable_topic_missing"
     return {"state": "excluded" if reason else "applicable", "reason": reason,
             "conditions": conditions, "matched": matched, "conflicts": conflicts, "unknown": unknown,
-            "generic": generic, "query_facets": key.get("facets", {})}
+            "generic": generic, "query_facets": key.get("facets", {}), **authored}

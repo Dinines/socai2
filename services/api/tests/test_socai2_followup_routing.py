@@ -45,6 +45,7 @@ def test_activity_preserves_actual_receipt_and_distinguishes_results(state, coun
 
 def test_dispatch_keeps_original_plan_and_does_not_count_reuse_twice():
     calls = []
+    deep_inputs = {}
     async def query(*args, **kwargs):
         calls.append(args)
         return {"artifact_id": "raw", "projection_id": "view", "reused": False,
@@ -52,13 +53,18 @@ def test_dispatch_keeps_original_plan_and_does_not_count_reuse_twice():
             "result": {"tool_name": "process_activity", "state": "completed", "returned_rows": 1, "truncated": False}}
     plan = [{"question_id": q, "mode": "query", "priority": "decision_critical", "binding_id": "B1"}
             for q in ("detection_facts", "member_relationships")]
+    async def deepen(tenant, case, run, question, *, gateway, lake, query_routes=()):
+        deep_inputs[question] = list(query_routes)
+        return {"state": "completed", "stop_reason": "answer", "deep_artifact_id": "summary", "answer": {"state": "unresolved"}}
+    plan += [{**p, "mode": "deep", "binding_id": None} for p in plan]
     original = copy.deepcopy(plan)
-    routes = asyncio.run(dispatch_followups(SimpleNamespace(query_evidence=query), None, None, None,
+    routes = asyncio.run(dispatch_followups(SimpleNamespace(query_evidence=query, deepen=deepen), None, None, None,
         plan, {"B1": {"binding_id": "frozen"}}, gateway=None, lake=None))
     assert len(calls) == 1 and plan == original
-    assert [row["activity"]["new_query_attempt_count"] for row in routes] == [1, 0]
-    assert all(row["query_artifact_id"] == "raw" for row in routes)
+    assert [row["activity"]["new_query_attempt_count"] for row in routes[:2]] == [1, 0]
+    assert all(row["query_artifact_id"] == "raw" for row in routes[:2])
     assert routes[1]["activity"]["queries"][0]["reused"]
+    assert deep_inputs == {plan[0]["question_id"]: [], plan[1]["question_id"]: [routes[1]]}
 
 
 def test_handoff_and_graph_have_no_implicit_source_or_task_call():

@@ -72,12 +72,12 @@ def test_deep_unresolved_answer_retains_empty_limitations_and_text(sample):
     deep = case_followup_input.build("Deep", context, prepared, {}, question_id=context.questions[0].id)
     assert deep["ready"], deep["reason"]
     raw = {"action": "handoff", "binding_id": None, "reason": "仍需额外核查。",
-           "answer": {"state": "unresolved", "text": "  原分析结论，保留空白。\n", "support_ids": [],
-                      "counter_ids": [], "alternatives": [], "limitations": []}}
+           "answer": {"state": "unresolved", "statements": [{"text": "  原分析结论，保留空白。\n", "support_ids": [],
+                      "counter_ids": []}], "alternatives": [], "limitations": []}}
     before, review = copy.deepcopy(raw), new_review()
     value = case_followup_output.parse_deep(json.dumps(raw, ensure_ascii=False), deep, citation_review=review)
     assert raw == before and value.action == "handoff"
-    assert value.answer.text == raw["answer"]["text"]
+    assert value.answer.text == raw["answer"]["statements"][0]["text"]
     assert value.answer.state == "unresolved" and value.answer.limitations == []
     assert any(i["code"] == "unresolved_answer_needs_limitations" for i in review["issues"])
 
@@ -87,6 +87,8 @@ def test_c6_keeps_conclusion_with_missing_limits_and_citation_issues(sample):
     comparison = {"state": "initial", "result_id": None}
     prepared = case_followup_input.build("C6", context, base, {}, extra={"comparison": comparison})
     assert prepared["ready"], prepared["reason"]
+    # Read a previously frozen flat answer, including its incomplete historical citations.
+    prepared["case_boundary"].pop("final_answer_format", None)
     raw = final_answer(prepared, context, comparison)
     raw["conclusion"].update(text="  当前行为性质仍需核实。\n", state="uncertain", limitations=[],
                              support_ids=["missing-reference", "missing-reference"])

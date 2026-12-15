@@ -4,7 +4,15 @@ import json
 from urllib.parse import quote
 
 from processing_audit_delivery import incident_fields
-from processing_audit_detail import STEP_NAMES, STYLE, beijing, esc, fields, raw
+from processing_audit_detail import (
+    STEP_NAMES,
+    STYLE,
+    beijing,
+    esc,
+    fields,
+    raw,
+    render_partial_history,
+)
 from processing_audit_flow import SOURCES, STATES, TOOLS
 from read_processing_audit_20261106 import check_credentials
 
@@ -67,6 +75,9 @@ def run_history(rows):
         parts.append(f'<h3>{esc(beijing(r.get("started_at") or r.get("requested_at")))} · {esc(state(r.get("state")))}</h3>')
         parts.append(fields([("执行 ID", r["id"]), ("交付状态", state(r.get("delivery_state"))),
                              ("停止原因", r.get("stop_reason"))]))
+        artifacts = [a for a in rows["artifacts"] if a.get("run_id") == r["id"]]
+        parts.append(render_partial_history(r, steps, artifacts, lambda aid:
+            f'<a href="#history-artifact-{esc(aid)}">打开原件</a>'))
         if r["kind"] == "incident_diagnosis":
             result = next((d for d in rows.get("incident_diagnoses", []) if d["source_run_id"] == r["id"]), None)
             parts.append(fields(incident_fields(result)))
@@ -143,7 +154,14 @@ def render_subject(record, kind, subject, rows, neighbors):
         parts.append("</ul></section>")
     parts.append("<section><h2>数据库原始记录</h2>")
     for table, label in TABLE_LABELS.items():
-        if table in rows:
+        if table == "artifacts":
+            parts.append(f'<details><summary>{label} · artifacts（{len(rows[table])} 条）</summary>')
+            for artifact in rows[table]:
+                aid = esc(artifact["id"])
+                parts.append(f'<details><summary>{esc(artifact.get("kind"))} · {aid}</summary>'
+                             f'<pre id="history-artifact-{aid}">{esc(json.dumps(artifact, ensure_ascii=False, indent=2))}</pre></details>')
+            parts.append("</details>")
+        elif table in rows:
             parts.append(raw(f"{label} · {table}（{len(rows[table])} 条）", rows[table]))
     return "".join(parts) + "</section></main></body></html>"
 

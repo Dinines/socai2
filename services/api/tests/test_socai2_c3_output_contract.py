@@ -93,8 +93,7 @@ def test_historical_frozen_boundary_and_c6_keep_their_shared_capacity(sample):
     assert Analysis.model_json_schema()["properties"]["findings"]["maxItems"] == 24
     comparison = {"state": "initial", "result_id": None}
     prepared = inputs.build("C6", context, prepared, {}, extra={"comparison": comparison})
-    answer = final_answer(prepared, context, comparison)
-    answer["analysis"] = with_findings(prepared, context, 6)
+    answer = final_answer(prepared, context, comparison, analysis=with_findings(prepared, context, 6))
     Draft202012Validator(final.final_format(prepared, context, comparison)["json_schema"]["schema"]).validate(answer)
     assert len(final.parse_final(json.dumps(answer), prepared, context, comparison).analysis.findings) == 6
 

@@ -25,6 +25,15 @@ def incident_level(parent, alerts, member_ids):
         "state": "partial_member_scope" if missing else "complete_member_scope"}
 
 
+def incident_scope_notice(facts):
+    """Describe only the boundary. The omitted member IDs stay in the receipt."""
+    level = facts.get("incident_severity", {})
+    if level.get("state") == "partial_member_scope":
+        omitted = len(level["missing_member_ids"])
+        return f"本轮只核查入选成员，目录外另有{omitted}条未核。结论不得扩展到未核成员。"
+    return None
+
+
 def labels(detection):
     policy = active_policy()
     output = []
@@ -98,16 +107,24 @@ def query_outcome(payload):
     if state == "completed" and type(count) is int:
         if count > 0:
             return "data"
-        if count == 0 and not payload.get("truncated"):
-            return "empty"
+        if count == 0:
+            if payload.get("tool_name") == "knowledge" and (payload.get("outcome") == "stale_filtered"
+                    or (payload.get("source_metadata") or {}).get("stale_candidate_count")):
+                return "stale_filtered"
+            if not payload.get("truncated"):
+                return "partial_empty" if payload.get("query_scope_complete") is False else "empty"
     return "unknown"
 
 
 def query_result_text(payload, names, *, tool_name=None):
     """The model needs a query result, not its execution ledger."""
     name = tool_name or payload.get("tool_name") or payload.get("source") or "查询"
-    result = {"not_queried": "未查询", "failed": "查询失败", "unknown": "结果未知",
-              "empty": "无结果", "data": "有结果"}[query_outcome(payload)]
+    outcome = query_outcome(payload)
+    result = {"not_queried": "未查询", "failed": "查询失败", "unknown": "结果未知", "data": "有结果",
+              "empty": "无结果", "partial_empty": "已查范围无结果",
+              "stale_filtered": "已返回的候选含过期索引，未取得可用资料"}[outcome]
+    if payload.get("query_scope_complete") is False and outcome in {"data", "partial_empty", "stale_filtered"}:
+        result += "，部分范围未查"
     return names.get(name, name) + "：" + result
 
 
@@ -121,6 +138,8 @@ def query_statuses(queries):
             "failed": "查询失败或超时，未获得确定的查询结果。",
             "data": f"本次查询保留{count}行；仅适用于回执中的对象、时间和来源范围。",
             "empty": "本次查询成功，在该查询范围内返回0行；不能据此证明行为安全或检测错误。",
+            "partial_empty": "已查范围返回0行，另有范围未查询。",
+            "stale_filtered": "检索有候选，已排除索引版本过期的资料，本次未取得可用结果。",
             "unknown": "回执不足或返回被截断，不能推定查空。"}[outcome]
         facts.append({"source": payload["tool_name"], "state": state, "outcome": outcome,
             "reason": payload.get("reason"), "returned_rows": count,
@@ -140,7 +159,8 @@ def stage_facts(source, source_id, execution_time=None, *, queries=None):
         output["query_statuses"] = query_statuses(queries)
     if source.get("parent"):
         alerts = {m["alert"]["id"]: m["alert"] for m in source["members"]}
-        output["incident_severity"] = incident_level(source["parent"], alerts, alerts)
+        expected = source.get("selection_priority", {}).get("directory", alerts)
+        output["incident_severity"] = incident_level(source["parent"], alerts, expected)
         output["incident_source"] = reference("artifact", source_id, "source_label", "$.parent")
     return output
 

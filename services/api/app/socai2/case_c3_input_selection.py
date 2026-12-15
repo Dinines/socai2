@@ -1,11 +1,16 @@
 """Case field selection after original guards; no prose summarization."""
 import copy
-import json
 
+from . import material_json
 from .baseline_store import digest, encoded
 from .case_context_input import human_refs
 from .case_input_hierarchy import project
-from .knowledge_content import project_content
+from .knowledge_content import project_entry
+from .material_model_boundary import (
+    MATERIAL_BACKEND_REASON,
+    parse_structured,
+    same_json_value,
+)
 
 UNMAPPED_REASON = "configured_case_unmapped_material"
 OUTSIDE_INCIDENT = "incident_analysis_outside_frozen_case"
@@ -48,10 +53,11 @@ def unmapped_value(value, path, policy):
     return selected
 
 
-def unmapped_material(material, policy, omissions):
-    """Project fixed OCSF roots and proven same-material JSON wrappers only."""
+def unmapped_material(material, policy, omissions, *, visible=None):
+    """Compare original sources for equivalence; further restrict the visible projection."""
     roots = policy.get("material_unmapped_paths", [])
-    selected = unmapped_value(material, "$", policy)
+    visible = material if visible is None else visible
+    selected = unmapped_value(visible, "$", policy)
 
     def replace(path, value):
         parent_path, key = path.rsplit(".", 1)
@@ -68,13 +74,9 @@ def unmapped_material(material, policy, omissions):
     for path in policy.get("material_unmapped_serialized_paths", []):
         value = material_path(material, path)
         if isinstance(value, str):
-            try:
-                decoded = json.loads(value, object_pairs_hook=unique_object)
-                encoded(decoded)
-                if isinstance(decoded, (dict, list)):
-                    parsed[path] = decoded
-            except (ValueError, TypeError, RecursionError):
-                pass
+            decoded = parse_structured(value, preserve_decimals=True)
+            if decoded is not None:
+                parsed[path] = decoded
     # Remove exact copies of an excluded container before projecting full OCSF
     # mirrors, so an outer mirror cannot retain its raw_data copy.
     for path, value in parsed.items():
@@ -86,13 +88,13 @@ def unmapped_material(material, policy, omissions):
             continue
         root = next((root for root in objects if isinstance(material_path(material, root), dict)
                      and same_json_value(parsed[path], material_path(material, root))), None)
-        if root and not same_json_value(material_path(selected, root), material_path(material, root)):
-            replace(path, encoded(material_path(selected, root)).decode())
+        if root and not same_json_value(material_path(selected, root), material_path(visible, root)):
+            replace(path, material_json.dumps(material_path(selected, root)))
     for path in dict.fromkeys([*roots, *parsed]):
-        original, visible = material_path(material, path), material_path(selected, path)
-        if original is not MISSING and (visible is MISSING or not same_json_value(original, visible)):
+        before, after = material_path(visible, path), material_path(selected, path)
+        if before is not MISSING and (after is MISSING or not same_json_value(before, after)):
             omissions.append({"material_id": material["id"], "path": path, "reason": UNMAPPED_REASON,
-                              "value_sha256": digest(original)})
+                              "value_sha256": digest(material_path(material, path))})
     return selected
 
 
@@ -141,27 +143,6 @@ def incident_reference(ref):
     return ref.get("type") == "artifact" and (ref.get("source_path") or "").startswith("$.incidents.")
 
 
-def unique_object(pairs):
-    result = {}
-    for key, child in pairs:
-        if key in result:
-            raise ValueError("duplicate_source_key")
-        result[key] = child
-    return result
-
-
-def same_json_value(left, right):
-    """JSON equality includes scalar types, object keys and array positions."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(
-            isinstance(key, str) and same_json_value(child, right[key]) for key, child in left.items())
-    if isinstance(left, list):
-        return len(left) == len(right) and all(same_json_value(a, b) for a, b in zip(left, right, strict=True))
-    return type(left) in {str, int, float, bool, type(None)} and left == right
-
-
 def serialized_mirror_path(value, material, path, policy):
     """Compare the complete originals before metadata/field selection loses keys."""
     rule = next((r for r in policy.get("material_mirrors", []) if r["source_path"] == path), None)
@@ -174,12 +155,8 @@ def serialized_mirror_path(value, material, path, policy):
         original = original[key]
     if not isinstance(original, dict):
         return None
-    try:
-        parsed = json.loads(value, object_pairs_hook=unique_object)
-        encoded(parsed)  # Reject non-finite numbers and invalid JSON strings.
-        return rule["object_path"] if same_json_value(parsed, original) else None
-    except (ValueError, TypeError, RecursionError):
-        return None
+    parsed = parse_structured(value, preserve_decimals=True)
+    return rule["object_path"] if same_json_value(parsed, original) else None
 
 
 def mirror_referenced(ref, refs):
@@ -197,12 +174,8 @@ def mirror_referenced(ref, refs):
 def serialized_fields(value, available):
     if not isinstance(value, str):
         return value
-    try:
-        parsed = json.loads(value, object_pairs_hook=unique_object)
-        encoded(parsed)
-    except (ValueError, TypeError):
-        return value
-    if not isinstance(parsed, (dict, list)):
+    parsed = parse_structured(value)
+    if parsed is None:
         return value
     from .incident_model_boundary import fields
     return {path.removeprefix("$."): child for path, child in fields(parsed, "$")
@@ -259,9 +232,9 @@ def select_rows(rows, context, config, business, omissions, *, required_refs=())
             omissions[-1]["equivalent_ref"] = copy.deepcopy(row["serialized_mirror_of"])
             continue
         historical = tools.get(ref["id"]) == "history" and path.startswith("$.rows.")
-        if row.get("knowledge") or historical:
+        if historical:
             kind = "prior_analysis" if ref["role"] == "prior_analysis" else (
-                "human_statement" if ref["role"] == "human_statement" else "knowledge" if row.get("knowledge") else "history")
+                "human_statement" if ref["role"] == "human_statement" else "history")
         elif kind == "material":
             kind = path[2:] if path in {"$.source_scope", "$.detection"} else "material"
         elif (kind in {"query", "background_query"} and path.startswith("$.rows.")
@@ -269,7 +242,10 @@ def select_rows(rows, context, config, business, omissions, *, required_refs=())
             query_kind = f"query_{tools.get(ref['id'])}"
             if query_kind in policy["hierarchy"]:
                 kind = query_kind
-        value = project(value, kind, policy, omissions, row["id"])
+        if row.get("knowledge"):
+            value = project_entry(value, ref["role"], config, omissions, row["id"])
+        else:
+            value = project(value, kind, policy, omissions, row["id"])
         program_limits = policy.get("incident_program_limitations", [])
         if program_limits and row["block"] in {"incident", "finding", "question"}:
             limits = value if path.endswith(".diagnosis.limitations") else (
@@ -284,11 +260,6 @@ def select_rows(rows, context, config, business, omissions, *, required_refs=())
                         value = selected_limits
                     else:
                         value["limitations"] = selected_limits
-        if kind == "knowledge" and isinstance(value, dict):
-            value = project_content(value, config, omissions, row["id"])
-            record = value.get("record", {})
-            if record.get("history", {}).get("schema_version") == policy["historical_card_schema"]:
-                value["record"] = project(record, "historical_card", policy, omissions, row["id"])
         reason = None
         if row["block"] == "incident" and path.endswith(".diagnosis.limitations") and value == []:
             reason = "incident_no_business_limitations"
@@ -310,14 +281,9 @@ def select_rows(rows, context, config, business, omissions, *, required_refs=())
                             for full in member.get("objects", [])) for obj in value):
                 reason = "object_index_already_in_directory"
         if row["block"] == "material":
-            if row.get("typed_raw_alert_envelope"):
-                backend = next((root for root in policy["material_backend_paths"]
-                                if path == root or path.startswith(root + ".")), None)
-                # Opt in only the new subtree; existing exact-reference
-                # behavior for other backend fields remains below in required().
-                protected = backend in policy.get("material_backend_reference_paths", []) and mirror_referenced(ref, refs)
-                if backend is not None and not protected:
-                    reason = "configured_c3_material_backend_field"
+            if row.get("typed_raw_alert_envelope") and any(within(path, root) for root in policy["material_backend_paths"]):
+                omit(row, MATERIAL_BACKEND_REASON)
+                continue
             if path == "$.raw_json.title" and row.get("typed_raw_alert_envelope") and all(
                     context["alerts"][a]["alert"].get("title") == value for a in row["alert_ids"]):
                 reason = "same_alert_title_already_visible"

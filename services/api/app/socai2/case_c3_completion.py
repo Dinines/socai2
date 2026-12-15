@@ -7,6 +7,7 @@ from typing import Annotated
 from pydantic import Field, RootModel, TypeAdapter, ValidationError
 
 from . import baseline_analysis_contract as contract
+from . import case_c3_passages
 from . import case_output_adapter as output
 from . import case_program_output as program
 from .analysis_review import decode
@@ -87,21 +88,40 @@ def prepare_completion(prepared, request, retained, missing, initial_response_id
     # This is the previously saved wire's business view and offered tools,
     # not a new selection from latest materials or the live profile.
     original_messages = request["body"].get("messages", request["body"].get("input"))
-    if not isinstance(original_messages, list) or original_messages[0].get("role") != "system":
+    if (not isinstance(original_messages, list) or not original_messages
+            or not isinstance(original_messages[0], dict) or original_messages[0].get("role") != "system"):
         raise contract.AnalysisRejected("c3_completion_frozen_messages_invalid")
-    dependencies = {key for section in missing for key in policy["dependencies"][section]}
+    from .case_history_view import completion_messages
+    original_messages = completion_messages(request, original_messages, "C3")
+    # A partially received target array also supplies its already admitted items.
+    dependencies = set(missing).union(*(policy["dependencies"][section] for section in missing))
     prior = {key: retained[key] for key in SECTIONS if key in dependencies and key in retained}
     value = copy.deepcopy(prepared)
-    value["messages"] = [{"role": "system", "content": policy["system"] + "\n" +
-        policy["instruction"].replace("{missing}", "、".join(missing))}, *copy.deepcopy(original_messages[1:]),
-        {"role": "user", "content": encoded({"role": "prior_analysis", "retained_sections": prior,
-            "requested_sections": missing}).decode()}]
     value["citation_review"] = new_review()
     for key in ("validation_review", "correction_result"):
         value.pop(key, None)
     for key in ("source_map", "binding_map", "case_boundary", "tool_presentation"):
         if key in request:
             value[key] = copy.deepcopy(request[key])
+    boundary = value["case_boundary"]
+    boundary.pop("case_history", None)
+    if "c3_passages" in boundary:
+        business, sources = case_c3_passages.select_passages(request, original_messages, prior, missing)
+        value["source_map"] = {sid: value["source_map"][sid] for sid in sources}
+        prior_payload = case_c3_passages.prior_message(prior, missing)
+        boundary.pop("c3_passages")
+        boundary.pop("predecessor_reference", None)
+        if "observation_literals" in boundary:
+            boundary["observation_literals"] = {k: v for k, v in boundary["observation_literals"].items() if k in sources}
+        if "followups" not in missing:
+            value["binding_map"] = {}
+            value.pop("tool_presentation", None)
+    else:
+        business = original_messages[1:]
+        prior_payload = {"role": "prior_analysis", "retained_sections": prior, "requested_sections": missing}
+    value["messages"] = [{"role": "system", "content": policy["system"] + "\n" +
+        policy["instruction"].replace("{missing}", "、".join(missing))}, *copy.deepcopy(business),
+        {"role": "user", "content": encoded(prior_payload).decode()}]
     value["input_artifact_ids"] = list(dict.fromkeys([*request["input_artifact_ids"], initial_response_id]))
     value["section_completion"] = {"version": VERSION, "attempt": 1,
         "initial_response_artifact_id": initial_response_id, "retained_fields": list(retained),
@@ -115,16 +135,9 @@ def prepare_units(prepared, request, received, missing, initial_response_id):
     from .case_c3_delivery import raw_analysis
     retained = raw_analysis(received)
     value = prepare_completion(prepared, request, retained, missing, initial_response_id)
-    # A requested array may already contain complete items. Show those items
-    # unchanged so the model can supply only the remainder.
-    prior = json.loads(value["messages"][-1]["content"])
-    prior["retained_sections"].update({k: retained[k] for k in missing if k in retained})
-    value["messages"][-1]["content"] = encoded(prior).decode()
     value.pop("unit_delivery", None)
     value.pop("received_finish_reason", None)
     value.pop("original_content_path", None)
-    if len(encoded(value["messages"])) > draft_limit():
-        raise contract.AnalysisRejected("c3_completion_input_contract_or_size")
     return value
 
 

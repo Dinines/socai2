@@ -8,7 +8,7 @@ from .case_source_scope import knowledge_context
 POLICY = "socai2.case-citation-correction.v9"
 
 
-def feedback(content, stage, sources, members, questions, *, extra_errors=(), comparison=None):
+def feedback(content, stage, sources, members, questions, *, extra_errors=(), comparison=None, pending_statements=False):
     raw = decode(content)
     root = raw["analysis"] if stage == "C6" else raw
     # Shape/alias validation is performed by the configured output adapter.
@@ -130,7 +130,8 @@ def feedback(content, stage, sources, members, questions, *, extra_errors=(), co
         for key in ("conclusion", "impact"):
             row = raw[key]
             direct = row["state"] == "supported" if key == "conclusion" else bool(row["supported_changes"])
-            refs(row, "support_ids", [key], row["alert_ids"], require=True, no_receipts=True, direct=direct, final=True)
+            pending_only = key == "conclusion" and pending_statements and row["state"] == "uncertain" and not row["support_ids"]
+            refs(row, "support_ids", [key], row["alert_ids"], require=not pending_only, no_receipts=True, direct=direct, final=True)
         if "comparison" in raw:
             refs(raw["comparison"], "support_ids", ["comparison"], no_receipts=True)
             baseline_ids = comparable_source_ids(sources, comparison) if comparison is not None else set()

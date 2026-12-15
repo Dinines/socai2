@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.services.lake_alert_delivery import (
+    FIELDS,
     DeliveryPolicy,
     LakeAlertDelivery,
     LakeDeliverySource,
@@ -164,15 +165,16 @@ def test_scan_conflicts_and_non_alerts_have_durable_distinct_dispositions(polici
     assert initial_state(decide([row(document(is_alert=False),selection)],selection)[0][1])=="lake_only"
 
 
-@pytest.mark.parametrize("count,rows", [(100001,[]),(1,[])])
-def test_scan_limits_or_missing_rows_fail_before_registration(policies,count,rows):
-    selection,_,_=policies
+@pytest.mark.parametrize("totals", [(2,), (2, 1), (None,), (True,)])
+def test_scan_rejects_missing_rows_or_inconsistent_totals(policies, totals):
+    selection, _, _ = policies
+
     class Client:
-        def execute(self,sql,params,*,settings):
-            assert settings["readonly"]==2 and sql.startswith("SELECT")
-            return [(count,)] if "uniqExact" in sql else rows
-    with pytest.raises(ValueError,match="lake_delivery_scan"):
-        LakeDeliverySource(Client(),selection)._scan()
+        def execute(self, sql, params, *, settings):
+            return [(None,) * len(FIELDS) + (() if count is None else (count,)) for count in totals]
+
+    with pytest.raises(ValueError, match="lake_delivery_scan_incomplete_or_changed"):
+        LakeDeliverySource(Client(), selection)._scan()
 
 
 def test_delivery_profile_requires_explicit_limits(policies,tmp_path):

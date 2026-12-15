@@ -184,5 +184,11 @@ async def query(service, tenant_id, source, args):
             "exclude": args["scope"]["alert_ids"],
             "window_start": datetime.fromisoformat(args["scope"]["window_start"]) if args["scope"]["window_start"] else None,
             "window_end": datetime.fromisoformat(args["scope"]["window_end"]) if args["scope"]["window_end"] else None}
+        if source == "knowledge":
+            from .knowledge_fulltext import METHOD, rules
+            policy, fingerprint = rules()
+            params["document_kinds"] = policy.document_kinds
         rows = (await store.db.execute(text((QUERIES | optional.QUERIES)[source]), params)).scalars().all()
+        if source == "knowledge":
+            return list(rows), observed, {"retrieval_method": METHOD, "rules_sha256": fingerprint}
         return list(rows), observed

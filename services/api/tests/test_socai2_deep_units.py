@@ -5,11 +5,14 @@ from uuid import uuid4
 
 import pytest
 import test_socai2_case_followup_boundary as base
+from app.socai2 import baseline_deep_contract as contract
 from app.socai2 import case_deep_delivery as deep
 from app.socai2 import case_followup_input as inputs
+from app.socai2 import case_followup_output as outputs
 from app.socai2.baseline_analysis_contract import AnalysisRejected
 from app.socai2.baseline_context import reference
 from app.socai2.citation_quality import new_review
+from jsonschema import Draft202012Validator
 
 configured, sample = base.configured, base.sample
 
@@ -115,7 +118,9 @@ def test_c6_actual_builder_uses_retained_answer_as_prior_analysis(sample):
         question_id=context.questions[0].id)
     raw = answer()
     raw["support_ids"] = [next(sid for sid, row in frozen["source_map"].items() if row["ref"]["role"] != "execution_receipt")]
-    text = '{"answer":' + json.dumps(raw) + ',"action":"a'
+    wire = {"state": raw["state"], "statements": [{k: raw[k] for k in ("text", "support_ids", "counter_ids")}],
+            "alternatives": raw["alternatives"], "limitations": raw["limitations"]}
+    text = '{"answer":' + json.dumps(wire) + ',"action":"a'
     out = deep.receive(text, frozen, uuid4(), finish_reason="length")
     aid = str(uuid4())
     summary = {"type": "deep_summary", "question_id": context.questions[0].id,
@@ -128,3 +133,42 @@ def test_c6_actual_builder_uses_retained_answer_as_prior_analysis(sample):
     assert raw["text"] in actual["messages"][1]["content"]
     assert "value_span" not in actual["messages"][1]["content"]
     assert summary["answer"] == out["answer"]
+
+
+def test_statements_preserve_each_scope_and_sign_raw_before_flattening(prepared):
+    prepared["case_boundary"]["deep_answer_format"] = contract.STATEMENT_FORMAT
+    prepared["source_map"]["E2"] = {"ref": reference("artifact", uuid4(), "observation"), "alert_ids": []}
+    statements = [{"text": "同一行的两个字段。", "support_ids": ["E2", "E1"], "counter_ids": []},
+                  {"text": "另一项判断。", "support_ids": ["E1"], "counter_ids": ["E2"]}]
+    raw = {"state": "supported", "statements": statements, "limitations": [], "alternatives": []}
+    wire = content(answer=raw)
+    validator = Draft202012Validator(outputs.deep_format(prepared)["json_schema"]["schema"])
+    assert list(validator.schema["$defs"]["Statement"]["properties"]) == ["support_ids", "counter_ids", "text"]
+    validator.validate(json.loads(wire))
+    decision = outputs.parse_deep(wire, prepared)
+    received = deep.receive(wire, prepared, uuid4())
+    assert received["decision"] == decision
+    assert (decision.answer.text, decision.answer.support_ids, decision.answer.counter_ids) == (
+        "\n".join(s["text"] for s in statements), ["E2", "E1"], ["E2"])
+    unit = next(u for u in received["retained_units"] if u["path"] == "$.answer")
+    start, end = unit["value_span"]
+    assert json.loads(wire[start:end]) == unit["value"] == raw
+    assert [r["source_id"] for r in unit["resolved_refs"]] == ["E2", "E1"]
+    assert received["quality"]["state"] == "checked"
+    assert not validator.is_valid(json.loads(content()))
+    assert deep.receive(content(), prepared, uuid4())["answer"] is None
+
+
+@pytest.mark.parametrize("invalid", [[], ["absent"], ["receipt"]])
+def test_source_required_for_each_supported_statement(prepared, invalid):
+    prepared["case_boundary"]["deep_answer_format"] = contract.STATEMENT_FORMAT
+    prepared["source_map"]["receipt"] = {"ref": reference("artifact", uuid4(), "execution_receipt"), "alert_ids": []}
+    wire = content(answer={"state": "supported", "statements": [
+        {"text": "有来源。", "support_ids": ["E1"], "counter_ids": []},
+        {"text": "缺少有效来源。", "support_ids": invalid, "counter_ids": []}], "alternatives": [], "limitations": []})
+    assert not Draft202012Validator(outputs.deep_format(prepared)["json_schema"]["schema"]).is_valid(json.loads(wire))
+    with pytest.raises(AnalysisRejected):
+        outputs.parse_deep(wire, prepared)
+    received = deep.receive(wire, prepared, uuid4())
+    assert received["quality"]["issues"] and all("statements[1]" in i["path"] for i in received["quality"]["issues"])
+    assert [r["source_id"] for u in received["retained_units"] for r in u["resolved_refs"]] == ["E1"]

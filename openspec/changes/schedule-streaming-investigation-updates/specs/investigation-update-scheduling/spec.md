@@ -103,6 +103,10 @@ I和Case模型步骤 SHALL 按完整请求、输出预留和安全余量预检�
 
 同一有效输入和相关容量配置的周期检查 SHALL 不反复创建模型尝试；输入或容量配置变化可重新检查，明确rerun也须通过预检。先前诊断/采用判断及失败历史 SHALL 保留，其他任务继续调度。没有覆盖全部目标时不得推进为完整完成基线。
 
+#### Scenario: Initial C3 model request fails its capacity check
+- **WHEN** 首次 C3 请求在发送前已超出实测上下文或本 Run 可用的 token 预算
+- **THEN** C3 父步骤 SHALL 标为跳过，记录原始容量原因，保留未发送预检和交付回执。冻结 Case Run SHALL 以 `capacity_exceeded` 收尾并跳过 C6 模型调用。仅可选补答受限时 SHALL 保留首次有效结果。
+
 #### Scenario: A bounded Case still exceeds the model context
 - **WHEN** Case只有40条但下一模型步骤的完整请求超限，已有步骤保存了有效输出
 - **THEN** 保留这些输出和超限输入/测量，当前task如实失败收尾且不自动重试；N=1时下一主体可继续，未发送请求不计为模型执行
@@ -202,6 +206,10 @@ Case关系读取 SHALL 区分满额续建关系与共享事件关系；用于关
 #### Scenario: An incident result arrives while a Case is running
 - **WHEN** Case已保存本轮上游输入后，相关I才产生新的可用结论
 - **THEN** 保留本轮输入及独立有效输出；下一次自动检查重核事件活跃目标，只有仍由本Case接收才因新I更新，不改写本轮覆盖，不要求上游全部结束后才允许Case执行
+
+#### Scenario: Case input becomes readable after stopping before a Run
+- **WHEN** 符合周期检查条件的 Case 能再次读取有效输入，但原停止任务没有输入摘要，且其所有尝试均已明确结束于输入失败、未绑定 Run 或冻结输入
+- **THEN** 周期扫描 SHALL 对该停止任务最多受理一次普通检查，按原任务身份去重，新检查保存本次读取的输入摘要。原任务及尝试继续可查。执行结果未知或记录不足时 SHALL 保持停止。
 
 #### Scenario: A local failure has an authentic receipt but no parsed model analysis
 - **WHEN** 当前 I 的最后尝试已本地结束，任务已终结且无待重试，错误响应或容量预检原件与输入、步骤和阶段回执一致
@@ -313,6 +321,14 @@ Case SHALL 固定同Case最近一次实际执行且本地已结束的完整调�
 
 ### Requirement: Transient failures receive bounded delayed retries
 已确认暂时故障且无未知在途动作的task SHALL 按受理时策略最多自动重试一次，默认retry.max_retries=1、retry.delay_seconds=60。重试沿原task_id新建attempt/Run；实际开始重试才增加次数。扫描/放回/新通知 MUST NOT 刷新失败时间或额度。响应超时/结果未知、质量/格式/引用、配置/参数/预算错误不得靠队列重试；局部有效分析按阶段一保留。
+
+#### Scenario: A failed Case final model request was confirmed never sent
+
+- **WHEN** the normal Case task finishes a failed Run because its final C6 model request encountered a classified retryable transport failure before dispatch, with no unknown or outstanding action in the Run
+- **THEN** the task uses its existing retry limits, eligibility rules and delay to schedule another attempt under the same task.
+- **AND** an unknown dispatch, a non-retryable failure, or a completed Run retains its original task handling. Historical Runs and receipts are not rewritten.
+- **AND** the model step and its stage receipt record the same error classification. The closed stage cannot replay its own request; retry eligibility belongs to a new task attempt and respects any known retry-after time.
+
 
 #### Scenario: A connection fails before the request is sent
 - **WHEN** T1首次尝试R1在10:00确定发生可重试连接故障
@@ -451,6 +467,10 @@ A/I/C3/Deep/C6实际请求 SHALL 按路径、容器类型和用途过滤tenant_u
 - **WHEN** 各实际构造路径读取带tenant_uid、测试传输来源和业务source/id/0/false/[]的材料
 - **THEN** 模型请求没有被识别的后台路径，业务内容原值保留，数据库原件哈希及主体来源关联不变
 
+#### Scenario: Incomplete platform envelopes and serialized material retain source ownership
+- **WHEN** 冻结材料中的平台告警外层缺字段，或其正文包含可识别的结构化平台镜像，同时独立厂商观察存在同名业务字段
+- **THEN** 模型可见消息与可引用来源 SHALL 按已知归属和结构路径排除后台字段，后轮材料引用 SHALL 沿用同一可见边界。保留的业务值、证据角色及成员范围 SHALL 能追溯至未改写的原件。
+
 ### Requirement: Quality diagnostics preserve conclusions and do not reject the whole answer
 系统 SHALL 保留引用正文混入、重复/不足/角色错误引用、证据不足及不适用领域缺限制说明等输出的原结论/判定/声明范围，记录质量问题并继续。上述问题 MUST NOT 单独造成整份拒收、删除结论或改判unavailable。非法引用不得建立有效证据绑定，合法引用可去重链接；原引用和正文保持，结论角色仍为prior_analysis而非已核实事实。结构/身份不可解释单元 SHALL 单独隔离，其他独立有效内容保留。
 
@@ -477,6 +497,10 @@ A/I/C3/Deep/C6实际请求 SHALL 按路径、容器类型和用途过滤tenant_u
 #### Scenario: A complete answer reports length
 - **WHEN** length响应含完整合法JSON及可解释业务单元
 - **THEN** 保留截断诊断，单元正常传递；交付完整性按实际内容判断，结构通过不代表质量通过
+
+#### Scenario: An itemized array is returned as a single object
+- **WHEN** A、I 或 C6 的完整 JSON 将声明为逐项接收的数组返回为单个对象，同时其他字段合法
+- **THEN** 接收器 SHALL 保存原答，在数组原路径记录类型错误并保留独立有效字段及其原文定位。接收回执不得把错误字段记为有效数组项或模型明确给出的空数组。下游按已接收项组装，成员覆盖与交付状态按实际保留内容计算。
 
 #### Scenario: A finding array ends during its second item
 - **WHEN** F1完整闭合且身份可核实，F2字符串中途截断，外层数组尚未闭合

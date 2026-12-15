@@ -31,13 +31,13 @@ def fixture(sample):
     return context, base, previous
 
 
-def final_answer(prepared, context, comparison):
+def final_answer(prepared, context, comparison, *, analysis=None):
     from app.socai2.business_verdict import VERSION as VERDICT_VERSION
     from app.socai2.severity_opinion import VERSION
     from socai2_test_severity import opinion
     prepared["severity_opinion_version"] = VERSION
     prepared["business_verdict_version"] = VERDICT_VERSION
-    answer = answer_for(prepared, context)
+    answer = answer_for(prepared, context) if analysis is None else analysis
     result = {"severity_opinion": opinion([m["evidence_ids"][0] for m in answer["members"]]),
         "business_verdict": "needs_review",
         "analysis": answer, "conclusion": {"text": "Synthetic uncertain conclusion.", "state": "uncertain",
@@ -47,6 +47,13 @@ def final_answer(prepared, context, comparison):
             "support_ids": [], "supported_changes": [], "cannot_generalize": ["Synthetic only."], "next_steps": []},
         "recommendations": [{"action_type": "investigate", "object_keys": [], "reason": "Synthetic review.",
             "source_ids": [answer["members"][0]["evidence_ids"][0]], "limitations": []}]}
+    if outputs.uses_final_statements(prepared):
+        for q in result["analysis"]["questions"]:
+            q["statements"] = [{"state": "unresolved" if q["state"] == "unresolved" else "supported",
+                "text": q.pop("answer"), "support_ids": q.pop("evidence_ids"), "counter_ids": []}]
+        conclusion = result["conclusion"]
+        conclusion["statements"] = [{"state": "unresolved", "text": conclusion.pop("text"),
+                                     "support_ids": conclusion.pop("support_ids"), "counter_ids": []}]
     if outputs.restored_comparison(prepared, comparison) is None:
         result["comparison"] = {"kind": "not_comparable", "summary": "No selected comparison.", "support_ids": []}
     return result
@@ -83,8 +90,59 @@ def test_c6_verdict_survives_to_publication_without_replacing_conclusion(sample,
     members = {UUID(aid): {"read_state": "read"} for aid in context.alerts}
     pub, _ = make_publication(final, context, members, {**prepared, "c6_delivery": received}, comparison,
                               {"delivery_state": "complete", "graph_artifact_id": uuid4()}, uuid4(), "test")
-    assert pub.conclusion == body["conclusion"]["text"]
+    assert pub.conclusion == body["conclusion"]["statements"][0]["text"]
     assert pub.business_verdict == (verdict if valid else None)
+
+
+def test_c6_signs_each_sentence_and_keeps_pending_without_a_source(sample):
+    from app.socai2 import case_c6_delivery
+
+    context, base, prior = fixture(sample)
+    comparison = {"state": "initial", "result_id": None}
+    prepared = inputs.build("C6", context, base, {}, previous=prior, prior_id=uuid4(), extra={"comparison": comparison})
+    body = final_answer(prepared, context, comparison)
+    first, second = [m["evidence_ids"][0] for m in body["analysis"]["members"][:2]]
+    supported = {"state": "supported", "text": "一项观察已记录。", "support_ids": [first], "counter_ids": [second]}
+    pending = {"state": "unresolved", "text": "另一项判断待核。", "support_ids": [], "counter_ids": []}
+    question = body["analysis"]["questions"][0]
+    question.update(state="unresolved", statements=[supported, pending], limitations=[])
+    body["conclusion"].update(statements=[{**pending, "counter_ids": [second]}], limitations=[])
+    schema = outputs.final_format(prepared, context, comparison)["json_schema"]["schema"]
+    Draft202012Validator(schema).validate(body)
+    content = json.dumps(body, ensure_ascii=False)
+    received = case_c6_delivery.receive(content, prepared, context, comparison, uuid4())
+    assert received["delivery"]["state"] == "complete"
+    complete = outputs.parse_final(content, prepared, context, comparison)
+    assert complete.conclusion.text == pending["text"] and complete.conclusion.support_ids == []
+    assert complete.conclusion.limitations == [pending["text"]]
+    assert outputs.FinalReview(prepared, context, comparison).feedback(content) is None
+    result = next(q for q in complete.analysis.questions if q.id == question["id"])
+    assert result.answer == supported["text"] + "\n" + pending["text"] and result.evidence_ids == [first, second]
+    paths = {"$.analysis.questions[0]": (question, [first, second]), "$.conclusion": (body["conclusion"], [second])}
+    for unit in received["retained_units"]:
+        if unit["path"] in paths:
+            raw, signed_ids = paths.pop(unit["path"])
+            start, end = unit["value_span"]
+            assert json.loads(content[start:end]) == unit["value"] == raw
+            assert [r["source_id"] for r in unit["resolved_refs"]] == signed_ids
+    assert not paths
+    fragment = json.dumps(question, ensure_ascii=False)
+    end = content.index(fragment) + len(fragment)
+    prefix = case_c6_delivery.receive(content[:end], prepared, context, comparison, uuid4(), finish_reason="length")
+    assert prefix["delivery"]["state"] == "partial"
+    saved, = [u for u in prefix["retained_units"] if u["path"] == "$.analysis.questions[0]"]
+    assert saved["value"] == question and [r["source_id"] for r in saved["resolved_refs"]] == [first, second]
+    damaged = copy.deepcopy(body)
+    for invalid, reason in (({**supported, "support_ids": []}, "c6_statement_needs_support"),
+                            ({**supported, "counter_ids": [first]}, "c6_statement_conflicting_directions"),
+                            ({**supported, "text": "第一句。第二句。"}, "c6_statement_needs_one_sentence"),
+                            ({**supported, "text": "One sentence. another assertion."}, "c6_statement_needs_one_sentence"),
+                            ({**pending, "support_ids": ["unknown"]}, "c6_statement_source_not_visible")):
+        damaged["analysis"]["questions"][0]["statements"] = [invalid]
+        result = case_c6_delivery.receive(json.dumps(damaged), prepared, context, comparison, uuid4())
+        assert {"path": "$.analysis.questions[0]", "reason_code": reason} in result["invalid_units"]
+        assert "$.analysis.questions[1]" in result["use"]["material_paths"]
+        assert "$.conclusion" in result["use"]["material_paths"]
 
 
 def test_c6_severity_prompt_uses_business_view_without_risk_ledger(sample):
@@ -276,6 +334,68 @@ def test_deep_answer_references_are_handed_to_final_with_original_role(sample):
     assert prepared["source_map"][row["value"]["support_ids"][0]]["ref"] == prior["source_map"][sid]["ref"]
 
 
+@pytest.mark.parametrize("wrong_step", [False, True])
+def test_final_rebinds_the_signed_answer_by_statement_and_retains_question_limitations(sample, wrong_step):
+    from app.socai2 import case_deep_delivery, case_followup_loader
+
+    context, base, prior = fixture(sample)
+    sources = prior["source_map"]
+    first, second = [m["evidence_ids"][0] for m in prior["analysis"]["members"][:2]]
+    missing = "never_offered_to_deep"
+    raw = {"state": "unresolved", "statements": [
+        {"support_ids": [first, first], "counter_ids": [second, missing], "text": "First signed judgment."},
+        {"support_ids": [second], "counter_ids": [first], "text": "Second signed judgment."}],
+        "limitations": ["First question-wide gap.", "Second question-wide gap.", "Third question-wide gap."],
+        "alternatives": ["Another explanation."]}
+    question_id = context.questions[0].id
+    run, step, receipt_id, summary_id = (str(uuid4()) for _ in range(4))
+    deep = {"source_map": sources, "binding_map": {},
+            "case_boundary": {"question_id": question_id, "deep_answer_format": "statements_v1"}}
+    # A closed answer is usable even when the remaining control decision was not delivered.
+    received = case_deep_delivery.receive(json.dumps({"answer": raw}), deep, uuid4())
+    assert received["delivery"]["state"] == "partial"
+    receipt = {"type": "stage_delivery", "stage": "C4.deep", "run_id": run,
+        "step_id": str(uuid4()) if wrong_step else step, "use": received["use"],
+        "retained_units": received["retained_units"]}
+    summary = {"type": "deep_summary", "run_id": run, "question_id": question_id,
+        "iterations": [{"model_step_id": step, "stage_delivery": {"artifact_id": receipt_id}}],
+        "answer": received["answer"], "source_map": sources}
+    artifacts = {receipt_id: {"content_json": receipt}, summary_id: {"content_json": summary}}
+    prepared = inputs.build("C6", context, base, artifacts, previous=prior, prior_id=uuid4())
+    row, = [r for r in prepared["followup_boundary"]["records"] if r["block"] == "Deep"]
+    view = row["value"]
+    assert view["question_id"] == question_id
+    assert view["limitations"] == raw["limitations"] and view["alternatives"] == raw["alternatives"]
+    assert row["ref"]["role"] == "prior_analysis"
+    if wrong_step:
+        assert view["text"] == received["answer"]["text"] and "statements" not in view
+        assert view["reference_limitation"] and "deep_answer_receipt_id" not in row
+        return
+    assert "text" not in view and "support_ids" not in view and "counter_ids" not in view
+    assert row["deep_answer_receipt_id"] == receipt_id
+    stored_base = {**base, "artifact_id": str(uuid4())}
+    assert receipt_id in case_followup_loader.inputs(prepared, stored_base, artifacts, None)["input_artifact_ids"]
+    assert all(s["ref"]["id"] != receipt_id for s in prepared["source_map"].values())
+    body = "\n".join(m["content"] for m in prepared["messages"])
+    assert all(body.count(v) == 1 for v in [*raw["limitations"], *raw["alternatives"]])
+    deps = [d for d in prepared["followup_boundary"]["dependencies"] if d["owner"] == summary_id]
+    for i, statement in enumerate(view["statements"]):
+        assert statement["text"] == raw["statements"][i]["text"] and body.count(statement["text"]) == 1
+        for direction in ("support_ids", "counter_ids"):
+            chosen = [d for d in deps if d["path"] == ["statements", i, direction]]
+            assert [d["old_id"] for d in chosen] == list(dict.fromkeys(raw["statements"][i][direction]))
+            assert statement[direction] == [d["visible_id"] for d in chosen if d["visible_id"]]
+            for d in chosen:
+                if d["old_id"] == missing:
+                    assert d["visible_id"] is None
+                else:
+                    current = prepared["source_map"][d["visible_id"]]
+                    assert current["ref"] == sources[d["old_id"]]["ref"]
+                    assert current["alert_ids"] == sources[d["old_id"]]["alert_ids"]
+    assert view["statements"][0]["unavailable_counter_count"] == 1 and missing not in body
+    assert "unavailable_counter_count" not in view["statements"][1]
+
+
 def test_deep_omits_question_output_and_restores_only_bound_identity(sample):
     context, base, prior = fixture(sample)
     qid = context.questions[0].id
@@ -283,7 +403,7 @@ def test_deep_omits_question_output_and_restores_only_bound_identity(sample):
     assert prepared["ready"], prepared["reason"]
     fmt = outputs.deep_format(prepared)["json_schema"]["schema"]
     answer = {"action": "handoff", "binding_id": None, "reason": "Human evidence required.",
-        "answer": {"state": "unresolved", "text": "Needs evidence.", "support_ids": [], "counter_ids": [],
+        "answer": {"state": "unresolved", "statements": [{"text": "Needs evidence.", "support_ids": [], "counter_ids": []}],
                    "alternatives": [], "limitations": ["No authorization records."]}}
     assert set(fmt["properties"]) == {"action", "binding_id", "reason", "answer"}
     Draft202012Validator(fmt).validate(answer)
@@ -329,6 +449,10 @@ def test_final_restores_original_contract_without_model_owned_known_fields(sampl
     assert "id" not in schema["$defs"]["Recommendation"]["properties"]
     assert "comparison" not in schema["properties"] and "comparison" not in schema["required"]
     assert prepared["case_boundary"]["fixed_comparison"]["selection"] == comparison
+    assert "comparison" not in prepared["messages"][0]["content"]
+    business_input = prepared["messages"][1]["content"]
+    assert "comparison.support_ids" not in business_input and "comparison由程序装配" not in business_input
+    assert ("本次没有可用的指定历史综合结论" in business_input) == (state != "initial")
     Draft202012Validator(schema).validate(answer)
     empty_recommendation = copy.deepcopy(answer)
     empty_recommendation["recommendations"][0]["source_ids"] = []
@@ -448,14 +572,17 @@ def test_final_evidence_slots_exclude_receipts_without_narrowing_analysis(sample
     outputs.parse_final(json.dumps(answer), prepared, context, comparison)
     for name in ("conclusion", "comparison", "impact", "recommendations"):
         invalid = copy.deepcopy(answer)
-        if name == "recommendations":
+        if name == "conclusion":
+            invalid[name]["statements"][0]["support_ids"] = [receipt]
+        elif name == "recommendations":
             invalid[name][0]["source_ids"] = [receipt]
         else:
             invalid[name]["support_ids"] = [receipt]
         assert list(validator.iter_errors(invalid))
-        with pytest.raises(AnalysisRejected, match="execution_receipt_not_conclusion_evidence"):
+        with pytest.raises(AnalysisRejected, match="c6_statement_receipt_is_not_evidence|execution_receipt_not_conclusion_evidence"):
             outputs.parse_final(json.dumps(invalid), prepared, context, comparison)
-    answer["analysis"]["questions"][0].update(state="unresolved", evidence_ids=[receipt],
+    answer["analysis"]["questions"][0]["statements"][0].update(state="unresolved", support_ids=[receipt])
+    answer["analysis"]["questions"][0].update(state="unresolved",
         limitations=["Execution coverage alone leaves the business question unresolved."])
     validator.validate(answer)
     outputs.parse_final(json.dumps(answer), prepared, context, comparison)
@@ -490,6 +617,46 @@ def test_actual_query_states_and_empty_result_are_not_conflated(sample, state, r
     assert not any(r["block"] == "query" for r in prepared["followup_boundary"]["records"])
 
 
+@pytest.mark.parametrize("stage", ["Deep", "C6"])
+def test_interleaved_query_sections_keep_distinct_receipts_in_display_order(sample, stage):
+    context, base, _ = fixture(sample)
+    first_question, second_question = [q.id for q in context.questions if q.id != "coverage"][:2]
+    member, other_member = list(context.alerts)[:2]
+    material = {"catalog": {"bindings": {"bound": {"tool_name": "authentication_activity", "hostname": "host",
+        "scope": {"window_start": None, "window_end": None}}}}}
+    # In a single question the original member distinguishes sections. For the
+    # whole Case, two questions may receive separate receipts for the same member.
+    distinct = (first_question, other_member) if stage == "Deep" else (second_question, member)
+    projections = []
+    for question_id, receipt_member in [(first_question, member), distinct, (first_question, member)]:
+        payload = {"type": "query_projection", "binding_id": "bound", "question_id": question_id,
+                   "state": "completed", "reason": None, "alert_ids": [receipt_member],
+                   "observed_rows_in_bounded_fetch": 0, "truncated": False, "limitations": [], "rows": []}
+        projections.append({"id": str(uuid4()), "content_json": payload, "sha256": inputs.digest(payload)})
+    prepared = inputs.build(stage, context, base, {}, question_id=first_question if stage == "Deep" else None,
+                            material=material, projections=projections)
+    assert prepared["ready"]
+    view = prepared["followup_boundary"]
+    receipt_ids = [fact["receipt_source_id"] for fact in view["query_facts"]]
+    expected = [receipt_ids[0], receipt_ids[2], receipt_ids[1]]
+    text = prepared["messages"][1]["content"]
+    def heading_for(sid):
+        preceding = text[:text.index("[" + sid + "]")].splitlines()
+        return next(line for line in reversed(preceding) if line.startswith("[") and "｜原范围=" in line and line.endswith("]"))
+
+    headings = [heading_for(sid) for sid in receipt_ids]
+    assert headings[0] == headings[2] and headings[0] != headings[1]
+    assert text.splitlines().count(headings[0]) == text.splitlines().count(headings[1]) == 1
+    assert sorted(receipt_ids, key=lambda sid: text.index("[" + sid + "]")) == expected
+    assert [sid for group in view["presentation"]["groups"] for sid in group if sid in receipt_ids] == expected
+    for sid, projection in zip(receipt_ids, projections, strict=True):
+        assert prepared["source_map"][sid]["ref"] == inputs.reference("artifact", projection["id"], "execution_receipt")
+    if stage == "C6":
+        assert headings[0].endswith("补查发起问题=" + first_question + "]")
+        assert headings[1].endswith("补查发起问题=" + second_question + "]")
+        assert sum("coverage" in line and "程序" in line for line in prepared["messages"][0]["content"].splitlines()) == 1
+
+
 def test_c6_query_rows_preserve_grouping_typed_values_and_required_behavior_guard(sample):
     context, base, prior = fixture(sample)
     aid, identity = next(iter(context.alerts)), str(uuid4())
@@ -516,6 +683,28 @@ def test_c6_query_rows_preserve_grouping_typed_values_and_required_behavior_guar
     assert rows[1]["value"]["value"] == 443 and all("transform" not in r["value"] for r in rows)
     assert payload["rows"][0]["semantics"]["fields"][1]["transform"] == "numeric_conversion"
     assert all(r["membership_basis"] == "query_binding_only" for r in rows)
+    other_question = next(q.id for q in context.questions if q.id not in {payload["question_id"], "coverage"})
+    empty = {**payload, "question_id": other_question, "rows": [], "observed_rows_in_bounded_fetch": 0}
+    other_projection = {"id": str(uuid4()), "schema_version": inputs.EVIDENCE_SCHEMA,
+                        "content_json": empty, "sha256": inputs.digest(empty)}
+    with_empty = build(extra=[other_projection])
+    assert with_empty["ready"]
+    sections = {}
+    heading = None
+    for line in with_empty["messages"][1]["content"].splitlines():
+        if "｜原范围=" in line:
+            heading = line
+        elif heading and line.startswith("["):
+            sections[line.split("]", 1)[0][1:]] = heading
+    for fact in with_empty["followup_boundary"]["query_facts"]:
+        section = sections[fact["receipt_source_id"]]
+        assert "｜补查发起问题=" + fact["question_id"] + "]" in section
+        assert with_empty["source_map"][fact["receipt_source_id"]]["ref"]["id"] == fact["artifact_id"]
+    for row in (r for r in with_empty["followup_boundary"]["records"] if r["block"] == "query"):
+        assert "｜补查发起问题=" + payload["question_id"] + "｜仅查询绑定" in sections[row["id"]]
+        assert with_empty["source_map"][row["id"]]["ref"]["id"] == identity
+    assert "单行紧凑 JSON" in with_empty["messages"][0]["content"]
+    assert "补查发起问题=" not in build("Deep", prior)["messages"][1]["content"]
     fields[0]["value"] = 'password="synthetic_not_a_real_password"'
     blocked = build()
     assert not blocked["ready"] and blocked["reason"] == "required_query_evidence_unavailable"
@@ -567,6 +756,20 @@ def test_c6_query_rows_preserve_grouping_typed_values_and_required_behavior_guar
     assert registry.rows[0]["id"] == sid and registry.rows[0]["record_key"] == "Q1R0"
 
 
+def test_deep_offers_only_query_bindings_in_the_frozen_question_scope(sample):
+    context, base, prior = fixture(sample)
+    inside, outside = list(context.alerts)[:2]
+    question = context.questions[0]
+    question = question.model_copy(update={"scope": question.scope.model_copy(update={"alert_ids": [UUID(inside)]})})
+    context = context.model_copy(update={"questions": [question, *context.questions[1:]]})
+    options = [{"binding_id": alias, "tool_name": "process_activity", "hostname": "device.invalid",
+                "object_keys": [], "alert_ids": [member]} for alias, member in (("B1", inside), ("B2", outside))]
+    bindings = {"B1": str(uuid4()), "B2": str(uuid4())}
+    prepared = inputs.build("Deep", context, base, {}, previous=prior, prior_id=uuid4(), question_id=question.id,
+                            options=options, binding_map=bindings)
+    assert prepared["ready"] and prepared["binding_map"] == {"B1": bindings["B1"]}
+
+
 def test_deep_narrow_scope_restores_required_cross_member_source_without_relabeling(sample):
     context, base, prior = fixture(sample)
     aid, other = list(context.alerts)[:2]
@@ -588,6 +791,203 @@ def test_deep_narrow_scope_restores_required_cross_member_source_without_relabel
     assert prepared["messages"][2]["content"] == "[可用调查工具]\n无可用查询候选。"
     assert all(aid in r["alert_ids"] or not r["alert_ids"] for r in prepared["followup_boundary"]["records"]
                if r["block"] == "base")
+
+
+def test_later_questions_can_select_a_frozen_guide_omitted_only_for_c3_capacity(sample):
+    from app.socai2.baseline_context import Context
+    from app.socai2.case_followup_loader import inputs as link_artifacts
+    from app.socai2.case_model_boundary import build
+
+    context = Context.model_validate(sample["context"])
+    qid = "behavior_nature"
+    member = next(q for q in context.questions if q.id == qid).scope.alert_ids[0]
+    other_member = next(a for a in context.alerts if a != str(member))
+    questions = [q.model_copy(update={"scope": q.scope.model_copy(update={"alert_ids": [member]})})
+                 if q.id != "coverage" else q for q in context.questions]
+    context = context.model_copy(update={"questions": questions})
+    identity, base_id = str(uuid4()), str(uuid4())
+
+    def card(key, purpose, content, owner):
+        return {"record_id": key, "object_key": "knowledge:" + purpose, "namespace": "test",
+                "content_sha256": digest(content), "purpose": purpose, "query_alert_ids": [owner],
+                "record": {"id": key, "content": content}}
+
+    fillers = [card(str(i), "technical_explanation", "A" * 3000 + str(i), other_member) for i in range(4)]
+    guide = card("guide", "investigation_guidance", "G" * 3600, str(member))
+    selectors = [{k: r[k] for k in ("object_key", "namespace")} | {"alert_ids": r["query_alert_ids"]}
+                 for r in (fillers[0], guide)]
+    versions = []
+    for rows in ([*fillers, guide, guide], [guide, guide, *fillers]):
+        body = {"tool_name": "knowledge", "state": "completed", "rows": rows, "returned_rows": len(rows),
+                "truncated": False, "actual_args": {"scope": {"alert_ids": [str(member), other_member]},
+                                                   "parameters": {"selectors": selectors}}}
+        base = build(context, sample["context_id"], [(identity, body, None)], [], sample["materials"])
+        base["artifact_id"] = base_id
+        versions.append((base, {identity: {"id": identity, "kind": "tool_response", "content_json": body, "sha256": digest(body)}}))
+    content = guide["record"]["content"]
+    selected = []
+    for index, (base, artifacts) in enumerate(versions):
+        assert base["ready"] and (content in base["messages"][1]["content"]) == (index == 1)
+        original = digest([base, artifacts])
+        deep = inputs.build("Deep", context, base, artifacts, question_id=qid)
+        link_artifacts(deep, base, artifacts, None)
+        assert deep["ready"] and identity in deep["input_artifact_ids"]
+        row, = [r for r in deep["followup_boundary"]["records"] if r.get("knowledge")]
+        assert deep["messages"][1]["content"].count(content) == 1
+        assert row["ref"]["role"] == "source_label" and row["ref"] == deep["source_map"][row["id"]]["ref"]
+        origins = row["knowledge"]["origins"]
+        assert len(origins) == 2
+        for origin in origins:
+            assert inputs.path_value(artifacts[identity]["content_json"], origin["ref"]["source_path"]) == guide
+        assert digest([base, artifacts]) == original
+        selected.append(row)
+    (base, artifacts), row = versions[0], selected[0]
+    assert any(o.get("knowledge_identity") == row["knowledge"]["identity"] and o["reason"] == "knowledge_optional_budget"
+               for o in base["omissions"])
+    other = inputs.build("Deep", context, base, artifacts, question_id="authorization")
+    assert not any(r.get("knowledge") for r in other["followup_boundary"]["records"])
+    assert any(o["reason"] == "knowledge_purpose_not_for_question" for o in other["omissions"])
+    open_final = inputs.build("C6", context, base, artifacts)
+    optional, = [r for r in open_final["followup_boundary"]["records"] if r.get("knowledge")]
+    assert open_final["ready"] and optional["block"] == "base" and optional["ref"] == row["ref"]
+    assert any(o["reason"] == "knowledge_outside_task_scope" for o in open_final["omissions"])
+    summary = {"type": "deep_summary", "question_id": qid, "source_map": {row["id"]: {"ref": row["ref"]}},
+               "answer": {"state": "unresolved", "text": "待核", "support_ids": [row["id"]], "counter_ids": [],
+                          "limitations": [], "alternatives": []}}
+    final = inputs.build("C6", context, base, {**artifacts, str(uuid4()): {"content_json": summary}})
+    restored, = [r for r in final["followup_boundary"]["records"] if r["block"] == "dependency" and r.get("knowledge")]
+    assert final["ready"] and restored["ref"] == row["ref"] and restored["value"] == row["value"]
+    unavailable = inputs.build("Deep", context, base, {identity: {**artifacts[identity], "sha256": "invalid"}}, question_id=qid)
+    assert not any(r.get("knowledge") for r in unavailable["followup_boundary"]["records"])
+    assert any(o["reason"] == "frozen_knowledge_candidate_unavailable" for o in unavailable["omissions"])
+
+
+def test_authored_guide_keeps_question_and_member_on_the_same_origin(sample):
+    from app.socai2.knowledge_model_input import choose, coalesce
+
+    policy = base_tests.runtime_policy.active_policy().case_io.config["knowledge_selection"]
+    scopes = {"member_relationships": ["a"], "impact": ["b"]}
+    raw = []
+    for qid, members in scopes.items():
+        ref = {"source_path": f"$.rows.{len(raw)}"}
+        origin = {"ref": ref, "purpose": "investigation_guidance", "purpose_label": "取证指引",
+                  "query_alert_ids": ["a", "b"], "question_scopes": [{"question_id": qid, "alert_ids": members}]}
+        raw.append({"ref": {**ref, "role": "source_label"}, "value": {"record": {"content": "method"}},
+                    "knowledge": {"identity": "guide", "part": "card", "origins": [origin]}})
+    rows, duplicates = coalesce(raw)
+    assert len(rows) == len(duplicates) == 1
+    base, _ = choose(rows, "C3", ["a", "b"], policy, question_scopes=scopes)
+    assert base[0]["value"]["purposes"][0]["question_ids"] == sorted(scopes)
+    question = "member_relationships"
+
+    def select_for(stage, members, qid=question, **kwargs):
+        return choose(base, stage, members, policy, question_id=qid, question_scopes={qid: members}, **kwargs)
+
+    for stage in ("Deep", "C6"):
+        matched, _ = select_for(stage, ["a"])
+        assert matched[0]["value"]["purposes"][0]["question_ids"] == [question]
+        assert len(matched[0]["knowledge"]["origins"]) == 2
+        for members, qid, reason in ((["b"], question, "knowledge_outside_task_scope"),
+                                     (["a"], "behavior_nature", "knowledge_purpose_not_for_question")):
+            selected, omitted = select_for(stage, members, qid)
+            assert not selected and omitted[0]["reason"] == reason
+        assert select_for(stage, ["b"], "authorization", dependencies=["guide"])[0] == base
+    assert base[0]["value"]["purposes"][0]["question_ids"] == sorted(scopes)
+
+    # A separate technical use may qualify on its own, with no unrelated method in the model's visible uses.
+    dual = copy.deepcopy(base)
+    dual[0]["knowledge"]["origins"].append({"purpose": "technical_explanation", "query_alert_ids": ["b"]})
+    chosen, _ = choose(dual, "C6", ["b"], policy, question_scopes={"behavior_nature": ["b"]})
+    assert [item["purpose"] for item in chosen[0]["value"]["purposes"]] == ["technical_explanation"]
+    assert "question_ids" not in chosen[0]["value"]["purposes"][0]
+    assert len(chosen[0]["knowledge"]["origins"]) == 3
+
+
+def test_c6_checks_cited_guide_in_questions_and_followup_targets(sample):
+    from app.socai2 import case_c6_delivery
+    from app.socai2.baseline_context import Context
+    from app.socai2.case_model_boundary import build
+
+    context = Context.model_validate(sample["context"])
+    relation = "member_relationships"
+    aid, other = list(context.alerts)[:2]
+    scope = {"question_id": relation, "alert_ids": [aid]}
+    row = {"record_id": "guide", "content_sha256": "version", "object_key": "knowledge:guide", "namespace": "test",
+           "purpose": "investigation_guidance", "purpose_label": "取证指引", "query_alert_ids": [aid, other],
+           "record": {"id": "guide", "content": "A method for verifying related records."},
+           "applicability": {"question_scopes": [scope]}}
+    args = {"scope": {"alert_ids": [aid, other]}, "parameters": {"selectors": [
+        {"object_key": row["object_key"], "namespace": row["namespace"], "alert_ids": [aid, other]}]}}
+    receipt = {"tool_name": "knowledge", "state": "completed", "rows": [row], "returned_rows": 1,
+               "truncated": False, "actual_args": args}
+    base = build(context, sample["context_id"], [(str(uuid4()), receipt, None)], [], sample["materials"])
+    cmp = {"state": "initial", "result_id": None}
+    prepared = inputs.build("C6", context, base, {}, extra={"comparison": cmp})
+    assert prepared["ready"]
+    guide, = [sid for sid, source in prepared["source_map"].items() if source.get("knowledge")]
+    assert prepared["followup_boundary"]["knowledge_citation_scopes"] == {guide: [scope]}
+    assert all("knowledge_citation_scopes" not in m["content"] for m in prepared["messages"])
+    body = final_answer(prepared, context, cmp)
+    aliases = prepared["case_boundary"]["member_aliases"]
+    followup = {"mode": "human", "question_id": relation, "alert_ids": [aliases[aid]], "object_keys": [],
+                "required_evidence": "Check the underlying record.", "objective": "Verify the link.", "source_ids": [guide]}
+    body["analysis"]["followups"] = [followup]
+    questions = body["analysis"]["questions"]
+    for direction in ("support_ids", "counter_ids"):
+        matched = next(i for i, q in enumerate(questions) if q["id"] == relation)
+        other_q = next(i for i, q in enumerate(questions) if q["id"] == "impact")
+        questions[matched]["statements"][0][direction] = [guide]
+        assert case_c6_delivery.receive(json.dumps(body), prepared, context, cmp, uuid4())["delivery"]["state"] == "complete"
+        damaged = copy.deepcopy(body)
+        damaged["analysis"]["questions"][other_q]["statements"][0][direction] = [guide]
+        damaged["analysis"]["followups"].extend([
+            {**followup, "question_id": "authorization"},
+            {**followup, "alert_ids": [aliases[other]]}, {**followup, "alert_ids": [aliases[aid], aliases[other]]}])
+        content = json.dumps(damaged)
+        rec = case_c6_delivery.receive(content, prepared, context, cmp, uuid4())
+        assert rec["delivery"]["state"] == "partial"
+        errors = {u["path"]: u["reason_code"] for u in rec["invalid_units"]}
+        assert errors == {f"$.analysis.questions[{other_q}]": "c6_knowledge_question_outside_scope",
+                          "$.analysis.followups[1]": "c6_knowledge_question_outside_scope",
+                          "$.analysis.followups[2]": "c6_knowledge_member_outside_scope",
+                          "$.analysis.followups[3]": "c6_knowledge_member_outside_scope"}
+        assert {"$.conclusion", f"$.analysis.questions[{matched}]", "$.analysis.followups[0]"} <= set(rec["use"]["material_paths"])
+        with pytest.raises(AnalysisRejected, match="c6_knowledge_question_outside_scope"):
+            outputs.parse_final(content, prepared, context, cmp)
+        questions[matched]["statements"][0][direction] = []
+
+
+def test_c6_scopes_keep_distinct_knowledge_uses_and_prior_dependencies():
+    from app.socai2.knowledge_model_input import (
+        final_citation_scopes,
+        recorded_citation_scopes,
+    )
+
+    guide, technical = "investigation_guidance", "technical_explanation"
+    relation, impact = "member_relationships", "impact"
+    questions = {relation: ["a", "b"], impact: ["a", "b"], "authorization": ["b"]}
+    policy = {"stage_purposes": {"C6": [guide, technical]},
+              "final_question_purposes": {relation: [guide], impact: [technical], "authorization": []}}
+    original = {"purpose": guide, "purpose_label": "方法", "query_alert_ids": ["a"],
+                "question_scopes": [{"question_id": relation, "alert_ids": ["a", "b"]}]}
+    other = {"purpose": technical, "purpose_label": "解释", "query_alert_ids": ["b"]}
+    row = {"id": "S1", "block": "base", "value": {"purposes": [{"purpose_label": "方法", "question_ids": [relation]}]},
+           "knowledge": {"origins": [original, other]}}
+    expected_relation = {"question_id": relation, "alert_ids": ["a"]}
+    expected_impact = {"question_id": impact, "alert_ids": ["b"]}
+    assert final_citation_scopes([row], policy, questions, questions) == {"S1": [expected_relation, expected_impact]}
+    assert final_citation_scopes([row], policy, {impact: ["a", "b"]}, questions) == {"S1": [expected_impact]}
+    prior = {**row, "block": "dependency"}
+    assert final_citation_scopes([prior], policy, {}, questions) == {"S1": [expected_relation]}
+    untagged = {**row, "knowledge": {"origins": [other]}}
+    assert final_citation_scopes([untagged], policy, questions, questions) == {}
+    archived = {"source_map": {"S1": row}, "followup_boundary": {"records": [row]}}
+    assert recorded_citation_scopes(archived) == {"S1": [expected_relation]}
+    archived["followup_boundary"]["records"] = [
+        {**row, "value": {"purposes": [{"purpose": technical, "question_ids": [relation]}, {"purpose": guide}]}}]
+    assert recorded_citation_scopes(archived) == {"S1": []}
+    archived["followup_boundary"]["records"] = []
+    assert recorded_citation_scopes(archived) == {"S1": []}
 
 
 def test_knowledge_deduplication_task_selection_and_prior_dependency(sample):
@@ -674,15 +1074,18 @@ def test_knowledge_deduplication_task_selection_and_prior_dependency(sample):
     authorization = inputs.build("Deep", context, guided_base, {}, question_id="authorization")
     assert authorization["ready"], authorization["reason"]
     assert not any(r.get("knowledge") for r in authorization["followup_boundary"]["records"])
+    assert not authorization["followup_boundary"]["background_status"]
     assert any(o["reason"] == "knowledge_purpose_not_for_question" for o in authorization["omissions"])
     nature = inputs.build("Deep", context, guided_base, {}, question_id="behavior_nature")
     assert any(r.get("knowledge") for r in nature["followup_boundary"]["records"])
+    assert [nature["source_map"][s["source_id"]]["ref"]["id"] for s in nature["followup_boundary"]["background_status"]] == [ident]
     answer = answer_for(guided_base, context)
     next(q for q in answer["questions"] if q["id"] == "authorization")["evidence_ids"] = [card["id"]]
     prior = {"analysis": json.loads(case_output_adapter.restore_current(json.dumps(answer), guided_base["case_boundary"])),
              "source_map": guided_base["source_map"], "validation": "structure_scope_sources_checked"}
     required = inputs.build("Deep", context, guided_base, {}, previous=prior, prior_id=uuid4(), question_id="authorization")
     actual = next(r for r in required["followup_boundary"]["records"] if r.get("knowledge"))
+    assert [required["source_map"][s["source_id"]]["ref"]["id"] for s in required["followup_boundary"]["background_status"]] == [ident]
     assert actual["block"] == "dependency" and actual["ref"] == card["ref"]
     assert actual["value"] == card["value"] and actual["alert_ids"] == card["alert_ids"]
     assert not any(o["reason"] == "knowledge_purpose_not_for_question" for o in required["omissions"])
@@ -768,24 +1171,25 @@ def test_knowledge_context_survives_c3_c6_but_cannot_cover_current_members(sampl
     comparison = {"state": "initial", "result_id": None}
     final = final_answer(prepared, context, comparison)
     final["analysis"]["members"][0]["evidence_ids"].extend(refs)
-    final["conclusion"]["support_ids"].extend(refs)
+    final["conclusion"]["statements"][0]["support_ids"].extend(refs)
     outputs.parse_final(json.dumps(final), prepared, context, comparison)
     assert outputs.FinalReview(prepared, context, comparison).feedback(json.dumps(final)) is None
     wrong_final = copy.deepcopy(final)
-    wrong_final["conclusion"].update(alert_ids=[prepared["case_boundary"]["member_aliases"][other]],
-        support_ids=wrong_final["analysis"]["members"][1]["evidence_ids"] + refs)
+    wrong_final["conclusion"].update(alert_ids=[prepared["case_boundary"]["member_aliases"][other]])
+    wrong_final["conclusion"]["statements"][0]["support_ids"] = wrong_final["analysis"]["members"][1]["evidence_ids"] + refs
     with pytest.raises(AnalysisRejected, match="source_member_mismatch"):
         outputs.parse_final(json.dumps(wrong_final), prepared, context, comparison)
     errors = outputs.FinalReview(prepared, context, comparison).feedback(json.dumps(wrong_final))["errors"]
-    assert any(e["path"] == ["conclusion", "support_ids"] and e["code"] == "source_member_mismatch" for e in errors)
+    assert any(e["path"] == ["conclusion", "statements", 0, "support_ids"] and e["code"] == "source_member_mismatch" for e in errors)
     # Even query-bound knowledge cannot satisfy final coverage (including an uncertain conclusion).
     for sid in refs:
         prepared["source_map"][sid]["alert_ids"] = [aid]
-    final["conclusion"].update(alert_ids=[prepared["case_boundary"]["member_aliases"][aid]], support_ids=refs)
+    final["conclusion"]["alert_ids"] = [prepared["case_boundary"]["member_aliases"][aid]]
+    final["conclusion"]["statements"][0]["support_ids"] = refs
     with pytest.raises(AnalysisRejected, match="delivery_source_coverage_missing"):
         outputs.parse_final(json.dumps(final), prepared, context, comparison)
     errors = outputs.FinalReview(prepared, context, comparison).feedback(json.dumps(final))["errors"]
-    assert any(e["path"] == ["conclusion", "support_ids"] and e["uncovered_members"] == ["A1"] for e in errors)
+    assert any(e["path"] == ["conclusion", "statements"] and e["uncovered_members"] == ["A1"] for e in errors)
 
 
 def test_frozen_material_identity_projection_deduplicates_but_changed_value_does_not(sample):
@@ -953,6 +1357,7 @@ def test_historical_comparison_keeps_old_scope_without_offering_historical_targe
     assert "comparison_result_id" not in row["value"]
     schema = outputs.final_format(prepared, context, comparison)["json_schema"]["schema"]
     assert "fixed_comparison" not in prepared["case_boundary"] and "comparison" in schema["properties"]
+    assert "comparison.support_ids" in text and "comparison" not in prepared["messages"][0]["content"]
     assert "X1" not in schema["$defs"]["AlertId"]["enum"]
     assert "H1" not in schema["$defs"]["ObjectKey"]["enum"]
     assert "unchanged" in schema["$defs"]["Comparison"]["properties"]["kind"]["enum"]

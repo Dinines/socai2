@@ -40,6 +40,37 @@ def binding_subject(binding):
     return subject(binding)
 
 
+def binding_option(alias, binding):
+    return {"binding_id": alias, "tool_name": binding["tool_name"], **binding_subject(binding),
+            "alert_ids": binding["alert_ids"], "object_keys": sorted({o["object_key"] for o in binding["objects"]})}
+
+
+def confirmed_binding_unavailable(projection):
+    return projection.get("binding_unavailable") is True and projection.get("state") in {"skipped", "failed"}
+
+
+def binding_unavailable_reason(binding, gateway):
+    """Check the frozen binding against its source before offering or dispatching it."""
+    if binding["tool_name"] != "product_host_details":
+        scope = binding["scope"]
+        if not scope.get("window_start") or not scope.get("window_end"):
+            return "query_window_not_defined"
+        try:
+            start, end = (datetime.fromisoformat(value) if isinstance(value, str) else value
+                          for value in (scope["window_start"], scope["window_end"]))
+            if start.utcoffset() is None or end.utcoffset() is None:
+                return "query_window_invalid"
+            if start >= end:
+                return "query_window_empty"
+        except (AttributeError, TypeError, ValueError):
+            return "query_window_invalid"
+    source_check = getattr(gateway, "unavailable_reason", None)
+    reason = source_check(binding) if source_check else None
+    if reason is None and not gateway.configured():
+        return "lake_not_configured"
+    return reason
+
+
 def _legacy_catalog(context, tenant_id):
     from .case_execution_input import binding_scope
     grouped, omissions = {}, []
@@ -212,7 +243,10 @@ class LakeGateway:
             try:
                 profile = active_profile()
                 profile.require_scope(binding["tenant_id"], binding["source_namespace"], binding["mapping_version"])
-                return None if binding["source_database"] == profile.database and binding["query_profile_digest"] == profile.digest else "frozen_lake_query_profile_changed"
+                if binding["source_database"] != profile.database or binding["query_profile_digest"] != profile.digest:
+                    return "frozen_lake_query_profile_changed"
+                profile.require_window(binding["scope"]["window_start"], binding["scope"]["window_end"])
+                return None
             except LakeReadError as exc:
                 return exc.code
         if binding.get("source_database", "aisoc") != optional.lake_database():

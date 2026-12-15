@@ -8,7 +8,7 @@ from .model_errors import (
     RESPONSE_ENVELOPE_INVALID,
     ModelCallError,
 )
-from .stage_delivery import VERSION as DELIVERY_VERSION
+from .stage_delivery_source import VERSION as DELIVERY_VERSION
 from .stage_inputs import VERSION as INPUT_VERSION
 
 
@@ -81,15 +81,33 @@ def checked_delivery(candidate, receipt):
             or not isinstance(body["received_analysis"], dict)
             or not isinstance(prepared["source_map"], dict)):
         raise ValueError("incident_parsed_response_invalid")
-    check_index(receipt, prepared, body["received_analysis"])
+    check_index(receipt, prepared, body["received_analysis"], response=body)
     return body["received_analysis"], prepared["source_map"]
 
 
-def check_index(receipt, request, analysis):
-    """Only the saved alias substitution may distinguish the index from signed units."""
+def check_index(receipt, request, analysis, *, response=None):
+    """Restore only explicitly bound wire keys and original member identities."""
     members = request["incident_boundary"]["member_aliases"]
     if not isinstance(members, dict) or len(set(members.values())) != len(members):
         raise ValueError("incident_member_aliases_invalid")
+    batch = request.get("batch") or {}
+    review = batch.get("review") or {}
+    compact = "synthesis_protocol" in review or "synthesis_protocol" in (response or {})
+    if compact:
+        from .baseline_store import StoreError
+        from .incident_batch_synthesis import (
+            MEMBER_KEYS,
+            check_synthesis_wire,
+            expand_member,
+        )
+
+        if (batch.get("phase") != "synthesis" or batch.get("member_aliases") != members
+                or review.get("member_keys") != MEMBER_KEYS):
+            raise ValueError("incident_synthesis_binding_invalid")
+        try:
+            check_synthesis_wire(request["body"], review, response)
+        except StoreError as exc:
+            raise ValueError("incident_synthesis_binding_invalid") from exc
     aliases = {alias: aid for aid, alias in members.items()}
     expected = {}
     for unit in receipt["retained_units"]:
@@ -103,6 +121,11 @@ def check_index(receipt, request, analysis):
                 continue
             item = dict(value)
             if key == "members":
+                if compact:
+                    try:
+                        item = expand_member(value)
+                    except StoreError as exc:
+                        raise ValueError("incident_synthesis_binding_invalid") from exc
                 item["alert_id"] = aliases[item.pop("alert_ref")]
             else:
                 item["alert_ids"] = [aliases[a] for a in item.pop("alert_refs")]

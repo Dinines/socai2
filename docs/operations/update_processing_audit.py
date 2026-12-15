@@ -38,12 +38,42 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def snapshot_freshness(folder, digest):
+    if digest is None:
+        return None
+    raw = (folder / "input-freshness.json").read_bytes()
+    if sha(raw) != digest:
+        raise ValueError("Snapshot checksum mismatch: input-freshness.json")
+    return json.loads(raw)
+
+
 def renderer_revision():
     """Invalidate generated UI caches when their renderer changes, not when the DB changes."""
     folder = Path(__file__).parent
-    names = ("processing_audit_detail.py", "processing_audit_flow.py", "processing_audit_inspector.py",
-             "processing_audit_index.py", "processing_audit_delivery.py", "processing_audit_logs.py",
-             "processing_audit_subjects.py", "processing_audit_view.json")
+    names = ("processing_audit_detail.py", "processing_audit_assessment.py", "processing_audit_flow.py", "processing_audit_inspector.py",
+             "processing_audit_index.py", "processing_audit_delivery.py", "processing_audit_logs.py", "processing_audit_knowledge.py",
+             "processing_audit_subjects.py", "processing_audit_questions.py", "processing_audit_question_queries.py",
+             "processing_audit_memory.py", "processing_audit_memory_data.py", "processing_audit_view.json",
+             "processing_audit_war_room.py",
+             "../../services/api/app/socai2/investigation_war_room.py",
+             "../../services/api/app/socai2/investigation_memory.py",
+             "../../services/api/app/socai2/investigation_memory_contracts.py",
+             "../../services/api/app/socai2/investigation_direction_review.py",
+             "../../services/api/app/socai2/investigation_confirmation.py",
+             "../../services/api/app/socai2/investigation_memory_store.py",
+             "../../services/api/app/socai2/investigation_recheck.py",
+             "../../services/api/app/socai2/investigation_revision.py",
+             "../../services/api/app/socai2/investigation_answer_contracts.py",
+             "../../services/api/app/socai2/investigation_answer_review.py",
+             "../../services/api/app/socai2/investigation_answer_store.py",
+             "../../services/api/app/socai2/investigation_batch_contracts.py",
+             "../../services/api/app/socai2/investigation_batch_store.py",
+             "../../services/api/app/socai2/investigation_summary_contracts.py",
+             "../../services/api/app/socai2/investigation_compression.py",
+             "../../services/api/app/socai2/investigation_hindsight_contracts.py",
+             "../../services/api/app/socai2/investigation_hindsight_store.py",
+             "../../services/api/app/socai2/stage_partial_history.py",
+             "../../services/api/app/socai2/stage_delivery_source.py")
     return sha(b"".join(name.encode() + b"\0" + (folder / name).read_bytes() for name in names))
 
 
@@ -86,6 +116,7 @@ def readback_cases(root):
         extras = {
             "plan": case or None, "inputs": inputs.get(key), "page_reads": pages.get(key),
             "snapshot_at": (summary.get("snapshot") or {}).get("at"),
+            "input_freshness": snapshot_freshness(f.parent, (hashes or {}).get(f"{key}/input-freshness.json")),
             "page_fields": optional(f.parent / "page-fields.json"),
             "receipts": json_files(root / "receipts" / key),
             "lake_rows": [r for r in lake.get("rows", []) if r.get("event_id") in events]
@@ -100,6 +131,8 @@ def page_export(folder, plan_folder):
         raise ValueError(f"Unsupported page export in {folder}")
     raw = (folder / "database.json").read_bytes()
     sums = {item["file"]: item["sha256"] for item in manifest["sources"]}
+    if len(sums) != len(manifest["sources"]):
+        raise ValueError("Duplicate sources in snapshot manifest")
     if sha(raw) != sums.get("database.json"):
         raise ValueError(f"Snapshot checksum mismatch: {folder}/database.json")
     data = json.loads(raw)
@@ -114,6 +147,7 @@ def page_export(folder, plan_folder):
     extras = {
         "plan": case or None, "inputs": case.get("alerts"),
         "snapshot_at": manifest.get("exported_at"),
+        "input_freshness": snapshot_freshness(folder, sums.get("input-freshness.json")),
         "page_fields": optional(folder / "case-page-data.json"),
         "page_reads": optional(folder / "three-page-gets.json"),
         "receipts": json_files(plan_folder / "execution"),
@@ -196,7 +230,7 @@ def prepare(batch, key, identity, title, data, extras):
     record["updated_at"] = (logs or {}).get("updated_at") or record["started_at"]
     files.update({subject["detail"]: content for subject, content in subjects})
     body = render_case_detail(key=key, title=title, batch=batch, data=data, extras=extra_values,
-                              logs=logs, subjects=record["subjects"]).encode("utf-8")
+                              logs=logs, subjects=record["subjects"], snapshot_at=snapshot_at).encode("utf-8")
     record["detail"] = f"cases/{sha(body)}.html"
     files[record["detail"]] = body
     return record, files
@@ -276,11 +310,12 @@ def retired_records(index):
     return json.loads(match[1]) if match else []
 
 
-def registry_html(records, output, retired):
+def registry_html(records, output, retired, *, staged_files=None):
     ordered = sorted(records.values(), key=lambda r: (timestamp(r["started_at"]), r["batch"], r["key"]), reverse=True)
     controls = next((name for name in ("controlled-flow.html", "controls.html") if (output / name).is_file()), None)
     comparison = "comparisons/index.html" if (output / "comparisons/index.html").is_file() else None
-    html = render_index(ordered, controls_url=controls, comparison_url=comparison)
+    html = render_index(ordered, controls_url=controls, comparison_url=comparison,
+                        output=output, staged_files=staged_files)
     if retired:
         body = json.dumps(retired, ensure_ascii=True).replace("<", "\\u003c")
         html = html.replace("</body>", '<script type="application/json" id="audit-retired-records">'

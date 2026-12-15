@@ -1,18 +1,32 @@
 """PG operations needed by the single dispatcher; no model/Redis operations in a transaction."""
 import logging
 from dataclasses import asdict, replace
+from uuid import uuid5
 
 from sqlalchemy import case, func, select, tuple_, update
 
 from .analysis_dispatch_types import Outcome
 from .analysis_task_store import A, R, S, T
-from .baseline_store import StoreError
+from .baseline_store import F, StoreError
 
 LOG = logging.getLogger(__name__)
+ACTIVITY_TRIGGER_SCHEMA = "socai2.activity-trigger.v1"
 
 
-async def preparation_skip_reason(store, state, material, *, load_failed=False):
+def frozen_activity_id(attempt_id):
+    """Identify an optional activity binding without loading the Case package."""
+    return uuid5(attempt_id, ACTIVITY_TRIGGER_SCHEMA)
+
+
+async def preparation_skip_reason(store, state, material, *, load_failed=False, activity_record=None):
     """Apply the same input and capacity gates at admission and final freeze."""
+    if activity_record is not None:
+        # The old directory digest may be unchanged with a corrected material
+        # outside the selected set. Conversely a new ID can be only accumulation.
+        decision = activity_record.decision
+        if decision.action == "submit":
+            return None
+        return "automatic_attempts_stopped" if decision.reason == "automatic_attempts_stopped" else "no_changes"
     if not state:
         return None
     completed = await store.one(select(A.c.input_digest).where(*store.where(A,
@@ -118,8 +132,32 @@ class DispatchRepository:
             state = await store.one(select(S).where(*store.where(S,
                 S.c.subject_type == task["subject_type"], S.c.subject_id == task["subject_id"])))
             ordinary = current["intent"] in {"initial", "check"}
-            reason = await preparation_skip_reason(store, state, material, load_failed=load_failed) if ordinary else None
+            record = None
+            if getattr(material, "activity", None) is not None:
+                from .investigation_activity_trigger_store import (
+                    prepare_activity,
+                    save_preparation,
+                )
+
+                if prepared is None:
+                    prepared = await store.start_attempt(task["id"], started_at=started_at)
+                    if prepared is None:
+                        return None
+                record = await prepare_activity(store, current, prepared["id"], state, material)
+            periodic = record is not None and (current["source"], current["intent"]) == ("periodic", "check")
+            reason = await preparation_skip_reason(store, state, material, load_failed=load_failed,
+                activity_record=record if periodic else None) if ordinary else None
+            first = None
+            if (current["kind"] == "case_investigation" and current["intent"] == "check"
+                    and material is not None and not load_failed):
+                from .investigation_question_work import read_work
+
+                first = await read_work(store, current["subject_id"], current)
+                if first and reason == "no_changes":
+                    reason = "automatic_attempts_stopped" if state and state["automatic_stop_reason"] else None
             if reason:
+                if record is not None and periodic:
+                    await save_preparation(store, state, material, record)
                 if prepared:
                     await store.skip_preparation(prepared["id"], reason)
                 else:
@@ -128,7 +166,10 @@ class DispatchRepository:
             if material:
                 await store.db.execute(update(T).where(*store.where(T, T.c.id == task["id"])).values(
                     observed_input_digest=material.digest))
-            return dict(prepared) if prepared else await store.start_attempt(task["id"], started_at=started_at)
+            attempt = dict(prepared) if prepared else await store.start_attempt(task["id"], started_at=started_at)
+            if attempt is not None and first:
+                attempt = {**attempt, "_first_check": first}
+            return {**attempt, "_activity_trigger": record} if record is not None else attempt
 
     async def finish(self, receipt):
         async with self.service.transaction(self.tenant_id) as store:
@@ -136,7 +177,15 @@ class DispatchRepository:
             if attempt["local_state"] != "running":
                 # A previous write may have committed before its acknowledgement failed.
                 return dict(await store.task(attempt["task_id"]))
-            run = (await store.one(select(R).where(*store.where(R, R.c.id == attempt["run_id"])).with_for_update())
+            query = select(R)
+            if attempt["run_id"] and attempt["subject_type"] in {"incident", "case"}:
+                # Old standalone executors do not ship the optional activity modules.
+                # Check the immutable binding even when replaying a completion receipt.
+                bound = select(F.c.id).where(*store.where(
+                    F, F.c.id == frozen_activity_id(attempt["id"]), F.c.run_id == R.c.id,
+                )).exists()
+                query = query.add_columns(bound.label("activity_bound"))
+            run = (await store.one(query.where(*store.where(R, R.c.id == attempt["run_id"])).with_for_update())
                    if attempt["run_id"] else None)
             earliest = attempt["started_at"]
             if run and run["state"] == "running" and run["started_at"]:
@@ -171,6 +220,12 @@ class DispatchRepository:
             elif result.outcome == "completed":
                 result = Outcome("failed", "execution_failed", "missing_saved_run")
             await store.finish_attempt(receipt.attempt_id, **asdict(result), ended_at=ended_at)
+            if result.outcome == "completed" and run and run.get("activity_bound"):
+                from .investigation_activity_trigger_store import (
+                    preserve_pending_deadline,
+                )
+
+                await preserve_pending_deadline(store, attempt, ended_at=ended_at)
             return dict(await store.task(attempt["task_id"]))
 
     async def interrupt_remaining(self, *, exclude_attempt_ids=()):

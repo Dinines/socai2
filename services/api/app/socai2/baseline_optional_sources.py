@@ -39,10 +39,10 @@ ORDER BY k.object_key,k.namespace,p.id LIMIT :fetch_limit
 SELECT jsonb_build_object('object_key',k.object_key,'namespace',k.namespace,
  'record_id',d.id,'match_basis','english_full_text_current_runbook',
  'record',jsonb_build_object('id',d.id,'title',d.title,'doc_kind',d.doc_kind,
- 'source_url',d.source_url,'chunk_index',d.chunk_index,'chunk_total',d.chunk_total,
+ 'source_url',d.source_url,'tags',d.tags,'chunk_index',d.chunk_index,'chunk_total',d.chunk_total,
  'content',d.content,'created_at',d.created_at,'updated_at',d.updated_at)) AS row
 FROM keys k JOIN public.aisoc_kb_documents d ON d.tenant_id=:tenant
- AND d.doc_kind IN ('runbook','playbook','sop')
+ AND d.doc_kind=ANY(CAST(:document_kinds AS text[]))
  AND to_tsvector('english',d.content) @@ plainto_tsquery('english',k.value)
 ORDER BY k.object_key,k.namespace,
  ts_rank(to_tsvector('english',d.content),plainto_tsquery('english',k.value)) DESC,d.id LIMIT :fetch_limit

@@ -61,7 +61,7 @@ def context_admission(policy, body, stage, chat_tokens, envelope_tokens):
             else "chat_template_plus_wire_envelope_plus_output_and_safety",
         "context_input_tokens": input_tokens,
         "context_required_tokens": required,
-        "context_fits": required <= policy.context_tokens,
+        "context_fits": required <= policy.context_for(stage),
     }
 
 
@@ -94,7 +94,8 @@ class BackendTokenMeter:
                     response.raise_for_status()
                     value = response.json()
                     if (not isinstance(value, dict) or type(value.get("count")) is not int or value["count"] < 0
-                            or type(value.get("max_model_len")) is not int or value["max_model_len"] != policy.context_tokens):
+                            or type(value.get("max_model_len")) is not int
+                            or value["max_model_len"] != policy.serving_context_tokens):
                         raise StoreError("token_meter_capacity_or_response_mismatch", 503)
                     counts.append(value["count"])
         except (httpx.HTTPError, ValueError):
@@ -108,6 +109,6 @@ class BackendTokenMeter:
             "model": policy.alias, "served_model": config["served_model"], "body_sha256": digest(body),
             "chat_tokens": counts[0], "envelope_tokens": counts[1], "safety_tokens": config["safety_tokens"],
             "reserved_input_tokens": estimated_input, "output_tokens": policy.output_tokens[stage],
-            "reserved_total_tokens": total, "context_tokens": policy.context_tokens,
+            "reserved_total_tokens": total, "context_tokens": policy.context_for(stage),
             **context_admission(policy, body, stage, *counts), "wire_bytes": len(encoded(body)),
             "limitations": ["envelope_is_conservative_extra_input_not_provider_reported_usage"]}

@@ -19,6 +19,48 @@ from test_socai2_case_model_boundary import answer_for, prepared_sample
 configured, sample = base_tests.configured, base_tests.sample
 
 
+def test_c6_explicit_query_values_are_reviewed_per_sentence_and_scope():
+    from app.socai2.case_citation_quality import query_field_labels
+
+    def observation(sid, value, *, name=None, members=("member",), transform=None):
+        row = {"id": sid, "ref": {"role": "observation"}, "alert_ids": list(members), "value": value}
+        if name:
+            row.update(membership_basis="query_binding_only", value={"name": name, "value": value})
+            if transform:
+                row["value"]["transform"] = transform
+        return row
+
+    rows = [observation("M", "original"), observation("X", "elsewhere", members=("other",)),
+            observation("Q", 0, name="retries", transform="identity"), observation("F", False, name="ready"),
+            observation("H", "service.example", name="peer"), observation("U", "frozen", name="tag"),
+            observation("U2", "frozen"), observation("K", "category", name="kind", transform="explicit_class_mapping"),
+            observation("D", "derived", name="other", transform="unsupported")]
+    boundary = {"records": rows, "query_field_labels": query_field_labels(rows, {
+        "presentation": {"labels": {"retries": "重试数", "ready": "就绪"}}})}
+    assert set(boundary["query_field_labels"]) == {"Q", "F", "H", "K"}
+    prepared = {"source_map": {r["id"]: r for r in rows}, "followup_boundary": boundary, "case_boundary": {}}
+    text = "重试数为0，就绪=false，tag=frozen，peer=service.example.net。"
+
+    def statement(text, refs, state="supported", counters=()):
+        return {"text": text, "state": state, "support_ids": refs, "counter_ids": list(counters)}
+
+    claim = {"id": "q", "state": "unresolved", "limitations": [], "statements": [
+        statement(text, ["M"]), statement(text, ["M", "Q"], counters=["F"]),
+        statement(text, ["X"]), statement(text, [], state="unresolved"),
+        statement("retries=0.5 and peer=service.example.net", ["M"]),
+        statement("另见0与false。", ["M"])]}
+    original = copy.deepcopy(claim)
+    review = new_review()
+    outputs.restore_statement_unit(claim, prepared, "$.analysis.questions[2]", review)
+    gaps = [(i["path"], i["candidate_source_id"]) for i in review["issues"] if i["code"] == "c6_uncited_query_field"]
+    assert gaps == [("$.analysis.questions[2].statements[0]", "Q"), ("$.analysis.questions[2].statements[0]", "F")]
+    assert claim == original
+    del boundary["query_field_labels"]
+    legacy = new_review()
+    outputs.restore_statement_unit(claim, prepared, "$.analysis.questions[2]", legacy)
+    assert not any(i["code"] == "c6_uncited_query_field" for i in legacy["issues"])
+
+
 def faulty_analysis(answer, prepared):
     """Provider substitute deliberately violates citation generation constraints."""
     own = answer["members"][0]["evidence_ids"][0]
@@ -27,7 +69,11 @@ def faulty_analysis(answer, prepared):
     answer["summary"] = "  原主分析摘要：保持原判断。\n"
     answer["members"][0].update(state="analyzed", evidence_ids=[], summary="原成员分析：已分析。")
     answer["members"][1].update(state="analyzed", evidence_ids=[own, own])
-    answer["questions"][0].update(state="answered", answer="原问题回答。", evidence_ids=["missing-reference"])
+    if "statements" in answer["questions"][0]:
+        answer["questions"][0].update(state="unresolved", statements=[{"text": "原问题回答仍待核。", "state": "unresolved",
+            "support_ids": [], "counter_ids": []}])
+    else:
+        answer["questions"][0].update(state="answered", answer="原问题回答。", evidence_ids=["missing-reference"])
     answer["findings"] = [{"id": "F1", "state": "inferred", "statement": "  原推断正文。\n",
         "alert_ids": [alias], "support_ids": ["missing-reference", "missing-reference"],
         "counter_ids": [own], "alternatives": ["原替代解释。"], "limitations": ["原限制。"]},
@@ -79,11 +125,11 @@ def test_deep_and_c6_receive_retained_prior_with_warning_and_keep_final(sample):
     assert deep["ready"], deep["reason"]
     assert NOTE in deep["messages"][1]["content"] and "原问题回答" in deep["messages"][1]["content"]
     raw_deep = {"action": "answer", "binding_id": None, "reason": "原 Deep 完成理由。",
-        "answer": {"state": "supported", "text": "  原 Deep 回答。\n", "support_ids": ["missing-reference"] * 2,
-                   "counter_ids": [], "alternatives": ["原替代解释。"], "limitations": []}}
+        "answer": {"state": "supported", "statements": [{"text": "  原 Deep 回答。\n", "support_ids": ["missing-reference"] * 2,
+                   "counter_ids": []}], "alternatives": ["原替代解释。"], "limitations": []}}
     deep_review = new_review()
     decision = outputs.parse_deep(json.dumps(raw_deep), deep, citation_review=deep_review)
-    assert decision.answer.state == "supported" and decision.answer.text == raw_deep["answer"]["text"]
+    assert decision.answer.state == "supported" and decision.answer.text == raw_deep["answer"]["statements"][0]["text"]
     deep_payload = {"type": "deep_summary", "question_id": qid, "answer": decision.answer.model_dump(mode="json"),
                     "source_map": deep["source_map"], "citation_review": deep_review}
     comparison = {"state": "initial", "result_id": None}
@@ -91,6 +137,8 @@ def test_deep_and_c6_receive_retained_prior_with_warning_and_keep_final(sample):
         previous=previous, prior_id=uuid4(), extra={"comparison": comparison})
     assert final["ready"], final["reason"]
     assert NOTE in final["messages"][1]["content"] and "原 Deep 回答" in final["messages"][1]["content"]
+    # Frozen flat requests keep their historical citation-quality policy.
+    final["case_boundary"].pop("final_answer_format", None)
     raw = final_answer(final, context, comparison)
     faulty_analysis(raw["analysis"], final)
     raw["conclusion"].update(text="  原最终结论。\n", state="supported", support_ids=[])

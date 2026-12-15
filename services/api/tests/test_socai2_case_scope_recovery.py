@@ -55,6 +55,7 @@ def test_recorded_history_subject_survives_c3_deep_and_final(recorded):
     assert restored and registry.rows[-1]["query_alert_ids"] == [a3]
     answer = base_tests.answer_for(base, context)
     answer["members"][0]["evidence_ids"].append(sid)
+    answer["questions"][0]["evidence_ids"].append(sid)
     parsed = case_output_adapter.parse(json.dumps(answer), base, context, {})
     previous = {"analysis": parsed.model_dump(mode="json"), "source_map": base["source_map"],
                 "validation": "structure_scope_sources_checked"}
@@ -64,7 +65,7 @@ def test_recorded_history_subject_survives_c3_deep_and_final(recorded):
         mapped = next(s for s in prepared["source_map"].values() if s["ref"] == source["ref"])
         assert mapped["alert_ids"] == mapped["record_alert_ids"] == [a1]
         assert mapped["query_alert_ids"] == [a3] and mapped["membership_basis"] == "history_record_identity"
-        assert "查询范围=A3；返回记录主体=A1" in prepared["messages"][1]["content"]
+        assert "历史记录主体=A1。" in prepared["messages"][1]["content"]
     answer["members"][2]["evidence_ids"].append(sid)
     with pytest.raises(AnalysisRejected, match="source_member_mismatch"):
         case_output_adapter.parse(json.dumps(answer), base, context, {})
@@ -167,11 +168,12 @@ def test_deep_action_schema_and_receiver_agree_on_handoff_and_query(sample):
         assert branch["additionalProperties"] is False
         nested = branch["properties"]["answer"]
         for answer in nested.get("anyOf", [nested]):
-            assert set(answer["required"]) == {"state", "text", "support_ids", "counter_ids", "alternatives", "limitations"}
+            assert set(answer["required"]) == {"state", "statements", "alternatives", "limitations"}
             assert answer["additionalProperties"] is False
     assert list(validator.iter_errors(original))
-    valid = {**original, "answer": {"state": "unresolved", "text": "Confirmation is missing.",
-        "support_ids": [], "counter_ids": [], "alternatives": [], "limitations": ["No authorization record supplied."]}}
+    valid = {**original, "answer": {"state": "unresolved", "statements": [
+        {"text": "Confirmation is missing.", "support_ids": [], "counter_ids": []}],
+        "alternatives": [], "limitations": ["No authorization record supplied."]}}
     validator.validate(valid)
     assert case_followup_output.parse_deep(json.dumps(valid), prepared).action == "handoff"
     for bad in ({**valid, "answer": {**valid["answer"], "state": "supported"}},

@@ -1,15 +1,44 @@
 """Render one scoped investigation export as a standalone, offline audit page."""
 import html
 import json
+import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from processing_audit_assessment import (
+    REASONS,
+    feedback_signature,
+    feedback_versions,
+    only,
+    recorded_freshness,
+    same_case,
+    source_run,
+)
 from processing_audit_delivery import incident_fields, run_delivery
-from processing_audit_flow import SOURCES, STATES, TOOLS, render_flow
+from processing_audit_flow import (
+    OVERVIEW_STYLE,
+    SOURCES,
+    STATES,
+    TOOLS,
+    case_overview,
+    render_flow,
+)
 from processing_audit_inspector import PANEL
 from processing_audit_inspector import SCRIPT as INSPECTOR_SCRIPT
 from processing_audit_inspector import STYLE as INSPECTOR_STYLE
+from processing_audit_memory import STYLE as MEMORY_STYLE
+from processing_audit_memory import render_memory
+from processing_audit_memory_data import memory_view
+from processing_audit_questions import CaseQuestions, question_anchor
+from read_processing_audit_20261106 import encoded
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/api"))
+from app.socai2.stage_partial_history import (
+    VERSION as STAGE_DELIVERY_VERSION,
+)
+from app.socai2.stage_partial_history import partial_history
+from processing_audit_knowledge import knowledge_outputs
 
 BEIJING = timezone(timedelta(hours=8))
 MODULES = {
@@ -224,6 +253,30 @@ def frozen_input(run, directory):
     return "".join(parts)
 
 
+def render_partial_history(run, steps, artifacts, link):
+    review = partial_history(run, steps, artifacts, encoded)
+    if review is None:
+        return ""
+    parts = [f'<section data-partial-run="{esc(run["id"])}"><h4>本轮部分分析</h4>']
+    if not review["available"]:
+        return "".join(parts) + f'<p>无法核实已签收内容（{esc(review["reason"])}）</p></section>'
+    parts.append(f'<p>查看交付回执　{link(review["artifact_id"])}</p>')
+    body = review["content"]
+    if body.get("source_schema_version") != STAGE_DELIVERY_VERSION:
+        return "".join(parts) + raw("已保存的部分分析", body) + "</section>"
+    for unit in body["retained_units"]:
+        start, end = unit["value_span"]
+        parts.append(f'<div data-unit-path="{esc(unit["path"])}"><h5>{esc(unit["path"])}</h5>'
+                     f'<pre>{esc(json.dumps(unit["value"], ensure_ascii=False, indent=2))}</pre>'
+                     f'<p>原答字段 <code>{esc(unit["original_content_path"])}</code> · 字符区间 [{start}, {end})　'
+                     f'{link(unit["original_artifact_id"])}</p></div>')
+    for key, label in (("missing_units", "缺失"), ("invalid_units", "未通过签收")):
+        for gap in body[key]:
+            parts.append(f'<p data-gap-path="{esc(gap["path"])}">{label}　<code>{esc(gap["path"])}</code>'
+                         f' · {esc(gap["reason_code"])}</p>')
+    return "".join(parts) + "</section>"
+
+
 def stage_outputs(run, run_artifacts, data):
     is_incident = run["kind"] == "incident_diagnosis"
     table = "incident_diagnoses" if is_incident else "alert_assessments"
@@ -262,7 +315,7 @@ def stage_outputs(run, run_artifacts, data):
     return "".join(parts)
 
 
-def case_outputs(run, run_artifacts, directory, data):
+def case_outputs(run, run_artifacts, directory, data, run_ids):
     identities = {r["id"] for r in run_delivery(run, data)["results"]}
     results = [r for r in data.get("results", ()) if r["id"] in identities]
     parts = [f"<p>本轮正式 Result（{len(results)}）</p>"]
@@ -274,6 +327,23 @@ def case_outputs(run, run_artifacts, directory, data):
         body = artifact.get("content_json")
         if isinstance(body, dict) and body.get("type") == "delivery_report":
             parts.append(refs([("本轮交付报告", artifact_ref(artifact["id"], directory, inline=True))]))
+            result, comparison = body.get("result"), body.get("comparison")
+            if (not isinstance(result, dict) or result.get("closing_state") != "saved"
+                    or not isinstance(comparison, dict) or "previous_run_id" not in comparison):
+                continue
+            summary = result.get("change_summary") or ("首次调查。" if result.get("change_kind") == "initial" else None)
+            if summary:
+                parts.append("<p>前轮比较　" + esc(summary) + "</p>")
+            previous = comparison["previous_run_id"]
+            if previous:
+                prior = next((r for r in data.get("runs", ()) if r["id"] == previous
+                              and r.get("case_id") == run.get("case_id") and r.get("tenant_id") == run.get("tenant_id")
+                              and r.get("kind") == "baseline"), None)
+                if prior:
+                    state = prior.get("state") or "未记录"
+                    parts.append(f'<p><a href="#{esc(run_ids[previous])}">打开直接前轮（{esc(STATES.get(state, (state,))[0])}）</a></p>')
+                else:
+                    parts.append("<p>直接前轮　" + esc(previous) + "（本快照未收录）</p>")
     artifacts = {a["id"] for a in run_artifacts}
     result_ids = {r["id"] for r in results}
     sources = [s for s in data.get("case_assessment_sources", ()) if s.get("case_id") == run.get("case_id")
@@ -287,8 +357,9 @@ def case_outputs(run, run_artifacts, directory, data):
     return "".join(parts)
 
 
-def render_run(run, steps, by_step, run_artifacts, directory, titles, run_anchor, step_ids, data):
+def render_run(run, steps, by_step, run_artifacts, directory, titles, run_ids, step_ids, data):
     rid = run["id"]
+    run_anchor = run_ids[rid]
     subject = titles.get(run.get("alert_id")) or titles.get(run.get("incident_id")) or titles.get(run.get("case_id"))
     name = run.get("title") or subject or rid
     state = run.get("state") or "未记录"
@@ -302,8 +373,9 @@ def render_run(run, steps, by_step, run_artifacts, directory, titles, run_anchor
              frozen_input(run, directory), "<h4>输出</h4>"]
     if run.get("kind") in ("alert_basic", "incident_diagnosis"):
         parts.append(stage_outputs(run, run_artifacts, data))
+        parts.append(render_partial_history(run, steps, run_artifacts, lambda identity: artifact_ref(identity, directory)))
     elif run.get("kind") == "baseline":
-        parts.append(case_outputs(run, run_artifacts, directory, data))
+        parts.append(case_outputs(run, run_artifacts, directory, data, run_ids))
     else:
         parts.append("<p>已记录的输出见本轮步骤和关联工件。</p>")
     parts.append(raw("执行记录（数据库 runs）", run, record=True))
@@ -323,39 +395,102 @@ def render_run(run, steps, by_step, run_artifacts, directory, titles, run_anchor
     return "".join(parts) + "</details>"
 
 
-def outcome(data, directory):
-    assessments = {a["id"]: a for a in data.get("case_assessments", [])}
+def assessment_original(anchor, label, row, field):
+    text = row.get(field)
+    body = (f'<p class="original-text" data-original-field="{field}">{esc(text)}</p>' if text is not None
+            else '<p class="quiet">此版未记录正文。</p>')
+    return (f'<details id="{anchor}" class="record" data-record-id="{esc(row["id"])}">'
+            f'<summary>{esc(label)}</summary>{body}{raw("查看完整原始记录", row, record=True)}</details>')
+
+
+def assessment_prompt(data, case, current, sources, records, index):
+    run = source_run(data, case, current, sources)
+    state, reasons = recorded_freshness(records, run)
+    labels = {"current": "本轮调查依据未变化", "stale": "调查依据已更新", "unverified": "未核对"}
+    explanation = "、".join(REASONS.get(reason, reason) for reason in reasons)
+    if state == "unverified" and not explanation:
+        explanation = "快照缺少该轮可核对的时效记录"
+    originals = [assessment_original(f"adoption-{index}", "当时采用的判断原文", current, "conclusion")]
+    parts = [(f'<div class="assessment-basis" data-freshness="{state}"><p>导出时的调查依据　'
+              f'<strong>{labels[state]}</strong></p>')]
+    if explanation:
+        parts.append(f'<p>{esc(explanation)}</p>')
+    parts.append(f'<p><a href="#adoption-{index}">查看当时采用的判断</a></p>')
+    changed = state == "stale" and "human_feedback_changed" in reasons
+    if state == "current" or changed:
+        pairs, missing = feedback_versions(data, case, run, changed=changed)
+        links = []
+        for i, (old, latest) in enumerate(pairs):
+            task = latest or old
+            title = task.get("title") or (old or {}).get("title") or task["task_id"]
+            versions = []
+            for name, caption, row in (("frozen", "调查时", old), ("current", "导出时", latest)):
+                if row is None:
+                    continue
+                version = f'第 {row["revision"]} 版' if row.get("revision") is not None else "版次未记录"
+                anchor = f"feedback-{name}-{index}-{i}"
+                versions.append(f'<a href="#{anchor}">{caption} · {esc(version)}</a>')
+                originals.append(assessment_original(anchor, f"{title} · {caption} · {version}", row, "result_text"))
+            detail = ""
+            if changed and feedback_signature(old) is None:
+                detail = "（新增完成反馈）"
+            elif changed and feedback_signature(latest) is None:
+                detail = "（导出时已无完成反馈）"
+            links.append(f'<li><strong>{esc(title)}</strong>{detail}　{" → ".join(versions)}</li>')
+        if links:
+            listing = "<ul>" + "".join(links) + "</ul>"
+            parts.append(listing if changed else "<details><summary>查看本轮冻结的人工反馈</summary>" + listing + "</details>")
+        if changed and (missing or not pairs):
+            parts.append('<p class="missing">快照中有反馈版本无法逐项定位。</p>')
+    return "".join(parts) + "</div>", "".join(originals)
+
+
+def outcome(data, directory, records=None):
     parts = ['<section id="case-results"><h2>正式结果与当前判断</h2>']
     cases = data.get("cases", [])
     if not cases:
         parts.append('<p class="quiet">本次导出未见已建 Case。</p>')
-    for case in cases:
+    results = data.get("results", [])
+    for index, case in enumerate(cases):
         assessment_id = case.get("current_assessment_id")
-        current = assessments.get(assessment_id)
+        current = only(a for a in data.get("case_assessments", ()) if a.get("id") == assessment_id and same_case(a, case))
         parts.append(fields([("Case ID", case["id"]), ("案件状态", case.get("handling_status")),
                              ("分类", case.get("classification")), ("当前判断 ID", assessment_id)]))
         if current is not None:
             parts.append(fields([("判断来源", current.get("origin")), ("当前结论", current.get("conclusion")),
                                  ("采用时间", beijing(current.get("adopted_at")))]))
-            sources = [s for s in data.get("case_assessment_sources", []) if s.get("assessment_id") == assessment_id]
+            sources = [s for s in data.get("case_assessment_sources", ())
+                       if s.get("assessment_id") == assessment_id and same_case(s, case)]
+            prompt, originals = assessment_prompt(data, case, current, sources, records, index)
+            parts.extend((prompt, originals))
             parts.append(raw(f"本次判断的来源记录（{len(sources)}）", sources))
+            result_ids = {s["result_id"] for s in sources if s.get("result_id")}
+            for i, result in enumerate(results):
+                if result["id"] in result_ids and same_case(result, case):
+                    parts.append(f'<p><a href="#result-{i}">查看采用来源的调查结果</a></p>')
             for source in sources:
-                if source.get("artifact_id"):
-                    parts.append(refs([("判断来源工件", artifact_ref(source["artifact_id"], directory))]))
+                artifact_id = source.get("artifact_id")
+                if artifact_id:
+                    artifact = directory.get(artifact_id)
+                    if artifact and same_case(artifact[1], case):
+                        parts.append(refs([("判断来源工件", artifact_ref(artifact_id, directory))]))
+                    else:
+                        parts.append('<p class="missing">快照缺少本案判断来源工件。</p>')
         elif assessment_id is not None:
-            parts.append('<p class="missing">此快照缺少当前判断原件。</p>')
+            parts.append('<p class="missing" data-freshness="unverified"><strong>未核对</strong> · 此快照缺少当前判断原件。</p>')
         else:
             parts.append('<p class="quiet">未记录当前判断。</p>')
         parts.append(refs([("当前证据目录", artifact_ref(case.get("current_evidence_artifact_id"), directory))]))
-    results = data.get("results", [])
     parts.append(f"<h3>正式 Result（{len(results)}）</h3>")
-    for result in results:
+    for i, result in enumerate(results):
+        parts.append(f'<div id="result-{i}" data-record-id="{esc(result["id"])}">')
         parts.append(fields([("Result ID", result["id"]), ("对应 Run", result.get("source_run_id")),
                              ("结论来源", result.get("conclusion_origin")), ("交付状态", result.get("delivery_state")),
                              ("校验状态", result.get("validation_state")), ("结论", result.get("conclusion"))]))
         parts.append(refs([(label, artifact_ref(result.get(field), directory))
                            for label, field in (("结果输入", "input_artifact_id"), ("结果报告", "report_artifact_id"),
                                                 ("结果图谱", "graph_artifact_id"))]))
+        parts.append("</div>")
     if not results:
         parts.append('<p class="quiet">未保存正式 Result。</p>')
     return "".join(parts) + "</section>"
@@ -379,7 +514,7 @@ def test_materials(extras):
 
 
 def flow_map(modules, by_run, steps_by_run, directory, run_ids, step_ids, titles):
-    kinds = list(dict.fromkeys(["baseline", "alert_basic", "incident_diagnosis", *modules]))
+    kinds = list(dict.fromkeys(["alert_basic", "incident_diagnosis", "baseline", *modules]))
     buttons, choices, panels = [], [], []
     default_kind = next((k for k in ["baseline", "incident_diagnosis", "alert_basic", *kinds] if modules.get(k)), "baseline")
     for group, kind in enumerate(kinds):
@@ -402,6 +537,7 @@ def flow_map(modules, by_run, steps_by_run, directory, run_ids, step_ids, titles
             options.append(f'<option value="{panel}"{" selected" if selected else ""}>{esc(label)}</option>')
             contents = render_flow(run, steps_by_run.get(rid, []), by_run.get(rid, []), directory, step_ids, run_ids.get(rid))
             panels.append(f'<div class="flow-panel" id="{panel}" data-run-id="{esc(rid or "")}"'
+                          f' data-path-target="{run_ids.get(rid, "")}"'
                           f'{"" if active and selected else " hidden"}>{contents}</div>')
         choices.append(f'<label class="flow-choice" data-choice="{group}"{"" if active else " hidden"}>'
                        f'查看执行 <select aria-label="{esc(group_label)}的轮次">{"".join(options)}</select></label>')
@@ -410,9 +546,16 @@ def flow_map(modules, by_run, steps_by_run, directory, run_ids, step_ids, titles
             '<div class="flow-workspace"><div class="flow-navigation">'
             '<div class="flow-modules" aria-label="模块">' + "".join(buttons) + '</div>' + "".join(choices)
             + '<div class="flow-legend"><span class="is-success">成功</span><span class="is-failed">失败</span>'
-            '<span class="is-unknown">待确认 / 进行中</span><span class="is-idle">未走 / 跳过</span></div>'
+            '<span class="is-unknown">待确认 / 进行中</span><span class="is-idle">未记录 / 计划 / 跳过 / 取消</span></div>'
             + "".join(panels) + '</div>' + PANEL + '</div></section>')
 
+
+ASSESSMENT_STYLE = """
+.assessment-basis{border-left:3px solid #609280;background:#f0f6f3;padding:5px 12px;margin:.6em 0}
+.assessment-basis[data-freshness=stale]{border-color:#ad641d;background:#fff5e7}
+.assessment-basis[data-freshness=unverified]{border-color:#7f8885;background:#f3f4f3}
+.assessment-basis ul{margin:.3em 0;padding-left:1.4em}.original-text{white-space:pre-wrap}
+"""
 
 STYLE = """
 *{box-sizing:border-box}html{color-scheme:light}body{margin:0;color:#17372e;background:white;
@@ -473,7 +616,325 @@ def recent_files(logs):
     return "".join(parts) + "</section>"
 
 
-def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: dict, logs=None, subjects=()) -> str:
+def question_scope(scope):
+    if not isinstance(scope, dict):
+        return '<p class="missing">原范围未保存</p>'
+    members = "、".join(map(str, scope.get("alert_ids") or [])) or "未列出"
+    objects = "、".join(map(str, scope.get("object_keys") or [])) or "未列出"
+    window = "未记录"
+    if "window_start" in scope and "window_end" in scope:
+        window = (f'{beijing(scope.get("window_start"))} 至 {beijing(scope.get("window_end"))}'
+                  if scope.get("window_start") or scope.get("window_end") else "未限定")
+    return fields([("成员", members), ("对象", objects), ("时间窗", window),
+                   *[("范围限制", value) for value in scope.get("limitations", [])]])
+
+
+def question_evidence(entry, source_link, *, grouped=False):
+    direction, role = entry["direction"], entry.get("role")
+    label = {"observation": "原始观察", "prior_analysis": "已有分析", "human_statement": "人工陈述",
+             "source_label": "来源标签", "execution_receipt": "执行回执"}.get(role, role or "未记录角色")
+    location = entry.get("path") or "整条记录"
+    if not entry["available"]:
+        return (f'<li class="missing">{esc(direction)} · {esc(label)} · 来源不可核验 '
+                f'{esc(entry.get("id") or entry.get("alias") or "")} <code>{esc(location)}</code></li>')
+    field = entry.get("query_row", {}).get("field_path", location) if grouped else location
+    parts = [f'<li><details><summary>{esc(direction)} · {esc(label)} · <code>{esc(field)}</code></summary>',
+             source_link(entry["type"], entry["id"]), f' <code>{esc(location)}</code>']
+    if entry.get("scope") is not None or entry.get("alert_ids") is not None:
+        parts.append(question_scope(entry.get("scope") or {"alert_ids": entry["alert_ids"]}))
+    if entry.get("row_keys"):
+        parts.append(fields([("原引用行键", "、".join(entry["row_keys"]))]))
+    if "original_field_value" in entry:
+        parts.append(raw("查看原始返回中的字段值", entry["original_field_value"]))
+        if entry["value"].get("transform") == "explicit_class_mapping":
+            parts.append(raw("查看判断时使用的分类名称", entry["value"]["value"]))
+    elif "value" in entry:
+        parts.append(raw("查看引用字段的原值", entry["value"]))
+    if entry.get("equivalent_material_path"):
+        parts.append(f'<p class="equivalent-material-field">同一版材料的同值原路径 <code>{esc(entry["equivalent_material_path"])}</code></p>')
+    if "query_row" in entry and not grouped:
+        row = entry["query_row"]
+        kind = "cited_query_row" if row.get("relation") == "cited_field" else "query_row"
+        parts.append(f'<p>{source_link(kind, (row["receipt"], row["index"]))} · '
+                     f'行内字段 <code>{esc(row["field_path"])}</code></p>')
+    if entry.get("query_gap"):
+        parts.append(f'<p class="missing">{esc(entry["query_gap"])}</p>')
+    material = entry.get("material_version")
+    if material:
+        latest = material["current_id"]
+        status = ("快照未记录当前版本" if not latest else "仍是当前版本" if latest == entry["id"] else "已有其他版本")
+        parts.append(fields([("引用的材料版本", material["revision"]), ("截至导出时", status)]))
+    human = entry.get("human")
+    if human:
+        for title, revision in (("当时引用的人工修订", human["cited"]), ("本次导出时的人工修订", human["current"])):
+            if revision:
+                parts.append(f'<p><strong>{title}</strong> · {source_link("task_revision", revision["id"])}</p>')
+                parts.append(fields([("版本", revision["revision"]), ("状态", revision["state"]),
+                                     ("修订时间", beijing(revision["changed_at"])), ("人工结果", revision["result_text"])]))
+                if revision["result_scope"]:
+                    parts.append(question_scope(revision["result_scope"]))
+            else:
+                parts.append(f'<p class="missing">{title}不可读</p>')
+        if human["current"]:
+            parts.append("<p>该任务已有新修订。</p>" if human["current"]["id"] != human["cited"]["id"]
+                         else "<p>引用版本与快照当前版本一致。</p>")
+    if "finding_evidence" in entry:
+        parts.extend(["<h5>被引用发现的原范围与依据</h5>", question_scope(entry["finding_scope"]), "<ul>",
+                      *(question_evidence(e, source_link) for e in entry["finding_evidence"]), "</ul>"])
+    return "".join([*parts, "</details></li>"])
+
+
+def render_uncited_query_fields(fields, source_link):
+    records = {}
+    for field in fields:
+        row = field.get("row")
+        key = (row["receipt"], row["index"]) if row else None
+        records.setdefault(key, []).append(field)
+    parts = [f'<details class="citation-review"><summary>核对漏引的查询字段（{len(fields)} 处）</summary>']
+    for key, candidates in records.items():
+        if key is not None:
+            parts.append(source_link("review_query_row", key))
+        parts.append("<ul>")
+        for field in candidates:
+            parts.append(f'<li data-review-field="{esc(field["name"])}"><code>{esc(field["name"])}</code> · ')
+            if "row" in field:
+                parts.extend([f'<code>{esc(field["row"]["field_path"])}</code>', raw("查看待核原值", field["value"])])
+                if "projected_value" in field:
+                    parts.append(raw("查看模型所见的分类名称", field["projected_value"]))
+            else:
+                parts.append('<span class="missing">查询原字段无法核验</span>')
+            parts.append("</li>")
+        parts.append("</ul>")
+    return "".join([*parts, "</details>"])
+
+
+def render_answer_statement(statement, source_link):
+    groups = {}
+    for index, entry in enumerate(statement["refs"]):
+        row = entry.get("query_row")
+        if row:
+            origin = ("cited_query_row" if row.get("relation") == "cited_field" else "query_row",
+                      (row["receipt"], row["index"]))
+        elif entry.get("available") and entry.get("type") == "alert_material":
+            origin = ("alert_material", entry["id"])
+        else:
+            origin = ("single", index)
+        scope = json.dumps([entry.get("scope"), entry.get("alert_ids")], sort_keys=True)
+        key = (*origin, entry["direction"], entry.get("role"), scope)
+        groups.setdefault(key, []).append(entry)
+    anchor = esc(statement["anchor"]) if statement.get("anchor") else ""
+    element_id = f' id="{anchor}"' if anchor else ""
+    parts = [f'<div class="answer-statement"{element_id}><p>{esc(statement["text"])}</p>']
+    if "state" in statement:
+        state = "待核" if statement["state"] == "unresolved" else "有依据的判断"
+        support = sum(e["direction"] == "支持" for e in statement["refs"])
+        counter = sum(e["direction"] == "反证" for e in statement["refs"])
+        if statement.get("uncited_query_fields"):
+            state = "模型判断有依据，引用待核"
+        permalink = f' · <a href="#{anchor}">本句链接</a>' if anchor else ""
+        parts.append(f'<p class="quiet">{state} · 支持 {support} 项 · 反证 {counter} 项{permalink}</p>')
+        if statement.get("uncited_query_fields"):
+            parts.append(render_uncited_query_fields(statement["uncited_query_fields"], source_link))
+    if groups:
+        parts.append("<ul>")
+        for (kind, identity, direction, _, _scope), entries in groups.items():
+            if len(entries) == 1:
+                parts.append(question_evidence(entries[0], source_link))
+                continue
+            label = "同一份告警材料" if kind == "alert_material" else "同一条查询记录"
+            parts.append(f'<li><details class="statement-source-group"><summary>{esc(direction)} · {label} · '
+                         f'{len(entries)} 个字段</summary>{source_link(kind, identity)}<ul>')
+            parts.extend(question_evidence(e, source_link, grouped=True) for e in entries)
+            parts.append("</ul></details></li>")
+        parts.append("</ul>")
+    else:
+        parts.append('<p class="quiet">本句未引用来源。</p>')
+    return "".join([*parts, "</div>"])
+
+
+def render_question_query(query, directory, *, brief=False):
+    labels = {"data": "查到记录", "empty": "成功查空", "failed": "查询失败", "not_queried": "未查询",
+              "unknown": "结果未知", "unverified": "回执待核"}
+    outcome = query["outcome"]
+    name = query.get("tool")
+    title = " · ".join([TOOLS.get(name, name or "直接查询"), labels[outcome]])
+    if query.get("reused"):
+        title += " · 复用已有回执"
+    if query.get("count") is not None:
+        title += f' · 已返回 {query["count"]} 行'
+    if query.get("truncated"):
+        title += " · 结果已截断"
+    parts = [f'<div data-query-outcome="{esc(outcome)}"><p><strong>{esc(title)}</strong>']
+    if query.get("request_id"):
+        parts.append(" · 查询请求 " + artifact_ref(query["request_id"], directory))
+    if query.get("receipt_id"):
+        parts.append(" · 原始返回 " + artifact_ref(query["receipt_id"], directory))
+    parts.append("</p>")
+    if query.get("gap"):
+        parts.append(f'<p class="missing">{esc(query["gap"])}</p>')
+    if not brief:
+        if query.get("handoff_id"):
+            reason = query.get("handoff_reason")
+            explanation = {"no_remaining_query_for_question": "本题已无可执行查询",
+                           "final_model_call_reserved": "剩余模型调用已留给整案收尾"}.get(reason, reason)
+            label = "本题待人工核实" + (" · " + explanation if explanation else "")
+            parts.append('<p data-query-handoff>' + esc(label) + ' · 深查交接记录 '
+                         + artifact_ref(query["handoff_id"], directory) + '</p>')
+        if query.get("step_state") and query["step_state"] != query.get("state"):
+            parts.append(fields([("查询步骤状态", STATES.get(query["step_state"], query["step_state"]))]))
+        if query.get("route_id"):
+            parts.append(f'<p>派发记录 {artifact_ref(query["route_id"], directory)} '
+                         f'<code>{esc(query["route_path"])}</code></p>')
+        if query.get("reason"):
+            parts.append(fields([("执行原因", query["reason"])]))
+        if query.get("members"):
+            parts.append(fields([("查询绑定的成员", "、".join(query["members"]))]))
+        if query.get("first_row"):
+            parts.append(raw("首条返回记录的业务字段", query["first_row"]))
+    return "".join([*parts, "</div>"])
+
+
+def final_answer_gap(gap, directory):
+    states = {"unknown": "执行结果未知", "failed": "调用失败", "skipped": "未调用", "completed": "调用完成"}
+    status = states.get(gap["state"], "执行状态未记录")
+    reason = f' · {esc(gap["reason"])}' if gap.get("reason") else ""
+    return (f'<p class="missing" data-final-answer-gap>收尾阶段未签收本题回答。{status}{reason} · '
+            f'签收回执 {artifact_ref(gap["receipt"], directory)}</p>')
+
+
+def render_questions(data, directory, run_ids, snapshot_at, *, question_links=None):
+    cases = data.get("cases", [])
+    if len(cases) != 1:
+        return ""
+    case = cases[0]
+    snapshot = CaseQuestions(data, case)
+    records = {}
+    query_rows = {}
+
+    def source_link(kind, identity):
+        if kind == "artifact":
+            return artifact_ref(identity, directory)
+        if kind in {"query_row", "cited_query_row", "review_query_row"}:
+            receipt, index = identity
+            anchor = "query-row-" + question_anchor(snapshot.tenant, case["id"], receipt, index).removeprefix("question-")
+            query_rows[anchor] = (receipt, index)
+            label = {"query_row": "打开本题查询的原始返回行", "cited_query_row": "打开前序引用字段的原始返回行",
+                     "review_query_row": "打开待核字段的原始返回行"}[kind]
+            return f'<a href="#{esc(anchor)}">{label} <code>$.rows[{index}]</code></a>'
+        table = {"result": "results", "task_revision": "task_revisions", "alert_material": "alert_materials"}[kind]
+        row = snapshot.tables[table].get(identity)
+        if not row or row.get("case_id", case["id"]) != case["id"]:
+            return '<span class="missing">此快照缺少原件</span>'
+        anchor = "source-" + question_anchor(snapshot.tenant, case["id"], table, identity).removeprefix("question-")
+        records[anchor] = row
+        return f'<a href="#{anchor}">{esc(identity)}</a>'
+
+    runs = sorted(data.get("runs", []), key=lambda r: (r.get("started_at") or r.get("requested_at") or "", r["id"]), reverse=True)
+    views = snapshot.runs(runs)
+    if not views:
+        return ""
+    parts = ['<section id="case-questions"><h2>按原题查阅各轮记录</h2>']
+    if snapshot_at:
+        parts.append(f'<p>资料截至 {esc(beijing(snapshot_at))}（北京时间）。</p>')
+    for view in views:
+        rid = view["run"]
+        parts.append(f'<h3>调查轮次 <a href="#{run_ids[rid]}">{esc(rid)}</a></h3>')
+        delta = view.get("membership")
+        if delta is not None:
+            if delta["added"] or delta["removed"]:
+                parts.append(fields([("该轮至导出时的案件新增成员", "、".join(delta["added"]) or "无"),
+                                     ("该轮至导出时的案件移出成员", "、".join(delta["removed"]) or "无")]))
+            else:
+                parts.append('<p class="quiet">该轮至导出时，案件成员相同。</p>')
+        for gap in view["gaps"]:
+            parts.append(f'<p class="missing">{esc(gap)} · 本轮输入 {artifact_ref(view["manifest"], directory)}</p>')
+        if conclusion := view.get("conclusion"):
+            anchor = esc(conclusion["anchor"])
+            parts.append(f'<details class="record" id="{anchor}"><summary>整案结论及逐句依据</summary>')
+            for item in conclusion["answers"]:
+                parts.append(f'<p><a href="#{anchor}">结论链接</a> · 签收回执 {source_link("artifact", item["receipt"])} · '
+                             f'原答 {source_link("artifact", item["source"]["id"])} <code>$.conclusion</code></p>')
+                parts.extend(render_answer_statement(s, source_link) for s in item["statements"])
+                parts.append(fields([("结论待核或限制", v) for v in item["fields"].get("limitations", [])]))
+            parts.extend(f'<p class="missing">{esc(gap)}</p>' for gap in conclusion["gaps"])
+            parts.append("</details>")
+        for q in view["questions"]:
+            if question_links is not None:
+                source = q["source"]
+                question_links[rid, source["id"], source["path"], q["key"]] = q["anchor"]
+            parts += [(f'<details class="record" id="{q["anchor"]}" data-guide-question="{esc(q["key"])}"'
+                       f' data-run-id="{esc(rid)}"><summary>{esc(q["text"] or q["key"])}</summary>'),
+                      (f'<p><a href="#{q["anchor"]}">本题链接</a> · 冻结原题 {artifact_ref(q["source"]["id"], directory)} '
+                       f'<code>{esc(q["source"]["path"])}</code></p>'),
+                      fields([("原问题键", q["key"]), ("冻结时状态", q["state"])]), question_scope(q["scope"]),
+                      fields([("取证要求", v) for v in q["requirements"]] + [("原题限制", v) for v in q["limitations"]])]
+            relations = [("接续的原问题", q["origin"])] if "origin" in q else []
+            relations.extend(("接续本题的后轮问题", other) for other in q.get("continued_by", []))
+            for label, other in relations:
+                parts.append(f'<p>{label} · <a href="#{esc(other["anchor"])}">{esc(other["text"])}'
+                             f'（轮次 {esc(other["run"])}）</a></p>')
+                if other.get("queries"):
+                    parts.append("<h4>该后轮的直接查询</h4>")
+                    parts.extend(render_question_query(query, directory, brief=True) for query in other["queries"])
+                if "final_answer_gap" in other:
+                    parts.append(final_answer_gap(other["final_answer_gap"], directory))
+            parts.append("<h4>本题在该轮的直接查询</h4>")
+            if q["queries"]:
+                parts.extend(render_question_query(query, directory) for query in q["queries"])
+            else:
+                parts.append('<p class="quiet">此快照未见本题可核对的直接查询记录。</p>')
+            if q.get("deep_queries"):
+                parts.append("<h4>本题深查发起的查询</h4>")
+                parts.extend(render_question_query(query, directory) for query in q["deep_queries"])
+            for title, items in (("已保存回答", q["answers"]), ("本题补查建议", q["followups"])):
+                parts.append(f'<h4>{title}</h4>')
+                if items is q["answers"] and "final_answer_gap" in q:
+                    parts.append(final_answer_gap(q["final_answer_gap"], directory))
+                if not items:
+                    parts.append('<p class="quiet">该题未查到关联记录。</p>')
+                for item in items:
+                    loc = item["source"]
+                    kind = "result" if item.get("result_id") else "artifact"
+                    parts.append(f'<p><strong>{esc(item["stage"])}</strong> · {source_link(kind, loc["id"])} '
+                                 f'<code>{esc(loc["path"])}</code></p>')
+                    labels = {"state": "状态", "answer": "回答", "text": "回答", "objective": "补查目标",
+                              "mode": "建议方式", "required_evidence": "待核材料", "limitations": "限制及待核事项",
+                              "alternatives": "其他可能解释"}
+                    parts.append(fields([(labels[k], "、".join(v) if isinstance(v, list) else v)
+                                         for k, v in item["fields"].items() if v is not None and v != []
+                                         and not (k == "text" and "statements" in item)]))
+                    if "scope" in item:
+                        parts.append(question_scope(item["scope"]))
+                    if item.get("receipt"):
+                        parts.append(f'<p>签收回执 {source_link("artifact", item["receipt"])} · 原答 '
+                                     f'<code>{esc(item["original_path"])}</code> 字符区间 {esc(item["span"])}</p>')
+                    if item.get("gap"):
+                        parts.append(f'<p class="quiet">{esc(item["gap"])}</p>')
+                    if "statements" in item:
+                        parts.extend(render_answer_statement(statement, source_link) for statement in item["statements"])
+                    elif item["refs"]:
+                        parts.append("<ul>" + "".join(question_evidence(e, source_link) for e in item["refs"]) + "</ul>")
+                    else:
+                        parts.append('<p class="quiet">该项未保存可对应的依据。</p>')
+            parts.extend(f'<p class="missing">{esc(gap)}</p>' for gap in q["gaps"])
+            parts.append("</details>")
+    if query_rows:
+        parts.append("<h3>可回查的查询原始行</h3>")
+        for anchor, (receipt, index) in query_rows.items():
+            record = snapshot.artifact(receipt)["rows"][index]
+            parts.append(f'<details class="record" id="{esc(anchor)}"><summary>查询原始行 '
+                         f'<code>$.rows[{index}]</code> · {esc(receipt)}</summary>'
+                         f'<p>完整查询回执 {artifact_ref(receipt, directory)}</p>'
+                         f'<pre>{esc(json.dumps(record, ensure_ascii=False, indent=2))}</pre></details>')
+    if records:
+        parts.append("<h3>本页引用的原记录</h3>")
+        for anchor, row in records.items():
+            parts.append(f'<details class="record" id="{anchor}"><summary>{esc(row["id"])}</summary>'
+                         f'<pre>{esc(json.dumps(row, ensure_ascii=False, indent=2))}</pre></details>')
+    return "".join([*parts, "</section>"])
+
+
+def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: dict, logs=None, subjects=(), snapshot_at=None) -> str:
     """Use only the supplied snapshot. Links reference local, generated numeric anchors."""
     artifacts = data.get("artifacts", [])
     directory = {f["id"]: (i, f) for i, f in enumerate(artifacts)}
@@ -488,18 +949,45 @@ def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: 
     run_ids = {r["id"]: f"run-{i}" for i, r in enumerate(data.get("runs", []))}
     step_ids = {s["id"]: f"step-{i}" for i, s in enumerate(data.get("run_steps", []))}
     titles = {r["id"]: r.get("title") for table in ("alerts", "incidents", "cases") for r in data.get(table, [])}
+    question_links = {}
+    questions_html = render_questions(data, directory, run_ids, snapshot_at, question_links=question_links)
+    memory, memory_html = None, ""
+    if len(data.get("cases", ())) == 1:
+        invalid = False
+        try:
+            receipts = extras.get("receipts")
+            reviews = receipts.get("hindsight-review") if isinstance(receipts, dict) else None
+            memory = memory_view(data, offline_reviews=reviews)
+        except ValueError:
+            invalid = True
+        memory_html = render_memory(
+            memory, invalid=invalid, directory=directory,
+            question_links=question_links, time_label=beijing, render_scope=question_scope,
+        )
+    memory_nav = ""
+    if memory:
+        if memory.get("war_room"):
+            memory_nav += '<a href="#memory-war-room">War Room</a>'
+        memory_nav += '<a href="#memory-changes">本次变化</a><a href="#memory-current">当前记忆</a>'
     view = ['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width,initial-scale=1">',
-            (f'<title>{esc(title)} · 调查执行明细</title><style>{STYLE}{INSPECTOR_STYLE}</style>'
+            (f'<title>{esc(title)} · 调查执行明细</title><style>{STYLE}{INSPECTOR_STYLE}{ASSESSMENT_STYLE}'
+             f'{OVERVIEW_STYLE}{MEMORY_STYLE}</style>'
              '</head><body><main class="workbench-detail">'),
             f'<header><p class="quiet">{esc(batch)} · {esc(key)}</p><h1>{esc(title)}</h1>',
             "".join(f'<p class="quiet">Case ID <code>{esc(row["id"])}</code></p>' for row in data.get("cases", ())),
             '<p class="quiet">执行时间为北京时间（UTC+8）。</p>',
-            '<div class="subject-links">' + "".join(
+            '<div class="subject-links">' + memory_nav + ('<a href="#case-results">当前判断</a>' if data.get("cases") else "") +
+            '<a href="#flow-map">逐轮步骤</a><a href="#execution-records">输入输出</a><a href="#artifacts">工件原件</a>'
+            '</div></header>',
+            case_overview(data, modules, steps_by_run, run_ids, memory=memory),
+            memory_html,
+            '<details class="subject-list"><summary>关联告警与事件</summary><div class="subject-links">' + "".join(
                 f'<a href="../{esc(s["detail"])}" target="_blank" rel="noopener">'
                 f'{"告警" if s["kind"] == "alert" else "事件"} · {esc(s["title"])}</a>' for s in subjects
-            ) + '</div></header>',
+            ) + '</div></details>' if subjects else '',
             recent_files(logs),
+            questions_html,
             flow_map(modules, by_run, steps_by_run, directory, run_ids, step_ids, titles),
             '<section id="execution-records"><h2>各轮执行的输入与输出</h2>',
             '<p class="quiet">一轮执行对应一次分诊、诊断或调查；一轮里面可以有多个步骤。</p>']
@@ -511,15 +999,16 @@ def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: 
             view.append('<p class="quiet">未记录此类 Run。</p>')
         for run in sorted(modules[kind], key=lambda r: (r.get("requested_at") or "", r["id"])):
             view.append(render_run(run, steps_by_run[run["id"]], by_step, by_run[run["id"]], directory, titles,
-                                   run_ids[run["id"]], step_ids, data))
-    view.extend(["</section>", outcome(data, directory), f'<section id="artifacts"><h2>工件原件（{len(artifacts)}）</h2>',
+                                   run_ids, step_ids, data))
+    view.extend(["</section>", outcome(data, directory, extras.get("input_freshness")), f'<section id="artifacts"><h2>工件原件（{len(artifacts)}）</h2>',
                  ('<p>工件是处理时实际保存的一份材料，例如发给模型的请求、模型原答或错误回执。'
                   '上面步骤中展开的输入或输出与这里同 ID 的原件是同一份。</p>')])
     for i, f in enumerate(artifacts):
         label = f'{f.get("kind")} · {f["id"]}'
         body = esc(json.dumps(f, ensure_ascii=False, indent=2, allow_nan=False))
         view.append(f'<details id="artifact-{i}" class="record" data-record-kind="artifact" data-record-id="{esc(f["id"])}"'
-                    f' data-run-id="{esc(f.get("run_id") or "")}" data-step-id="{esc(f.get("step_id") or "")}">'
+                    f' data-run-id="{esc(f.get("run_id") or "")}" data-step-id="{esc(f.get("step_id") or "")}"'
+                    f' data-schema-version="{esc(f.get("schema_version") or "")}">'
                     f'<summary>{esc(label)}</summary><pre data-record-json>{body}</pre></details>')
     if not artifacts:
         view.append('<p class="quiet">未记录工件。</p>')
@@ -527,17 +1016,20 @@ def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: 
                 '<p>按表核对告警、事件、已发布的诊断和案件判断。每轮及每步的状态行可在上方的执行记录里查看。</p>')
     for table, rows in data.items():
         if table not in {"runs", "run_steps", "artifacts"}:
-            view.append(raw(f"{table}（{len(rows)}）", rows))
+            section = raw(f"{table}（{len(rows)}）", rows)
+            view.append(f'<div id="knowledge-material-records">{section}</div>' if table == "alert_materials" else section)
     orphan_steps = [s for s in data.get("run_steps", []) if s.get("run_id") not in run_ids]
     if orphan_steps:
         view.append(raw("未找到所属 Run 的步骤", orphan_steps))
     view.append("</section>")
-    if extras:
-        view.append(test_materials(extras))
+    materials = {k: v for k, v in extras.items() if k != "input_freshness"}
+    if materials:
+        view.append(test_materials(materials))
     config = json.loads(Path(__file__).with_name("processing_audit_view.json").read_text())
     if not isinstance(config.get("preview_characters"), int) or config["preview_characters"] <= 0:
         raise ValueError("preview_characters must be a positive integer")
-    payload = {"config": config, "runs": {r["id"]: run_delivery(r, data) for r in data.get("runs", [])}}
+    payload = {"config": config, "runs": {r["id"]: run_delivery(r, data) for r in data.get("runs", [])},
+               "knowledge_outputs": knowledge_outputs(artifacts, data.get("run_steps", []))}
     view.append('<script type="application/json" id="inspector-data">' +
                 json.dumps(payload, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c") + '</script>')
     # Native anchors retain a working target even in a script-disabled iframe.
@@ -545,7 +1037,7 @@ def render_case_detail(*, key: str, title: str, batch: str, data: dict, extras: 
 document.addEventListener("toggle", event => {
     const panel = event.target;
     if (!panel.matches("details.step-artifact") || !panel.open || panel.querySelector("pre")) return;
-    const source = document.getElementById(panel.dataset.target).querySelector("pre");
+    const source = document.getElementById(panel.dataset.target).querySelector(":scope > pre[data-record-json]");
     panel.querySelector("summary").after(source.cloneNode(true));
 }, true);
 const flow = document.getElementById("flow-map");
@@ -569,10 +1061,22 @@ flow.addEventListener("change", event => {
     const choice = event.target.closest("[data-choice]");
     if (choice) choose(choice.dataset.choice);
 });
+document.getElementById("case-path")?.addEventListener("click", event => {
+    const link = event.target.closest("a[data-path-run]");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const panel = [...flow.querySelectorAll("[data-path-target]")].find(p => p.dataset.pathTarget === link.hash.slice(1));
+    if (!panel) return;
+    const select = flow.querySelector('option[value="' + panel.id + '"]').parentElement;
+    select.value = panel.id;
+    choose(select.closest("[data-choice]").dataset.choice);
+    event.preventDefault();
+    location.hash = "flow-map";
+    flow.scrollIntoView({block: "start"});
+});
 function showRecord() {
     const id = location.hash.slice(1);
-    if (!/^(artifact|step|run)-[0-9]+$/.test(id)) return;
-    const record = document.getElementById(id);
+    if (!/^(?:(?:artifact|step|run|result|adoption|memory-basis|memory-change|memory-question)-[0-9]+|(?:memory-batch|feedback-frozen|feedback-current)-[0-9]+-[0-9]+|(?:question|conclusion|statement|source|query-row)-[a-f0-9]{64}|knowledge-[0-9a-f-]{36}-[0-9]+)$/.test(id)) return;
+    const record = document.getElementById(id) || knowledgeTextTarget(id);
     if (!record) return;
     for (let el = record; el; el = el.parentElement) {
         if (el.tagName === "DETAILS") el.open = true;
@@ -584,6 +1088,5 @@ document.addEventListener("click", event => {
     const link = event.target.closest("a[href^='#']");
     if (link && !event.defaultPrevented && link.hash === location.hash) showRecord();
 });
-showRecord();
-""" + INSPECTOR_SCRIPT + "</script></body></html>")
+""" + INSPECTOR_SCRIPT + "\nshowRecord();</script></body></html>")
     return "".join(view)

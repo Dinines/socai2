@@ -164,8 +164,7 @@ def test_conflict_requires_each_findings_original_support_including_partial(samp
         receive = lambda text: adapter.parse(text, prepared, context, {})
         review = adapter.CaseReview(prepared, context, {})
     else:
-        answer = followup.final_answer(prepared, context, comparison)
-        answer["analysis"] = analysis
+        answer = followup.final_answer(prepared, context, comparison, analysis=analysis)
         fmt = outputs.final_format(prepared, context, comparison)
         receive = lambda text: outputs.parse_final(text, prepared, context, comparison)
         review = outputs.FinalReview(prepared, context, comparison)

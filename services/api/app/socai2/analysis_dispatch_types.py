@@ -7,10 +7,13 @@ import ssl
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 import httpx
+
+if TYPE_CHECKING:
+    from .investigation_activity_trigger import ActivityInput
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,7 @@ class Material:
     capacity_changed: bool = False
     unchanged_from_attempt_id: UUID | None = None
     unchanged_from_stopped_task_id: UUID | None = None
+    activity: "ActivityInput | None" = None
 
 
 @dataclass(frozen=True)

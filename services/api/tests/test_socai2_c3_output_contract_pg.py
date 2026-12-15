@@ -61,8 +61,7 @@ class Gateway:
             assert prior["ref"]["role"] == "prior_analysis"
             assert [f["statement"] for f in prior["value"]["findings"]] == [f["statement"] for f in original["findings"]]
             comparison = request["followup_boundary"]["program_metadata"]["comparison"]
-            answer = final_answer(request, context, comparison)
-            answer["analysis"] = with_findings(request, context, 5)
+            answer = final_answer(request, context, comparison, analysis=with_findings(request, context, 5))
         Draft202012Validator(body["response_format"]["json_schema"]["schema"]).validate(answer)
         reply = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer, ensure_ascii=False)}}],
             "usage": {"prompt_tokens": 200, "completion_tokens": 200, "total_tokens": 400}}

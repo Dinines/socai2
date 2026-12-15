@@ -1,0 +1,31 @@
+# Optional overlay, after the existing dispatcher history mounts. No other service.
+services:
+  dispatcher:
+    environment:
+      SOCAI2_INVESTIGATION_HISTORY_SCHEDULE: /etc/history-maintenance/schedule.json
+    volumes:
+      - type: bind
+        source: ${SCHEDULE_PROFILE:?select a private schedule file}
+        target: /etc/history-maintenance/schedule.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SCHEDULE_CONTROLLER:?select the installed history-reference/schedule.py}
+        target: /app/schedule.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SCHEDULE_PREVIOUS_RECEIPT:?select the accepted receipt}
+        target: /etc/history-maintenance/index.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SCHEDULE_READY:?select the approved readiness receipt}
+        target: /etc/history-maintenance/ready
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SCHEDULE_STATE:?select the dedicated persistent state directory}
+        target: /run/history-maintenance
+        read_only: false
+        bind: {create_host_path: false}

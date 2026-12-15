@@ -71,7 +71,11 @@ def test_case_detail_links_preserve_frozen_comparison(monkeypatch, context):
                     f"/api/v1/socai2/cases/{cid}/runs/{previous_id}" if previous_id else None)
                 assert value.pop("comparison_result_url") == (
                     f"/api/v1/socai2/cases/{cid}/results/{comparison_result}" if comparison_result else None)
-                assert value == body
+                expected = copy.deepcopy(body)
+                if suffix.startswith("results/"):
+                    # This archived example predates the nullable Result verdict.
+                    expected["result"].setdefault("business_verdict", None)
+                assert value == expected
         assert (run, result) == snapshots, "HTTP must not modify core comparison or content"
         assert (core_run, core_result) == core_snapshots
         assert calls == [("run", TENANT, UUID(cid), UUID(rid)),

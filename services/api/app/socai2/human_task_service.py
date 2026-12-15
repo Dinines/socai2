@@ -1,12 +1,11 @@
 """Versioned human feedback on existing tasks/task_revisions; Case -> Task locks."""
-from uuid import uuid4, uuid5
-
-from sqlalchemy import func, insert, null, select, update
+from uuid import UUID, uuid4, uuid5
 
 from app.models import socai2 as m
+from sqlalchemy import func, insert, null, select, update
 
 from .baseline_context import reference
-from .baseline_store import A, C, StoreError, digest
+from .baseline_store import ACT, TGT, A, C, StoreError, digest
 from .case_contracts import project
 from .case_service import USERS, CaseService
 from .human_task_contracts import (
@@ -17,14 +16,64 @@ from .human_task_contracts import (
     TaskView,
 )
 from .human_task_sources import source_role
+from .investigation_assignees import assignees
+from .investigation_memory import _question
+from .investigation_memory_store import read_memory
 
 T, V = m.Tasks.__table__, m.TaskRevisions.__table__
 M, F, R, O = m.AlertMaterials.__table__, m.Artifacts.__table__, m.Results.__table__, m.AlertObjects.__table__
 
 
-def task_view(task, revision):
-    return TaskView(**{k: task[k] for k in TaskView.model_fields if k != "current"},
-        current=project(TaskRevisionView, revision))
+def task_view(task, revision, source=None):
+    return TaskView(**{k: task[k] for k in TaskView.model_fields if k in task},
+        current=project(TaskRevisionView, revision), **(source or {}))
+
+
+async def _question_sources(store, case_id, ids):
+    """One lookup per page. Later edits cannot replace the creation target."""
+    if not ids:
+        return {}
+    query = select(TGT.c.task_id, TGT.c.after_value).join(
+        ACT, (ACT.c.tenant_id == TGT.c.tenant_id) & (ACT.c.id == TGT.c.activity_id)
+    ).where(*store.where(TGT, TGT.c.task_id.in_(ids), TGT.c.result_state == "succeeded"),
+            ACT.c.subject_case_id == case_id, ACT.c.action == "human_task_created")
+    sources = {}
+    for tid, target in await store.db.execute(query):
+        if not target or ("origin_question_id" not in target and "origin_question_version" not in target):
+            continue
+        version = target.get("origin_question_version")
+        try:
+            qid = UUID(target["origin_question_id"])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise StoreError("task_question_origin_invalid") from None
+        if type(version) is not int or version < 1 or tid in sources:
+            raise StoreError("task_question_origin_invalid")
+        sources[tid] = {"origin_question_id": qid, "origin_question_version": version}
+    return sources
+
+
+async def _question_source(store, case_id, case, request, actor, old_task, old):
+    if old_task:
+        tid = old_task["id"]
+        source = (await _question_sources(store, case_id, [tid])).get(tid)
+        if not source or old["assignee_id"] == request.assignee_id:
+            return source
+    elif request.origin_question_id is None:
+        return None
+    else:
+        if case["handling_status"] == "resolved":
+            raise StoreError("resolved_case_memory_read_only")
+        question = _question(await read_memory(store, case_id), request.origin_question_id)
+        if question.version != request.expected_question_version:
+            raise StoreError("memory_version_conflict")
+        source = {"origin_question_id": question.question_id, "origin_question_version": question.version}
+    if request.assignee_id is None:
+        raise StoreError("task_assignee_required", 422)
+    if request.assignee_id != actor.user_id:
+        choices = await assignees(store, actor.user_id, selected=request.assignee_id)
+        if request.assignee_id not in {option.user_id for option in choices}:
+            raise StoreError("memory_assignee_not_found", 404)
+    return source
 
 
 class HumanTaskService(CaseService):
@@ -76,7 +125,12 @@ class HumanTaskService(CaseService):
         creating = task_id is None
         tid = task_id or uuid5(case_id, "socai2.human-task:" + str(request.operation_key))
         action = "human_task_created" if creating else "human_task_updated"
-        intent = digest({"task_id": str(tid), "actor": str(actor.user_id), "request": request.model_dump(mode="json")})
+        payload = request.model_dump(mode="json")
+        if creating and request.origin_question_id is None:
+            # Preserve hashes of existing ordinary tasks, including result/finding origins.
+            payload.pop("origin_question_id")
+            payload.pop("expected_question_version")
+        intent = digest({"task_id": str(tid), "actor": str(actor.user_id), "request": payload})
         async with self.transaction(tenant_id) as store:
             await self.actor(store, actor)
             case = await store.case(case_id)
@@ -91,6 +145,7 @@ class HumanTaskService(CaseService):
             old = None if creating else await self.revision(store, case_id, tid, old_task["current_revision_id"])
             if old_task and old_task["row_version"] != request.expected_row_version:
                 raise StoreError("task_row_version_conflict")
+            source = await _question_source(store, case_id, case, request, actor, old_task, old)
             if request.assignee_id is not None and not await store.one(select(USERS.c.id).where(
                     USERS.c.id == request.assignee_id, USERS.c.tenant_id == tenant_id)):
                 raise StoreError("task_assignee_not_in_tenant", 422)
@@ -101,7 +156,6 @@ class HumanTaskService(CaseService):
                 if request.origin_finding_id is not None and request.origin_finding_id not in {f["id"] for f in origin["findings"]}:
                     raise StoreError("task_origin_finding_not_found", 422)
             fields = {key: getattr(request, key) for key in TaskFields.model_fields}
-            payload = request.model_dump(mode="json")
             # Metadata-only edits keep immutable confirmed scope and completion.
             # Re-entering completed state or changing feedback re-attests it now.
             feedback_same = old is not None and all(payload[k] == old[k] for k in ("result_text", "result_scope"))
@@ -117,7 +171,7 @@ class HumanTaskService(CaseService):
             fields["result_scope"] = payload["result_scope"]
             unchanged = old is not None and all(fields[k] == old[k] for k in TaskFields.model_fields)
             if unchanged:
-                out = TaskMutation(task=task_view(old_task, old), changed=False)
+                out = TaskMutation(task=task_view(old_task, old, source), changed=False)
             else:
                 now, revision_id = await store.now(), uuid4()
                 completed_at = completed_by = None
@@ -142,18 +196,23 @@ class HumanTaskService(CaseService):
                 await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
                     business_updated_at=now, row_version=C.c.row_version+1))
                 out = TaskMutation(task=task_view(await self.task(store, case_id, tid),
-                    await self.revision(store, case_id, tid, revision_id)), changed=True)
+                    await self.revision(store, case_id, tid, revision_id), source), changed=True)
+            target = {"revision_id": str(out.task.current_revision_id), "state": out.task.current.state, "changed": out.changed}
+            if creating and source:
+                target.update(origin_question_id=str(source["origin_question_id"]),
+                              origin_question_version=source["origin_question_version"])
             await store.event(case_id, request.operation_key, actor.snapshot(), action,
                 {"request_hash": intent, "outcome": out.model_dump(mode="json")},
                 [("task_id", tid, {"revision_id": str(old["id"])} if old else None,
-                  {"revision_id": str(out.task.current_revision_id), "state": out.task.current.state, "changed": out.changed})])
+                  target)])
             return out
 
     async def read(self, tenant_id, case_id, task_id):
         async with self.transaction(tenant_id, readonly=True) as store:
             await store.case(case_id, lock=False)
             task = await self.task(store, case_id, task_id)
-            return task_view(task, await self.revision(store, case_id, task_id, task["current_revision_id"]))
+            source = (await _question_sources(store, case_id, [task_id])).get(task_id)
+            return task_view(task, await self.revision(store, case_id, task_id, task["current_revision_id"]), source)
 
     async def list(self, tenant_id, case_id, *, limit=20, offset=0):
         async with self.transaction(tenant_id, readonly=True) as store:
@@ -161,7 +220,9 @@ class HumanTaskService(CaseService):
             total = (await store.db.execute(select(func.count()).select_from(T).where(*store.where(T, T.c.case_id == case_id)))).scalar_one()
             tasks = (await store.db.execute(select(T).where(*store.where(T, T.c.case_id == case_id))
                 .order_by(T.c.created_at.desc(), T.c.id).limit(limit).offset(offset))).mappings().all()
-            items = [task_view(t, await self.revision(store, case_id, t["id"], t["current_revision_id"])) for t in tasks]
+            sources = await _question_sources(store, case_id, [t["id"] for t in tasks])
+            items = [task_view(t, await self.revision(store, case_id, t["id"], t["current_revision_id"]),
+                               sources.get(t["id"])) for t in tasks]
             return {"items": items, "total": total, "next_offset": offset+len(items) if offset+len(items) < total else None}
 
     async def revisions(self, tenant_id, case_id, task_id, *, limit=20, offset=0):

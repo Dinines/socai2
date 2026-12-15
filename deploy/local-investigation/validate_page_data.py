@@ -67,7 +67,7 @@ async def seed(service, batch):
             entries = []
             for i, (aid, mid) in enumerate(zip(aids, mids)):
                 threat = {"namespace": "synthetic.validation", "key": "shared-threat", "label": "合成威胁记录"}
-                raw = {"record_kind": "synthetic_page_data", "event": "材料记录 " + str(i+1),
+                raw = {"ocsf_event": {"process": {"name": "fixture-process"}},
                     "evidence": {"verdict": verdict or "unknown", "threat": threat}, "alternative_verdict": "clean"}
                 await store.db.execute(insert(a).values(id=aid, tenant_id=TEN, source_namespace="synthetic.page-data.v1",
                     source_identity_key=str(aid), title=f"{label} · 合成材料 {i+1}", event_time=now, event_time_source="source",
@@ -82,7 +82,7 @@ async def seed(service, batch):
                     "source_path": path, "row_keys": [], "role": role}
                 entries.append({"evidence_id": "synthetic:"+str(uuid4()), "title": f"{label}证据 {i+1}",
                     "type": "合成原始材料", "alert_ids": [str(aid)], "object_keys": [],
-                    "source_refs": [ref("/raw_json/event", "observation")], "verdict": verdict or "unknown",
+                    "source_refs": [ref("/raw_json/ocsf_event/process/name", "observation")], "verdict": verdict or "unknown",
                     "verdict_sources": [] if verdict in {None, "unknown"} else [ref("/raw_json/evidence/verdict", "source_label")],
                     "threat": {**threat, "source_refs": [ref("/raw_json/evidence/threat", "source_label")]} if verdict else None,
                     "remediation": None, "state": "active"})

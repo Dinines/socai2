@@ -1,5 +1,7 @@
 # 新增调查 Tool 的接入与流程验证指南
 
+当前服务端的告警分诊、事件诊断与 Case 工具入口见[调查工具清单与接入设计](../../openspec/changes/complete-socai2-investigation-chain/investigation-tools-audit-20261203.md)。其中列出 C2 背景查询、C3/Deep 可选能力、C4 执行与回读，以及文件观测工具的接入方案。下文记录 2026 年 10 月的 Agents、F3 和模拟产品 HTTP 路径，适用于对应版本的接入示例。
+
 **2026-10-28实现例子：** 当前Case已接通[来源绑定的产品主机详情](../handoff/history/2026-11-14-investigation-cleanup/documents/docs/investigation/product-host-tool-20261028.md)，包含实际schema、HTTP映射、Tool消息、证据及报告的直接验证。本指南下方的进程查询HTTP仍为假定接口示例，不是已实现的产品端点。
 
 2026-10-25。用户要的是指导后续新增 Tool 并验证整条调查流程的方法。本轮只保存接入步骤、具体接口例子和验收办法，不编写模拟服务/测试程序、不运行模型或业务调用。权限专项、压力、恢复、故障注入矩阵均不在本指南范围。

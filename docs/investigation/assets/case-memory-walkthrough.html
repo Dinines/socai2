@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>同一道题，四版记忆 · 调查 V2</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --font-size-base: 1rem;
+      --background: #fff;
+      --foreground: #1a1c1f;
+      --muted-foreground: #565e68;
+      --border: #d7dce2;
+      --secondary: #fff;
+      --primary: #1264b7;
+      --primary-foreground: #fff;
+      --viz-series-1: #339cff;
+      --viz-series-2: #f3883b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #181818;
+        --foreground: #fff;
+        --muted-foreground: #b9c0c8;
+        --border: #50565e;
+        --secondary: #2b2e32;
+        --primary: #83c3ff;
+        --primary-foreground: #101820;
+        --viz-series-1: #83c3ff;
+        --viz-series-2: #f59a56;
+      }
+    }
+    body {
+      margin: 0;
+      padding: clamp(1rem, 5vw, 3.5rem) 1rem;
+      background: var(--background);
+      color: var(--foreground);
+      font: var(--font-size-base)/1.5 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    }
+    main { max-width: 49rem; margin-inline: auto; }
+    h1 { margin: 0 0 .25rem; font-size: 1.25rem; font-weight: 500; line-height: 1.4; }
+    hr { margin: .75rem 0; border: 0; border-top: 1px solid var(--border); }
+    .text-muted { color: var(--muted-foreground); }
+    .text-small { font-size: .875rem; }
+    .viz-row, .viz-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .viz-row { gap: .25rem .75rem; }
+    .btn {
+      min-height: 2.25rem;
+      padding: .25rem .75rem;
+      border: 1px solid var(--border);
+      border-radius: 2rem;
+      background: var(--secondary);
+      color: inherit;
+      cursor: pointer;
+      font: inherit;
+      font-size: .875rem;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .btn[aria-pressed="true"] {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    @media (pointer: coarse), (max-width: 34rem) {
+      .btn { min-height: 2.75rem; }
+    }
+    @media (max-width: 34rem) {
+      .viz-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .scope { margin: .5rem 0 0; }
+    #case-memory-walk { --space:var(--font-size-base); }
+    #case-memory-walk .steps { margin-block:calc(.5 * var(--space)) var(--space); }
+    #case-memory-walk .route { display:grid; grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr) 56px minmax(0,1fr); align-items:start; }
+    #case-memory-walk .part { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; text-align:center; gap:calc(.5 * var(--space)); }
+    #case-memory-walk .drawing { width:100%; display:block; height:138px; }
+    #case-memory-walk .connector { width:100%; display:block; height:16px; margin-top:61px; color:color-mix(in srgb,var(--foreground) 60%,var(--background)); }
+    #case-memory-walk .vertical { display:none; }
+    #case-memory-walk .note { margin-top:var(--space); }
+    #case-memory-walk .cap {display:grid; gap:calc(.25 * var(--space));}
+    #case-memory-walk .cap > span:first-child {font-weight:500}
+    #case-memory-walk .cap > span { overflow-wrap:anywhere }
+    @media (max-width:calc(570px + 2rem)) {
+      #case-memory-walk .route {grid-template-columns:minmax(0,1fr)}
+      #case-memory-walk .part {grid-template-columns:42% minmax(0,1fr); text-align:left; gap:calc(1.15 * var(--space))}
+      #case-memory-walk .drawing {height:99px}
+      #case-memory-walk .connector {width:42%; height:28px; margin-top:0}
+      #case-memory-walk .vertical {display:inline}
+      #case-memory-walk .horizontal {display:none}
+    }
+  </style>
+</head>
+<body>
+<main>
+<div id="case-memory-walk" role="group" aria-label="同一宗调查，按顺序查看原题、材料和四个记忆版本">
+  <h1>同一道题，四版记忆</h1>
+  <div class="text-muted">案内告警记录的进程名称是否一致？</div>
+  <div class="steps">
+    <div class="viz-controls" role="group" aria-label="选择记忆版本">
+      <button type="button" class="btn" data-version="1" aria-pressed="false">1 登记原题</button>
+      <button type="button" class="btn" data-version="2" aria-pressed="false">2 确认首答</button>
+      <button type="button" class="btn" data-version="3" aria-pressed="true">3 新增告警</button>
+      <button type="button" class="btn" data-version="4" aria-pressed="false">4 复核新答</button>
+    </div>
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    <div class="route">
+      <div class="part">
+        <svg class="drawing" id="cw-records" role="img" aria-label="案内材料"></svg>
+        <div class="cap"><span id="cw-count"></span><span class="text-small text-muted" id="cw-names"></span></div>
+      </div>
+      <svg class="connector" aria-hidden="true" stroke="currentColor" stroke-width="1.5" fill="none">
+        <defs><marker id="cw-head" orient="auto" markerUnits="userSpaceOnUse" refX="8" refY="5" markerWidth="10" markerHeight="10"><path d="M1 1L8 5 1 9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+        <line class="horizontal" x1="1" y1="50%" x2="98%" y2="50%" marker-end="url(#cw-head)"/>
+        <line class="vertical" x1="50%" y1="1" x2="50%" y2="98%" marker-end="url(#cw-head)"/>
+      </svg>
+      <div class="part">
+        <svg class="drawing" id="cw-journal" role="img" aria-label="逐次保留的记忆"></svg>
+        <div class="cap"><span id="cw-state"></span><span class="text-small text-muted" id="cw-prior"></span></div>
+      </div>
+      <svg class="connector" aria-hidden="true" stroke="currentColor" stroke-width="1.5" fill="none">
+        <line class="horizontal" x1="1" y1="50%" x2="98%" y2="50%" marker-end="url(#cw-head)"/>
+        <line class="vertical" x1="50%" y1="1" x2="50%" y2="98%" marker-end="url(#cw-head)"/>
+      </svg>
+      <div class="part">
+        <svg class="drawing" id="cw-report" role="img" aria-label="阶段草稿"></svg>
+        <div class="cap"><span id="cw-draft"></span><span class="text-small text-muted" id="cw-use"></span></div>
+      </div>
+    </div>
+    <div class="note"><hr><div class="viz-row"><span class="text-muted">本次变化</span><span id="cw-change"></span></div></div>
+  </div>
+  <script>
+    (function(){
+      const root=document.getElementById('case-memory-walk');
+      const get=id=>root.querySelector('#cw-'+id);
+      const controls=[...root.querySelectorAll('[data-version]')];
+      const records=get('records'), journal=get('journal'), report=get('report');
+      const labels=[
+        ['记忆 1 · 未答','已固定两条原件','尚无阶段草稿','等待核查和复核','人工选题，系统登记原题'],
+        ['记忆 2 · 已确认','范围限定在最初两条','首答草稿','保留首轮引用','第一份候选经复核成为正式答复'],
+        ['记忆 3 · 旧答暂停','第 2 版仅供回查','待核草稿','当前答复留空','新增异名记录，原题需要重查'],
+        ['记忆 4 · 已复核','保留旧答和新增依据','复核后草稿','前两份草稿仍可查','复核三条依据，确认原题的新答复']
+      ];
+      const bg='var(--background)', ink='var(--foreground)', blue='var(--viz-series-1)', alt='var(--viz-series-2)';
+      const mix=(c,p)=>'color-mix(in srgb, '+c+' '+p+'%, var(--background))';
+      const edge=mix(ink,44), rule=mix(ink,20), side=mix(ink,6);
+      const element=(parent,tag,props={})=>{
+        const e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+        for(const [key,val] of Object.entries(props))e.setAttribute(key,String(val));
+        parent.appendChild(e);return e;
+      };
+      const path=(p,d,f='none',s='none',w=1)=>element(p,'path',{d,fill:f,stroke:s,'stroke-width':w,'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'});
+      const rect=(p,x,y,width,height,fill,stroke='none',rx=0)=>element(p,'rect',{x,y,width,height,rx,fill,stroke,'stroke-width':.9,'vector-effect':'non-scaling-stroke'});
+      const dot=(p,cx,cy,r,fill)=>element(p,'circle',{cx,cy,r,fill});
+      function canvas(svg,width,height,desc){
+        const W=svg.clientWidth||165,H=svg.clientHeight||138;
+        svg.replaceChildren();svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('aria-label',desc);
+        element(svg,'title').textContent=desc;
+        const k=Math.min((W-8)/width,(H-6)/height,1.12);
+        return element(svg,'g',{transform:'translate('+((W-width*k)/2)+' '+((H-height*k)/2)+') scale('+k+')'});
+      }
+      const plane=(p,x,y)=>element(p,'g',{transform:'matrix(1 .25 -.55 .68 '+x+' '+y+')'});
+      function plate(p,w,h){
+        path(p,'M0 '+h+'H'+w+'l2 3.4H2Z M'+w+' 0l2 3.4v'+h+'l-2-3.4Z',side,edge,.85);
+        rect(p,0,0,w,h,bg,edge);
+      }
+      function sourceDrawing(v){
+        const n=v>2?3:2, off=n===3?0:14;
+        const g=canvas(records,149,117,n===3?'两条同名记录，新增一条不同名的记录':'两条同名的高危告警记录');
+        for(let i=0;i<n;i++){
+          const diff=i===2,t=diff?alt:blue;
+          const p=plane(g,22+i*5,off+i*30);plate(p,113,33);
+          rect(p,0,0,6,33,mix(t,75));
+          if(diff) path(p,'M20 9L27 16 20 23 13 16Z',t);
+          else dot(p,20,16,5.8,t);
+          rect(p,33,9,diff?29:46,5,mix(t,72));
+          rect(p,33,19,66,3,rule);
+          for(let j=0;j<3;j++)rect(p,91+j*5,7,2.8,7,j===i?ink:rule);
+        }
+      }
+      function journalDrawing(v){
+        const g=canvas(journal,169,118,'同一道题的记忆依次追加，当前为第 '+v+' 版');
+        const p=plane(g,64,1);plate(p,101,113);
+        rect(p,0,0,101,16,side);rect(p,6,5,34,5,edge);
+        for(let i=0;i<4;i++)dot(p,69+i*8,8,2.2,i<v?ink:rule);
+        for(let i=1;i<=4;i++){
+          const y=18+(i-1)*23, color=i===3?alt:blue;
+          if(i===v)rect(p,2,y,97,22,mix(color,14));
+          path(p,'M3 '+(y+22)+'h95','none',rule,.8);
+          if(i>v)continue;
+          if(i>1)path(p,'M14 '+(y-8)+'v14','none',edge);
+          if(i===3)path(p,'M14 '+(y+4)+'l6 7 -6 7 -6-7Z',alt);
+          else dot(p,14,y+11,5.1,i===v?blue:edge);
+          rect(p,26,y+5,[0,37,56,29,43][i],4,i===v?mix(color,75):edge);
+          rect(p,26,y+13,44,3,rule);
+          if(i===2||i===4)rect(p,87,y+5,6,11,mix(blue,65));
+          if(i===3){rect(p,85,y+6,3,10,alt);rect(p,91,y+6,3,10,alt)}
+        }
+      }
+      function draftDrawing(v){
+        const n=v-1;
+        const g=canvas(report,148,121,n===0?'尚无阶段草稿':'已保存 '+n+' 份阶段草稿，当前版本 '+v);
+        if(!n){
+          const p=plane(g,60,12);
+          rect(p,0,0,83,106,bg,rule);
+          path(p,'M10 14h32 M10 24h60 M10 34h48','none',rule,.9);
+          return;
+        }
+        for(let i=0;i<n;i++){
+          const p=plane(g,59,24-i*11);plate(p,84,103);
+          if(i<n-1)continue;
+          rect(p,9,9,31,6,edge);rect(p,66,8,8,8,mix(v===3?alt:blue,70));
+          path(p,'M9 23H74 M9 29H61 M9 35H68','none',rule,1.2);
+          if(v===3){
+            rect(p,9,44,65,23,mix(alt,10));
+            rect(p,36,49,4,13,alt);rect(p,44,49,4,13,alt);
+          }else{
+            rect(p,9,44,65,23,mix(blue,12));
+            rect(p,14,50,45,4,mix(blue,77));rect(p,14,58,35,3,edge);
+          }
+          path(p,'M9 74H72 M9 80H57','none',rule,1.1);
+          rect(p,9,89,10,6,mix(blue,65));rect(p,23,89,10,6,mix(blue,65));
+          if(v>=3)rect(p,37,89,10,6,mix(alt,72));
+        }
+      }
+      let version=3;
+      function draw(){sourceDrawing(version);journalDrawing(version);draftDrawing(version)}
+      function select(v){
+        version=v;controls.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.version)===v)));
+        get('count').textContent=v<3?'两条高危告警':'两条高危 + 一条低危';
+        get('names').textContent=v<3?'进程名 · 甲、甲':'进程名 · 甲、甲、乙';
+        ['state','prior','draft','use','change'].forEach((k,i)=>get(k).textContent=labels[v-1][i]);
+        draw();
+      }
+      controls.forEach(button=>button.addEventListener('click',()=>{
+        select(Number(button.dataset.version));
+      }));
+      select(version);
+      if(window.ResizeObserver)new ResizeObserver(draw).observe(records);
+      else window.addEventListener('resize',draw);
+    })();
+  </script>
+</div>
+  <noscript>请启用 JavaScript 切换四个版本，或查看文档中的静态对照图。</noscript>
+  <p class="scope text-small text-muted">甲、乙是示意名称。阶段草稿均未发布，本题的答复不代表整案结论。</p>
+</main>
+</body>
+</html>

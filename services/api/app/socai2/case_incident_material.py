@@ -9,21 +9,41 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from .incident_inputs import SELECTION_VERSION
+from .incident_inputs import BATCH_STAGE, SELECTION_VERSION, frozen_priority_sql
 from .stage_inputs import VERSION, incident_source_sql
 
 MATERIAL_VERSION = "socai2.case-incident-material.v1"
 
 
-def source_sql():
+def _selected_versions(body):
+    # Compare the I selection, including selected members outside this Case.
+    # Guard older/malformed snapshots before expanding the stored member array.
+    return f"""(SELECT jsonb_agg(jsonb_build_array(
+        member->'alert'->'id', member->'alert'->'latest_material_id',
+        member->'material'->'id', member->'material'->'revision')
+        ORDER BY member->'alert'->>'id')
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof({body}->'members')='array'
+        THEN {body}->'members' END) member)"""
+
+
+def source_sql(*, check_material_versions=False):
     # Only manual reads may use the historical selection limit. The automatic
     # path binds the I executor's current policy and compares the resulting inputs.
     current = incident_source_sql(selection_limit="""COALESCE(CAST(:incident_limit AS bigint),
         CASE WHEN f.content_json->'input_selection'->>'limit' ~ '^[1-9][0-9]{0,17}$'
-             THEN CAST(f.content_json->'input_selection'->>'limit' AS bigint) ELSE 0 END)""")
+             THEN CAST(f.content_json->'input_selection'->>'limit' AS bigint) ELSE 0 END)""",
+        priority_sql=frozen_priority_sql("f.content_json"))
     # SOURCE_SQL has its own `incidents i`; using i.id there would select every
     # tenant incident. Bind the outer task's subject through a distinct alias.
     current = current.replace(":kind", "'incident_diagnosis'").replace(":id", "case_material_task.subject_id").replace(":version", "'" + VERSION + "'")
+    # A material replacement can leave both triage and feedback absent. Verify
+    # versions for a synthesis even when an older Case policy is reading it.
+    versions = f'{_selected_versions("f.content_json")}={_selected_versions("live.body")}'
+    if not check_material_versions:
+        versions = f"(ip.name IS DISTINCT FROM '{BATCH_STAGE}' OR {versions})"
+    matches = f"""(WITH live(body) AS MATERIALIZED ({current})
+        SELECT f.content_json->'change_view'=live.body->'change_view' AND {versions}
+        FROM live)"""
     # Select only one immutable answer; never merge units from different Runs.
     return f"""(SELECT jsonb_build_object('task',to_jsonb(case_material_task),'attempt',to_jsonb(a),
       'run',to_jsonb(r),'input',to_jsonb(f),'receipt',to_jsonb(d),
@@ -67,7 +87,9 @@ def source_sql():
             AND active.kind='incident_diagnosis' AND (active.state='running' OR
               (active.state='waiting' AND active.started_at IS NOT NULL AND active.next_retry_at IS NOT NULL)))
         AND f.content_json->>'selection_version'='{SELECTION_VERSION}'
-        AND f.content_json->'change_view'=(({current})->'change_view')
+        AND (ip.name IS DISTINCT FROM '{BATCH_STAGE}' OR
+             (r.state='completed' AND j.state='completed' AND j.id=i.latest_diagnosis_id))
+        AND {matches}
       ORDER BY CASE
         WHEN d.content_json->'use'->>'conclusion_available'='true'
           AND r.state='completed' AND j.state='completed' AND j.input_artifact_id=f.id AND j.source_fingerprint=f.sha256
@@ -177,7 +199,15 @@ def project(receipt, analysis, source, input_id, source_map):
             value = copy.deepcopy(analysis[field][counters[field]])
             counters[field] += 1
             owners = [value['alert_id']] if field == 'members' else value['alert_ids']
-            value = {k: v for k, v in value.items() if k not in {'alert_id', 'alert_ids', 'source_ids', 'id'}}
+            counter_ids = set(value.get("counterevidence_ids", ()))
+            value = {k: v for k, v in value.items() if k not in {
+                'alert_id', 'alert_ids', 'source_ids', 'id', 'counterevidence_ids', 'check_ids'}}
+            if field == "findings" and "counterevidence_ids" in raw["value"]:
+                # Keep polarity aligned to the immutable resolved references.
+                # Local model numbers have no meaning in a Case request.
+                value["source_directions"] = [
+                    "counterevidence" if ref["source_id"] in counter_ids else "support"
+                    for ref in raw["resolved_refs"]]
             kind = 'question' if field == 'open_questions' else 'finding'
         if not selected_ids.issuperset(owners):
             raise ValueError('incident_material_unit_scope_invalid')

@@ -2,6 +2,744 @@
 
 ## ADDED Requirements
 
+### Requirement: 调查正式交付状态须按实际缺口判定
+
+系统 SHALL 分开记录执行状态、交付完整性、待核问题、证据限制、判断及采用状态。新报告不得因存在任意提示而一律部分交付，旧报告和旧判定按原版保留。
+
+#### Scenario: 已完成要求但仍有待核或无损精简
+- **WHEN** 所需成员、题目、来源、阶段和有效输出完整，仅有可证明的去重、后台元数据省略、可选空、未提供描述、无当前已完成反馈、合规未决或待核等提示
+- **THEN** 系统 SHALL 保留原限制、未决状态、缺口与下一步，同时按完整交付保存和读回。仅在未明确要求外部拓扑且本地构图成功、无其他图缺口时，固定的外部拓扑未查可只作提示
+
+#### Scenario: 真实交付缺口不能由提示规则消除
+- **WHEN** 必需项或未证明可选的来源不完整，存在实质或未知省略、未读、未分析、漏题漏成员、缺失图、分组不全、必要执行失败或未知、无效或缺失输出
+- **THEN** 系统 SHALL 保留部分交付或更严格的原有拒绝、失败、未知状态。正常提示与真实缺口并存仍按真实缺口处理。报告、结果和回执按原有语义一致可查，不放宽签收和采用
+
+### Requirement: 事件综合输出保护须区分可逆键名与业务正文
+
+系统 SHALL 先沿原协议测量事件分批综合，仅在原规范化输出字节保护不通过且新格式确实足额时选择独立版本的逐成员短键。不得改变单次令牌、字符、输出、整轮次数与时限或按成员数量放宽。
+
+#### Scenario: 省去逐成员重复键名可以满足输出保护
+- **WHEN** 仅在 `members[]` 将四个必填属性 `state`、`assessment`、`source_ids`、`limitations` 依次编码为 `s`、`t`、`r`、`l`，保持 `alert_ref`、值、顺序语义、字段限制及其他位置原键
+- **THEN** 系统 SHALL 在 `socai2_incident_synthesis_v2` 的计划、请求、原答定位和签收中保持同一版本，每个实际成员槽只减少 32 字节。保留原答，严格核对成员完整性、原文、各自来源、角色、方向、反向依据、例外及跨批关系，再按原业务合同保存与读取
+- **AND** 原版足额则沿原版，历史无标记仍按原合同读取。版本错配、未知、混键、重复、漏项、超长及来源错配不得签收。新上界仍超限的计划 SHALL 在首发前停止
+
+### Requirement: 题级告警参考须按已核准清单增量更新
+
+系统 SHALL 在独立管理入口按同一范围、专用集合、配置、旧清单与已验证完整点集回执确定基线，仅纳入明确获准的增量，不改分诊同步或历史调查。
+
+#### Scenario: 原件或反馈换版及受控增补
+- **WHEN** 只读核查 PG 原件与反馈版本，生成下一版清单及增删改计划
+- **THEN** 更新 SHALL 验证已确认的清单及计划摘要与实际基线仍相符，仅写新增或变化点并回查，再按旧点身份精确移除确定失效或被替代的点。无变化零写，禁止清空重建、跨租户操作或在未知写入后盲重试
+- **AND** 外来点、版本漂移或未完成复核 SHALL 阻止切换。显式切换后的新题只取可回查、仍适用的历史参考，按独立角色进入实际请求，不能作为本题直接观察。旧清单、旧题及原件仍可追溯
+
+### Requirement: 原题中的 Hindsight 方向分歧须可发现和人工逐项复核
+
+系统 SHALL 在同案按原题发现可复查的刷新分歧，独立于一般候选确认。外部调用方无需掌握刷新号，不能自行指定工件或伪造来源。
+
+#### Scenario: 用户选择保留原方向、采用建议或明确待核
+- **WHEN** 原题有通过原件、时效、题版和范围核验的刷新分歧
+- **THEN** 系统 SHALL 提供可核选项、逐字段定位、原方向、模型方向与理由。显式提交时按原操作键和题版重核，每个分歧均有唯一人工选择与理由，保留未争议的有效正反依据。无法判断时要求未决答复、缺口和下一步
+- **AND** 仅追加一版可追溯的人工题答。重读须可区分原答、插件建议和人工决定，后续取材按有效题版及当时来源。取消、缺项或过期不得落账。同意图重复提交不追加，不自动改整案、不追加模型调用
+
+### Requirement: War Room 须保留人工判断并区分阶段草稿
+
+系统 SHALL 在人工判断生效后分别呈现当前人工版、后续 AI 结果与采用状态。阶段稿按存储原版读取，原题方向复核不构成整案采用。
+
+#### Scenario: 有后续结果或历史阶段稿
+- **WHEN** 分析员查看同案人工判断及后续结果
+- **THEN** 系统 SHALL 允许核对版本、来源、内容和适用范围。只有经原采用预览且明确提交、当前版本与证据仍符合要求的结果才能按原合同替代人工判断。取消或过期保持原指针
+- **AND** 仅可读取本案真实保存的最近或指定阶段稿。无稿、无来源、旧稿与当前内容不同均须如实显示，禁止以当前案内容拼补旧稿或在查看时写入、发布、改判、调用模型
+
+### Requirement: 大案分组须按完整关系核查计划核准每次综合
+
+系统 SHALL 在普通初判或收尾未发且确定超量时，按同轮冻结成员和来源划分局部。优先选择保留强关联的均衡分组，并保留合法的原容量路径。不得按特定数量、样本、模型超时或已有原答触发重新分组。
+
+#### Scenario: 重复预留使综合看似越界
+- **WHEN** 估算局部核查可能带回的来源段落
+- **THEN** 系统 SHALL 对照必带段和所有可能补入的正反编号集合，逐项保留原所属成员、范围和方向。保守计算标题、转义、共享段落、关系、局部输出及综合上界。标题替换时同时覆盖编码字节、初判序列化字符数和收尾原文字符数的最大正差。只准去掉已证实的重复占用，实际核准前重新计量
+- **AND** 均衡方案因容量或整轮额度受阻时，发前须另核原最大容量分界一次。能按任一可用分界一次综合时 SHALL 沿用单份综合，不得因优化上界额外增加调用或删除依据
+
+#### Scenario: 综合仍超单次且关系可以拆开核对
+- **WHEN** 单份综合预检超过单次容量保护，存在可分别核对的跨组关系且两个关系包与最终综合都能安全准入
+- **THEN** 系统 SHALL 按相同成员对不可拆的原则分为两个独立关系核查包，覆盖全部待核编号且每项恰好一次。逐包只签收相应的关系核查，保留两端、正反原号、原始范围、例外、方向、理由及未决条件
+- **AND** 末轮综合 SHALL 在全部局部和全部关系核查通过后，依据全体成员、原固定内容、可追溯的关系索引及所需原段作答。不得把局部、关系结论或标签用作独立观察。逐项可按号重开原请求、原答、签收及依赖。单综合旧版按原条件回读
+
+#### Scenario: 拆分仍不足或缺少可用材料
+- **WHEN** 关系不可安全拆分、任一步预计超量、耗用后余量不足、缺少合格局部或关系签收
+- **THEN** 系统 SHALL 在判定受阻时停止依赖调用，记录原因和未核范围，不得丢弃反证、例外或关系以继续，不得递归拆包或发布不完整的分组判断
+
+### Requirement: 新本机调查按冻结次数核准所有阶段并隔离局部超时
+
+本机新 Case 及隔离核验 SHALL 以显式策略将每轮生成上限调整至 10 次，保持整轮 393,216 令牌、1,500 秒、单次 81,920 和原字符、输出、预留及安全检查。旧版和其他环境按原冻结配置，告警和事件不变。
+
+#### Scenario: 完整核题与分组收尾竞争剩余额度
+- **WHEN** 同轮含局部、可选关系核查、题级或最终综合
+- **THEN** 系统 SHALL 按实际依赖顺序计入每一次生成，题前预检的次数、逐步预留、摘要和时间须包含全部局部、关系包和最终综合。正式调用前按实际来源及剩余预算重新核实。不得把同一占用重复扣除，插件和预检不计生成
+- **AND** 余量不足 SHALL 保留未核原因，按原优先级保护收尾。不得漏计核题、以升额豁免单次限制或修改旧计划
+
+#### Scenario: 已结束的局部超时仍有独立材料可核
+- **WHEN** Case 局部在本地已结束，超时状态及原请求和预占可靠可读，同计划另有不依赖它的局部且每项预算仍充足
+- **THEN** 系统 SHALL 记录原局部未知、占用及未核范围，只继续未执行的独立局部，保留已核原件和签收。上游接收、执行和用量按实际证据区分，未知用量按预占保护，禁止重发、补造原答或把未知记为零
+- **AND** 任一组缺失 SHALL 阻止依赖的关系包和综合。未完成的分组不能形成正式判断或更新采用。缺少可信依据、超出预算、仍在执行或提交不明时不得按局部超时继续
+
+#### Scenario: 独立调查和无诊断升案
+- **WHEN** 某轮遇到未知结果，后续另有已受理的独立调查，或事件按原入口明确无有效诊断而获准人工升案
+- **THEN** 系统 SHALL 保持旧轮的未知记录，仅处理新任务自身可用范围，按自身限制执行并读回。无诊断的调查保留缺口，不得将事件局部当作诊断
+
+### Requirement: 新案只能把可核实的旧案人工判断作为可选背景
+
+系统 SHALL 在本机启用案件级参考时，由 C1 从原库按截止时点有界冻结可比案件。原案在办或已关闭均按同样条件核对。改变案件分类、关闭案件、系统说明、模型结果和未采用意见均不得充当人工改判。
+
+#### Scenario: 匹配独立旧案的人工判断
+- **WHEN** 同租户旧案当前采用的是有结论、理由和成员范围的人工误报或恶意判断，该版在本轮截止时已可见，旧观察早于匹配成员的本次观察，同一对象与结构化活动均可比较
+- **THEN** 系统 SHALL 核对来源案、判定版本、适用成员及对应材料版本，保留与本案匹配范围、查询和选材依据。排除本案、同接续链及共享成员。仅同主机、同标题、范围失效、版次不符或无法核实的候选不得选入
+- **AND** 新轮按当次有效版本选材，后续更正不得追改旧轮。既有无此记录的快照保持原行为
+
+#### Scenario: 模型可比较但不能把旧判断用作本案证据
+- **WHEN** 当轮 C1 未冻结实际核查目标且无前案接续的独立调查进入普通整案初判或收尾，存在相符且容得下的历史背景
+- **THEN** 系统 SHALL 仅提供可比范围、历史判断与理由、适用条件和限制，要求核对本案相同点、差异与缺口。案外判断不得分配本案证据编号、计入支持反证或覆盖、证明业务授权，亦不得直接改变任何当前判断、案件分类或成员告警
+- **AND** 查到、筛掉、实际入模和原答是否体现使用须分别留证。无命中、取材失败和额度不足应可区分，不追加检索模型、生成或补答
+
+#### Scenario: 可选历史与本案判断争用容量
+- **WHEN** 加入历史会挤占必需材料、前案交接、原题或收尾保护，或普通调用因该段无法准入
+- **THEN** 系统 SHALL 先整体移除可选历史并记明原因，预检与正式准入按实际消息重新计量。不得因历史单独分组或多发请求，历史缺失不替代本案的失败原因。已冻结实际核查目标时记录 `question_budget_protected`，仅有基础目录或存量问题不算有当轮核查任务。直接续案、分组和深查沿用各自原有输入边界
+
+### Requirement: 整案真实分组须能从综合反查跨组关系与末组例外
+
+系统 SHALL 仅在完整成员经现有压缩和可选材料让位后仍有明确容量超限时，按同案同轮冻结分组和综合。局部用量、结果及关系核对均应能独立追溯。沿用既有阶段、输出协议、单次保护和整轮额度。
+
+#### Scenario: 结果不同的关联成员分在两组
+- **WHEN** 至少两组局部结果均已签收，跨组线索涉及不同结果或反向依据
+- **THEN** 系统 SHALL 在同阶段综合中核回各组成员与来源、关联两端、方向、例外和缺口。末组例外不得被多数结果覆盖。无法证明同一活动时允许明确未决，不得把分组、共用对象或时间相近写成已证联系
+- **AND** 真实综合请求、原答、逐项核对、正式报告或缺口可按同轮同版读回。局部有效不等于综合已通过，签收、执行、交付、采用和质量分别判断
+
+#### Scenario: 普通请求可用或分组无法按原保护完成
+- **WHEN** 普通请求可用，或真实分组因总预算、缺组、材料与版本、关键反证或调用状态无法核实
+- **THEN** 系统 SHALL 分别沿用普通调用或记录分组受阻范围和原因。不得人为切组、放宽已冻结的限额、跳过失败组直接综合、重发未知调用或将局部答案作为整案结果。已结束超时后的独立局部仅按本版隔离条件继续
+
+### Requirement: 本机审计回放应与原生人工首查范围一致
+
+4177 从快照重放人工题首查和后续确认时 SHALL 依据同案同轮的冻结首查绑定恢复当时范围，禁止修改原件和既有业务状态。
+
+#### Scenario: 同一题版核查后确认
+- **WHEN** 首查绑定及冻结上下文可按原生合同验证
+- **THEN** SHALL 在对应记忆序号恢复来源和范围，再处理后续确认。历史题版、正式题答和当前题卡应与该时点原生读回一致
+
+#### Scenario: 旧快照或无效绑定
+- **WHEN** 快照没有需要恢复的人工首查，或依赖的绑定缺失、冲突、错案错版或材料不符
+- **THEN** 无此依赖的旧快照 SHALL 保留原语义。无效绑定 SHALL 拒绝回放，不合成题卡，不覆盖既有可查记录
+
+### Requirement: 单题单包的人工取舍应逐个绑定同类实际来源
+
+新完整单题单包主分析有实际可核人工来源时 SHALL 冻结独立版本并按来源各核一次。观察、直接回应和任务反馈不得相互替代。
+
+#### Scenario: 同一类有多条来源或只有一类来源
+- **WHEN** 本题实际送入一项或多项当前题版回应、有效委托反馈，或两者兼有
+- **THEN** 每一非空类别 SHALL 以该类别全部实际别名为必填且唯一允许的对象键，逐项返回取舍、理由和影响。未送入的类别不得生成对应取舍字段
+- **AND** 错题、跨类、错号、缺漏、重复键、数组降级和额外字段 SHALL 拒绝，禁止截取、代填、放松观察与来源核对或追加生成重试
+
+#### Scenario: 冻结顺序和历史兼容
+- **WHEN** 重验新版本或重开未标记及 v1 的旧审核与候选
+- **THEN** 新版 SHALL 按各自冻结顺序还原既有列表，原始响应保留。旧版 SHALL 使用原消息、Schema 和判据逐字复验，原未知、拒收和已存在的候选不变
+- **AND** 无人工取舍的 v1、其他题包、公共查询和确认合同 SHALL 保持原行为
+
+#### Scenario: 已符合原规则的受控补核
+- **WHEN** 仅同一 v2 题按已有审核和准入条件已可补核
+- **THEN** 补核 SHALL 对该次目标实际携带的非空人工来源沿用 v2 取舍对象，逐条验证独立原答。不得补写未返回项，不扩大目标、放宽原补核条件或追加调用
+
+### Requirement: 原题核查未通过时单独展示原因与对应轮次
+
+War Room SHALL 根据同案同题进展解释原题未能形成可确认答复的已知原因，保留整案执行、交付与采用的独立显示。
+
+#### Scenario: 整案已完成但原题只返回首个停止原因
+
+- **WHEN** 原题为 `blocked` 且无候选，进展只返回首个错误，整案已采用部分交付的结果
+- **THEN** 页面 SHALL 给出与首因相符的中文说明和可行的查阅步骤，不虚构其他错误、缺项数量、补查或确认操作
+- **AND** 有同案对应调查轮时 SHALL 能查看该轮处理过程并返回原题，无对应轮时不得打开无关轮次
+
+### Requirement: 新单题单包主分析应逐个约束应核观察
+
+服务 SHALL 按本次实际入包的应核观察编号约束每项恰好核查一次，保留协议版本、原始响应和旧轮复验能力。
+
+#### Scenario: 新协议漏项重复或错误引用
+
+- **WHEN** 单题单包主分析生成时已有确定的观察集合
+- **THEN** 生成约束 SHALL 要求各编号作为唯一必填键，拒绝额外编号。接收时 SHALL 检出重复键、缺项、错号、方向或理由不合规，禁止以人工取舍代替观察或人工补造核查项
+- **AND** 有效回答 SHALL 按原角色保留来源与取舍。本项不得放松拒收规则或额外发起补答、采样或重试
+
+#### Scenario: 回看旧协议题答
+
+- **WHEN** 重建原有数组协议的请求、审核或候选
+- **THEN** 服务 SHALL 依冻结协议重现原请求、来源与审核，旧版无新标记时按旧合同重建。不得根据新解析结果追认旧轮或改写旧候选
+
+### Requirement: 新版整案收尾应逐句核实支持来源
+
+服务 SHALL 在新 C1 冻结 `case_statement_support_version=socai2.case-statement-support.v1` 并与本轮 `case_boundary` 一致。C6 普通收尾、分组综合和原有合法补核的生成要求与签收 SHALL 对 `statements_v1` 目录题和结论使用同一逐句规则。
+
+#### Scenario: 已支持的本句正向依据只有标签
+
+- **WHEN** 该句状态为 `supported`，其正向依据只有 `source_label`
+- **THEN** 无论引用是否重复，服务 SHALL 在父项合并前拒绝该单元，记录 `c6_statement_needs_support`，不得借其他句、反向依据或历史判断补足
+- **AND** 普通交付 SHALL 保留其他独立合格单元和原始诊断，缺失有效结论不可采用。分组综合仍须完整签收，不得新增补答、重试或代填
+
+#### Scenario: 合法混合支持和待核标签
+
+- **WHEN** 同句有合法支持并附标签，或未决句引用标签
+- **THEN** 服务 SHALL 依原可见性、角色、数量、方向、范围和重复检查处理，不因含标签一概拒绝，不将标签算作独立观察
+
+#### Scenario: 回查冻结版本与采用条件
+
+- **WHEN** 读取原工件、核验签收或申请采用
+- **THEN** 服务 SHALL 按同版原句与映射复核，拒绝未知版本、显式空值或新版绑定缺失和错配。旧版原无该字段时 SHALL 保持原序列化、签名、重复检查及原判，不得据新版追改
+
+### Requirement: 整案收尾应保留经逐句校验的全部汇总引用
+
+C6 SHALL 只对能够按本轮逐句依据还原的内部并集区分单句和汇总长度限制。
+
+#### Scenario: 单句合规而跨句并集超过单句上限
+
+- **WHEN** 逐句编号、数量、唯一性、角色、方向和范围均有效，合并去重后的同一父项超过 32 个引用
+- **THEN** 服务 SHALL 对汇总采用经核验的有序并集，最后一条独有依据、反向来源和分句位置从签收到持久化读回均可追溯
+- **AND** 不得放宽原格式、单句与通用引用限制。重复、越界、不可见或正反冲突的原始依据不得借汇总绕过检查
+
+#### Scenario: 收尾同一句同一方向仅有编号重复
+
+- **WHEN** 新 C6 逐句报告目录题或结论的原始引用列表违反唯一性，除该重复外所有硬性条件均通过，且可完整保存逐项质量诊断
+- **THEN** 服务 SHALL 保留原答、原判、完整逐句位置与原始质量错误，仅在派生结果中按首次出现保序去重。每句每个方向单独记录字段路径、重复诊断、处理前后和真实来源映射，不扩大角色、范围或覆盖，不重复计入质量事件
+- **AND** 生成约束、原始唯一性检查与通用上限 SHALL 保持。不得以派生签收宣称原答合规，不为此重试、补答或更新旧轮
+
+#### Scenario: 缺少留证或同时存在其他错误
+
+- **WHEN** 原列表超过 32、类型错误、不可见、角色或范围违规、正反冲突、缺少必要依据，或重复的处理路径没有完整可信的已存诊断
+- **THEN** 服务 SHALL 保留相应拒因，禁止先删重再验原始长度。重建签收结果时 SHALL 核原始逐句、方向、前后映射、诊断及冻结出处，不得借另一个位置、别的来源或临时生成的诊断放行。旧严格解析与旧结果不变
+
+### Requirement: 新调查的初判和收尾应只根据材料说明业务背景
+
+新调查 C3、C6 的系统引导 SHALL 只以本次材料可支持的业务背景、明确授权事实及待核事项为依据，不以特定场景举例预设材料来源。原始正文、历史、人工材料、其他模型环节和检查规则 SHALL 保持。
+
+#### Scenario: 缺少背景或授权依据
+
+- **WHEN** 需要解释其他可能性但未提供直接支持，或仅有名称、标签、自称或执行成功
+- **THEN** 系统引导 SHALL 要求说明已有依据及未决限制，不推测材料制作背景，不把标签或自称当作授权，不从证据不足推断相反结论。原格式及安全约束不变
+
+#### Scenario: 旧冻结记录与当前执行
+
+- **WHEN** 构造、复核或读取新旧调查
+- **THEN** 引导选择 SHALL 依据冻结版本。原有无版本记录可按当时方式重建，未知或冲突版本不得静默回落。不得改变共享配置指纹或重写业务输入、模型原答及历史判断。各阶段实发系统指令、业务输入、输出约束、原答和后续继承的命中分别统计
+
+### Requirement: 桌面案件调查应按保存状态定位原轮并保留操作范围
+
+桌面案件调查 SHALL 分别呈现任务进度、每轮执行状态、交付状态与实际采用的当前判断。用户查看、刷新、切换页签和取消操作时 SHALL 保留对应案内位置，不得触发调查或更改业务记录。
+
+#### Scenario: 执行未知且无有效整案判断
+
+- **WHEN** 在办案的原轮执行为 `unknown`、部分交付、无当前判断且没有在途任务
+- **THEN** 案件列表、顶部与概览 SHALL 明示执行结果未知，提供对应原轮过程及交付状态。不得把未知画为运行中、推断已完成、把空结果记作采用，或提示盲目重试
+- **AND** 若另有运行中任务或已采用判断，SHALL 保留各自身份与有效来源。人工来源、候选或缺少结果号不能推定已采用某个模型结果
+
+#### Scenario: 通过历史、War Room、人工任务和图谱回看同案
+
+- **WHEN** 从带筛选的案件列表进入调查详情，查看进度、结果、原题、原件或任务修订，再刷新和返回
+- **THEN** 页面 SHALL 打开用户指定的调查轮和视图，区分人工任务和调查任务。保留入口可用的题号、场景、修订及列表条件，失效定位不能静默换题、换轮或切到当前修订
+- **AND** 显式刷新 SHALL 重新读取当前可见的同案查询，并提供读取中、失败及确无记录的区别。不得刷新其他案件、发起调查或提交办理
+
+#### Scenario: 按对象查证时第一个成员为空，按轮查证时不需要对象
+
+- **WHEN** 对象目录按成员告警分页且首批没有可显示对象，但仍有下一页或后续成员
+- **THEN** 桌面页 SHALL 保留继续查看入口，明确尚未读完。仅全部读完且无可用对象时显示全案无对象。切换为按调查轮查证时不启动对象或对象关联资产查询
+- **AND** 页面 SHALL 依据当前案件范围和材料版本核实分页身份，不逐页重复读取相同案件详情，不在没有用户操作时连续请求后续页及无关资产。范围变动、材料更正、截断、失败和确无证据分开处理，不得以旧页替代新材料或丢弃未读证据
+
+#### Scenario: 在办案件从顶部进入提问
+
+- **WHEN** 具备办理条件的分析员从当前案选择「提出调查问题」
+- **THEN** 页面 SHALL 复用 War Room 原有提问和可办理检查，不提供同屏重复入口。取消返回原处且不登记。成功保存只登记问题，立即调查仍需独立操作
+- **AND** 未开放的对象、告警和结果范围不能提供无效提交入口或扩大为整案。旧链接 SHALL 说明不支持的范围并提供安全返回路径，已结案或无办理条件时不得提交
+
+### Requirement: 新调查应按阶段区分业务窗口和分词服务容量
+
+系统 SHALL 保留 `model.context_tokens` 作为告警、事件和旧配置的业务窗口。仅允许显式配置的 `model.case_context_tokens` 为新调查 C3、Deep、C6 指定单次有效上限。配置缺省时沿用原规则和原摘要。原任务、已冻结策略和历史工件不得根据新值重算或补写。不得改变对外告警交接、事件额度和整轮调查限制。
+
+#### Scenario: 按同一策略核对分词服务及各阶段业务准入
+- **WHEN** 新配置启用，模型别名、生成路由、协议、分词模型和模板已核对
+- **THEN** 系统 SHALL 校验分词服务对聊天模板和其余请求字段两次返回的 `max_model_len` 均严格等于该配置声明的服务窗口，即两个业务窗口的较大值。拒绝缺失、冲突、类型错误、超出已核实能力或来源不匹配的配置及回执。不得只改回显值放行
+- **AND** `context_tokens` 和 `context_fits` 在计量结果中反映该请求所在阶段的有效上限。普通、分组局部和综合、核题、准许的纠正及正式重核 SHALL 沿用相同阶段口径。增大服务窗口不得扩大 A、I 阶段的准入
+
+#### Scenario: 单次能放下但整轮或其他保护不允许
+- **WHEN** 单次请求所需令牌未超过该阶段窗口
+- **THEN** 服务 SHALL 继续检查字符、字节、输入格式、输出、安全余量、整轮次数、令牌和剩余时间。C1 仍用原最低收尾保护。题级前按真实收尾需要逐项取大，正式请求再次计量。单次容量增加不得覆盖其他拒发原因、增加重试或切换未知请求的协议
+
+### Requirement: 同轮核题前应按实际收尾材料保护预算
+
+系统 SHALL 在同案同轮 `C4.routing` 完成且有原题待核时，先按冻结来源、已签收初判及补查结果、实际 C6 输入和同版策略做无生成预检。普通收尾仅在尚未发送且超出单次容量时按现有分组规则计入所有局部、必要时的两个关系核查包和一次最终综合，不能只保留首组。预检不写正式结论、不计作模型调用、不代替正式准入。
+
+#### Scenario: 收尾与完整核题计划共用本轮额度
+- **WHEN** 预检取得有效的单次或分组计划
+- **THEN** 系统 SHALL 按调用次数、令牌和时间分别取原收尾预留下限与预检所需的较大值。将已用额度、整份题级计划和该保护额同时核对，逐次重核本次及剩余综合所需额度。预留不得当作实耗或重复扣减，插件查询不计作调查模型调用
+- **AND** 入账按实际调用和已知用量，未知用量按可核实的请求保守占额，不得记零。正式 C6 须按当时的实际取材、累计消耗和剩余时间重新计量并准入
+
+#### Scenario: 缺少安全余量或材料已变化
+- **WHEN** 预检不可用、来源失配、额度不足或前序执行未知
+- **THEN** 系统 SHALL 停止不具备准入条件的题级生成，保存原因、实际未核范围和有效原件。已发未知不再发，正式收尾另按原门槛判断。只规划分组、仅有局部或缺少合格结论不得算完整交付或据此覆盖当前判断。旧决策按原版本读回
+
+### Requirement: 单独回应应按实际送达的原题版本核对
+
+系统 SHALL 将独立人工回应与关联任务反馈分开冻结和核实。仅保存回应及随后仅有该变化的到期检查均不单独发起调查。另有有效调查时，按新 C1 核对版本、同案同题同版及真实发送范围识别本次应核的独立回应。
+
+#### Scenario: 本题收到有效独立回应
+- **WHEN** 同题当前版独立回应已实际进入单包最终请求或同题综合请求
+- **THEN** 系统 SHALL 按本题独立引用核验 `reply_checks[{ref,decision,reason,impact}]`，逐项一次，取舍限 `adopted | partial | pending | not_adopted`，理由与影响均为非空白原文。局部仅作背景，综合按来源去重。获准的正式纠正仍以其实际发送范围核对。按冻结出处留存原答、签收及内部候选，不自动形成正式答复
+- **AND** 回应不得充当原始观察或任务反馈。引用错误、错版、漏项、重复或无法一一验证时不得从别处拼接补齐或据此提供可确认候选
+
+#### Scenario: 本次没有当前版可核回应
+- **WHEN** 来源为其他题、整案、历史题版、未入包、冻结后新增或旧版记录
+- **THEN** 系统 SHALL 隔离其他题和整案目标。历史版仅作标注背景，超限整条递延并保留原因，冻结后新增留待下一有效轮。无新协议标记的旧工件沿原规则核实，未展示或未入包不推断模型取舍
+
+### Requirement: 调查局部核查须按计划版本互斥引用并保留跨组反例
+
+系统 SHALL 仅对 Case C3 和 C6 的新分组局部请求使用 `socai2.case-group-plan.v3`，将协议、阶段、组号、冻结成员、可见原始观察及真实请求绑定。保留 v2 的互斥编号数组、程序校验和规范化结果。此步不改变普通单次、事件诊断或告警合同。
+
+#### Scenario: 有观察和无观察的成员使用各自可签收的约束
+- **WHEN** 局部请求按本组成员和冻结原件准备输入及生成约束
+- **THEN** 系统 SHALL 按所属成员和实际可见的原始告警观察区分。已有直接观察的成员只可交回一或两个本成员的观察号，`gap` 仅可取 `none / identity / time / context`。依据不足允许未决。确无直接观察的成员只可交回空数组和 `unknown / unresolved / missing_source`。不以标签、人工陈述、历史或执行回执补足观察
+- **AND** 混合组须以互斥的成员别名限定两个完整封闭的对象分支，覆盖全部本组成员。全有或全无时只保留相应分支。冻结观察在组装时丢失应拒绝，不得降为无来源。普通调用已发后未知、超时或校验失败不得据此转分组或重派
+
+#### Scenario: 新计划逐成员交回局部核查
+- **WHEN** 模型为本组每个主成员提交一行 `alert_ref, assessment, state, evidence_ids, exception, gap, cross_check`
+- **THEN** 系统 SHALL 核实成员全覆盖且唯一。`evidence_ids` 仅允许零至两项本成员的可见原始观察。首项为主号，第二项为不同的反向号。无可用原始观察才可留空并标记 `unknown / unresolved / missing_source`。声称冲突须有独立反向号，给出反向号时必须未决
+- **AND** 仅检查通过的副本可还原为原有 `support, counterevidence`。同号两用、跨成员、角色错、漏成员或重复必须拒收，不去重、不补号、不修改原答
+
+#### Scenario: 读取旧计划或核跨组综合
+- **WHEN** 已绑定 v1 的旧请求未带版本、读取 v2 互斥数组，或当前组准备进入综合
+- **THEN** 系统 SHALL 仅按已绑定计划读取对应协议，保留 v1 正反字段、v2 数组和原判定。未知、错版或无法核实计划时不得按原答形状推断版本或换协议重试。首发前按实测局部和原有保守输出边界预留，按还原后结构计算综合上界，综合实发前重核。跨组关联两端、已知反向依据、范围、唯一例外及未决项不可因压缩或局部未选而消失。缺组、缺必要来源或无法覆盖时不得宣称完整
+
+### Requirement: 普通 C3 调用须有可核实的有效时限
+
+系统 SHALL 按本轮冻结策略、整案绝对截止和收尾预留限制普通初判。可选顶层配置 `c3_read_timeout_seconds` 仅接受不超过 `case.deadline_seconds` 的正整数秒。缺省沿用 `single_model_timeout_seconds`，旧策略原文、摘要和已有回执保持可读。
+
+#### Scenario: 普通 C3 首次请求配置独立读等待
+- **WHEN** 计量后最终准入通过，普通非分组 C3 首次请求进入非流式传输
+- **THEN** 服务 SHALL 将 HTTP 读等待限制为该独立配置与扣除收尾预留后实际剩余时间的较小值。连接、写入和连接池等待仍取通用时限与实际剩余时间中的较小值。外层绝对截止继续覆盖整次调用，不得把各阶段等待累加成新的整案时限
+- **AND** 分组局部及综合、纠正、章节补答、再分析、题级调用、流式 C6 和其他阶段 SHALL 保持既有时限与预算。模型请求业务字段、公开接口及调用次数不变
+
+#### Scenario: 普通初判首次调用复用等价来源枚举
+- **WHEN** 普通 C3 首次调用的输出约束重复列出可证明等价的来源集合
+- **THEN** 系统 SHALL 仅在该次输出格式副本中共享等价枚举，逐字段保留展开后的允许集合、角色、方向、长度及必填约束。不能保证等价或没有缩减时保留原格式。业务消息、来源映射、历史取舍、分词与预算条件、补核及分组局部和综合协议不得随之改变
+- **AND** 应按实际发送格式计量并绑定请求摘要，旧版按原冻结内容复核。不得为此追加生成、重试或更改超时，节省计量不证明解决读等待超时
+
+#### Scenario: 初判等待超时或剩余时间不足
+- **WHEN** 预检结束或到达生效时限
+- **THEN** 服务 SHALL 分开保存执行状态和派发证据。余量不足不得发送。HTTP 读取超时且无明确派发证据时，保留本地异常类别和未知派发、执行、用量，不得按未发送或零消耗结算，不得重发或改走分组
+
+### Requirement: 可复核候选应展示同题反馈取舍及当次修订
+
+原生服务 SHALL 在 `GET /api/v1/socai2/cases/{case_id}/war-room/actions` 的 `questions[].candidates[].feedback_checks[]` 上只读提供 `CandidateFeedbackCheck`。每项仅含 `task_id`、`task_revision_id`（UUID），`revision`（正整数），`decision`（`adopted | partial | pending | not_adopted`），`reason`、`impact`（非空文本）。不新增写入、模型调用或自动采用。
+
+#### Scenario: 已核实候选有反馈取舍
+- **WHEN** 同案同题同版候选已通过原办理资格、冻结范围、C1 修订与题级发送及核答来源检查
+- **THEN** 服务 SHALL 按核答记录逐项还原同一任务和当时修订，原样提供取舍、理由和影响。接口、平台与页面保持一致。复核弹窗按该修订定位原始人工任务记录，不以当前最新版替换，也不得借用其他题或整案引用
+
+#### Scenario: 无核对记录、旧响应或来源不完整
+- **WHEN** 旧响应没有此字段，新响应确无核对记录，或已存在取舍却无法唯一核实来源
+- **THEN** 旧字段缺席须可读，新原生无记录 SHALL 返回空数组。两者均不得解释为模型明确不采纳。已存在取舍而错案、错题、错版、来源缺失或不唯一时不得提供该候选或允许确认。禁止以空数组掩盖错误，不得改写存量原件或旧回执
+
+### Requirement: 原题核查应核对本题关联任务的有效完成反馈
+
+系统 SHALL 按冻结的案件、题号、题版、任务来源、当前完成修订及适用材料范围选择人工陈述。题级模型应对收到的每份反馈明确说明取舍和理由，保留可核对的引用。任务反馈不得变成原始观察、独立证明、单独回应或自动答复。
+
+#### Scenario: 本题有合法且范围适用的反馈
+- **WHEN** 本轮已受理原题核查，冻结了明确关联此题此版的有效完成修订
+- **THEN** 题级请求 SHALL 按适用范围提供原话、人工角色和可追溯引用。程序逐项核对实际发出与原答中的引用、取舍、理由及保存结果。允许不采信或证据不足，不得代模型补引用、补理由或把仅送达计为已采用
+
+#### Scenario: 其他问题或不适用的任务
+- **WHEN** 任务未关联、不同案题或版本、未完成、修订不符或范围不适用
+- **THEN** 系统 SHALL 排除其题级反馈，保留可查原因，不按相似文字继承。材料预算不足时显式报告覆盖缺口，不截断原话或把未核对记为已完成
+
+### Requirement: 调查收尾应有可验证的有限等待和真实终态
+
+系统 SHALL 核实 C6 的实际控制层，使单次执行受配置及整轮剩余时限共同约束，不放宽证据校验、调用次数或令牌预算。
+
+#### Scenario: 本机为流式收尾指定独立时限
+- **WHEN** 策略提供可选顶层 `c6_stream_timeout_seconds`
+- **THEN** 系统 SHALL 限定为不超过 Case 总时限的正整数。仅流式 C6 用该值，并按整轮剩余及适用分组额度收窄。外层和 HTTP 等待不得再受旧通用上限误截。未配置时保留原行为，旧冻结和其他步骤不变
+
+#### Scenario: C6 已发出但只有流式片段
+- **WHEN** 到达实际有效时限且没有完整可验的最终回包
+- **THEN** 系统 SHALL 保留派发、片段、有效单元、缺口与未知结果及未知用量，禁止自动重发、推定已完成或以片段换掉当前判断
+
+### Requirement: 已独立完成的题答与后续整案收尾分别核验
+
+系统 SHALL 在查询可选候选及提交确认时核同一份题级成功凭证和当前适用性。整案未成功时只允许证实题级先独立成功、其后仅 C6 中断且本地执行已终止的例外。不得因此恢复生成、修改整案状态、整案结果或当前判断。
+
+#### Scenario: 题级核查已成功且随后仅整案收尾中断
+- **WHEN** 本题完整签收并已保存，任务、尝试、Run、来源、引用与覆盖可按冻结原件复验，题号、题版、范围和材料依然有效，且有明确顺序证明仅随后 C6 中断
+- **THEN** 系统 SHALL 允许按原权限显式复核该题并仅在人工确认后写正式题答。接口及页面须同时显示题级可复核与整案收尾未完成，保留整案原状态
+
+#### Scenario: 无法证明题级独立成功或适用性已变化
+- **WHEN** 执行在途，题级未完成、未知、缺来源或覆盖不全，失败位置不明，或题版、材料及依赖已变化
+- **THEN** 系统 SHALL 阻止办理并按实际原因区分在途、未完成、无法核验与已失效。不可将整案中断一律显示为候选已过期，亦不可绕过真实失效或提交前重验
+
+### Requirement: 人工提问应允许没有基础调查的案件直接登记并同时确定跟进人
+
+系统 SHALL 在尚未结案的同一案件按受信提出人登记独立问题、有效基础目录问题或具有父题和题版的追问，保留原话与真实来源。登记与首任跟进一次提交，默认提出人，可选择有效人员。不得虚构调查轮次、当场发起模型、创建任务或替代确认。
+
+#### Scenario: 案件尚无基础轮次
+- **WHEN** 登录者仅给出操作键和问题原话
+- **THEN** 同一事务保存本题和首任为本人的分派，返回两条可读的记忆序号，实际查题仍须由主动或周期受理触发
+
+#### Scenario: 有历史答复或选择追问
+- **WHEN** 查阅当前目录或指定同案父题与预期题版
+- **THEN** 目录原答以同轮同题和适用范围定位，已有登记题仍可回看，明确追问另起新题且保留父题版本。混合来源、异案、错版和无效人员不产生新登记
+
+#### Scenario: 旧题或旧登记键
+- **WHEN** 回看既有目录题或原请求重放
+- **THEN** 沿原回执和登记来源读取，未曾分派的旧题不新增分派，重复操作不重复登记
+
+### Requirement: 从问题显式委托任务应保留来源和反馈版本
+
+系统 SHALL 只在显式委托时绑定同案真实题号和题版，保留已有非关联任务意图及回执。按任务及其修订读取反馈时须能回到原题版，不以正文或标题匹配，不自动变更题答、跟进人或整案判断。
+
+#### Scenario: 已登记问题委托核实并收到反馈
+- **WHEN** 提交真实题号及预期版、具体动作和执行人创建任务，随后按任务行版提交反馈
+- **THEN** 任务及各修订归于创建时的题版，原题能定位执行人、时间、状态及反馈版本。旧版明确标示，错案、错版或不完整来源不能建立关联
+
+#### Scenario: 选择委托执行人
+- **WHEN** 从题目创建关联任务或改派该任务
+- **THEN** 可显式选择受信本人，新指定其他人须在同案可选范围。原无关联任务允许执行人留空，旧键重放不改变来源或状态
+
+#### Scenario: 本机受信身份经平台办理人工任务
+- **WHEN** 显式启用同源配置且现有登录、租户、同案操作者与原生身份核对一致
+- **THEN** 仅 E38 创建及 E40 修改沿本机受信通路，未配置仍沿原路径，其他写入不扩大授权。身份错位不得写入
+
+### Requirement: 整案在活动压缩后仍超限时按组核查并在本轮综合
+
+系统 SHALL 在显式使用活动策略、当前调查初判或最终综合按职责选材并压缩后仍有明确容量问题时，以同一案、同一轮、同版主体规划分组。原单次可行时保持原路径。分组不得改变接收关系、正式题答、历史原件、模型总额及外部合同。
+
+#### Scenario: 单次超限且全案可在原预算完成
+- **WHEN** 当前阶段的实际消息、请求编码或计量结果确认超出单次容量，完整成员能分组，且全部局部、综合和后续必要预留均可容纳
+- **THEN** 系统 SHALL 在首发前冻结问题、分组、成员归属、输入用途、输出约束及跨组核对项，按活动和关系尽量同组，保留逐成员来源映射。所有组都须核验后才能提交一次该阶段综合
+- **AND** 局部产物仅供本轮综合，不能单独发布。综合须按原阶段交付合同和本次计划核对跨组两端、例外及反证。缺证要说清未决和缺口，案外记忆不得充作本案证据。按原轮读回计划、调用、结果及限制
+
+#### Scenario: 不能完整规划、存在保护拒绝或局部不可采用
+- **WHEN** 原始安全或来源校验不通过、额度或计量不明、单个必要成员仍放不下、综合无余量、漏组、引用错误或必要反证未核
+- **THEN** 系统 SHALL 保留未核范围和原因。不发生绕过保护或额度的发送，不以重复开案或丢弃材料换取成功。首发前已知无法完成时不得生成局部答案。已发步骤、失败及未知照实保存，不能把局部结论当作整案结果
+
+#### Scenario: 跨组综合的输出约束重复列举了同一批来源
+- **WHEN** 初判或收尾已选用分组，综合输出中多处纯字符串枚举具有相同或包含关系
+- **THEN** 系统 SHALL 仅在逐项可证等价时以本地定义或子集与差集的联合表示原集合，保持每个位置的合法来源、引用角色、正反方向及父级约束。无法证明等价时仍用原约束
+- **AND** 规划和实际发送的结构分别按原计量方法准入，保留局部输出、原件回取和必要收尾上界。不得特判成员数量、扩大单次窗口或修改整轮额度。按同轮读回每次真实使用的 Schema、分组和原引用
+
+#### Scenario: 同一活动有多种结果且原来被分在不同材料中
+- **WHEN** 使用整案分组综合，原轮可核的同活动范围内有不同的类型化结果
+- **THEN** 系统 SHALL 每种结果只选一条可回到冻结原件的代表并列说明，保留实际成员、版本、角色、定位及该结果分区的完整回查索引。不能核实的代表保留缺口，不以缺少代表断定结果一致
+- **AND** 对照不会扩大可证明的来源，不得将来源标签提升为直接观察、关系依据或反证。预检与发送均计入新增内容，未分组时保持原路径
+
+#### Scenario: 不同查询位置返回同一条已核身份和版本的历史判断
+- **WHEN** 整案初判或收尾按各自职责选材后，当前行的历史判断具有同一冻结记录实体、版本、字段、角色、原值和可见值，且实际记录主体、成员归属与范围一致
+- **THEN** 系统 SHALL 允许复用本行已有的代表号，保留各位置原号、原字段、记录版本、发起者、实际成员与展示号的回查关系。不得将查询者当作记录主体，不得用同文推断身份或合并不同版本
+- **AND** 原题和前序依赖、支持及反向依据、专属引用要求的原号 SHALL 保留。身份、角色、原值或适用范围无法核实时保留原表示。未展示的来源不得被直接引用或自动改引
+- **AND** 初判和收尾 SHALL 依据各自的实际消息与实际允许集合计量和校验。单次可行时不分组，仍超限时用原分组预留和整轮准入，额度不足则在首个局部前拒发。旧轮不重派
+
+### Requirement: 事件目录溢出时保留重要变化和未核范围
+
+系统 SHALL 在显式活动策略下对超出目录上限的事件按可核的变化和例外选择成员，保留实际选择顺序、选择原因和目录外成员的回查位置。未启用或未超量时沿用原选择。事件成员、原件、告警分诊和调查分配规则保持独立。
+
+#### Scenario: 较早归入的成员更正且与同组多数结果相异
+- **WHEN** 按最近归入时间会漏掉唯一例外
+- **THEN** 系统 SHALL 优先保留例外及可确定的重要变化，风险和时间仅作其余选择依据。相同输入的选择须可重现，不能因低等级过滤唯一反证
+- **AND** 全部入选、目录外与实际核查范围分别保存。超出名额的必查项保持未核，旧轮按原选择读取，不得把优先选择记成最近归入
+
+### Requirement: 调查初判和最终综合按来源共享重复表达
+
+系统 SHALL 在本案原有选材与模型预算内压缩等价观察，保留原件版本、各成员对应关系、例外、正反方向与必要缺口，不得改写已保存判断或增加生成请求。
+
+#### Scenario: 同类观察中有不同结果和关联对象
+- **WHEN** 调查初判或最终综合收到同一可比范围内的重复字段及一条不同的结果
+- **THEN** 系统 SHALL 只合并同角色、同字段、同类型和同值的表达，保留逐成员回查能力。不得把不同来源、反证、有效零值或人工陈述按相同显示文字合并
+- **AND** 超限仍遵守原保护，不能压掉必查依据来换取完整结论，也不能以续案重置预算
+
+### Requirement: 续案仅携带冻结的前案参考
+
+系统 SHALL 在在办案成员名额已经用尽且还有成员需要分配时，以既有续案链为界冻结可回查的相关前案记忆。前案材料不得计入续案证据或覆盖，人工判断和正式答复不自动在新案生效。
+
+#### Scenario: 满额后增加新成员并有前案未决事项
+- **WHEN** 同案更正不增加名额，随后新增成员触发续案
+- **THEN** 系统 SHALL 在分配事务内保留前案来源、版本及截止点，按需取回有效题答及范围、人工判断和理由、回应来源、待核和关联依据索引。在本案必查材料之后仅按剩余容量供初判和综合参考
+- **AND** 后续前案修改不得漂移已冻结的交接内容，连续续案不得递归拼接原案全文。调查各自登记、核查和形成结论
+
+### Requirement: 事件诊断只在容量不足时分批并形成同轮综合
+
+系统 SHALL 在同一事件 Run 内保留原冻结范围和全部成员别名。原单次可用时继续一次请求。明确的字符、字节或上下文不足可转入完整成员分批，不得用分批跳过输入保护、来源有效性、计量或预算。
+
+#### Scenario: 单次超限且整轮有足够资源
+- **WHEN** 选中成员的单次业务正文因容量无法发送，但全部主批、综合和预留均可放入同轮
+- **THEN** 系统 SHALL 在首发前冻结每条入选成员的唯一主批和跨批待核关系，计入全部请求、输出、安全余量和共同截止时间，按批核查后只发布一次通过校验的综合
+- **AND** 综合须能逐项追溯受影响成员、冻结原件、支持、反证和限制，计划中跨批关系不得因局部未提而丢失。目录外成员仍未核
+
+#### Scenario: 预检不足或局部结果不可使用
+- **WHEN** 成员放不下、无法界定综合上界、预算不足、计量缺失或局部及综合核验未通过
+- **THEN** 首发前已知不可行时系统 SHALL 保证生成请求为零，留存原因和范围。中途失败保留实际步骤和用量，局部材料不得直接发布为事件诊断或被 Case 引用
+
+
+#### Scenario: 成员提供了可定位材料但业务依据仍不足
+- **WHEN** 事件进入分批局部核查，准备生成 `socai2_incident_part_v2`
+- **THEN** 系统 SHALL 在首发前逐个核对已选成员的可见来源池。任一池为空时按 `incident_batch_member_evidence_unavailable` 拒发。非空时每个成员须且只可回答一次，`support` 必须能定位该成员的可见原始观察或人工陈述。新局部生成只提供 `none`、`identity`、`time`、`context` 四种 `gap`，业务依据不足时允许 `unknown` 与 `unresolved` 并说明具体缺口，不强制肯定
+- **AND** `observed` 的支持必须属于该成员的原始观察。人工陈述只可作为待核或冲突材料，不能独立证明已观察到行为。冲突须保留反向依据。越界、错号、跨成员、重复正反、状态矛盾及显式 `missing_source` 按约拒收，不代填、不重发
+
+#### Scenario: 按原协议重验局部和综合
+- **WHEN** 保存或重读同轮事件分批计划、局部请求、原答和签收，或者已签收结果将交给综合
+- **THEN** 系统 SHALL 绑定本轮 `part_protocol`，新局部均为 `socai2_incident_part_v2`，支持具名 Schema 的请求使用对应名称。整套旧工件无标记时仍按旧合同回读，新版缺项、混版或未知版本不得降级。保留旧版 `incident_batch_missing_source` 原拒因
+- **AND** 综合前须按同一冻结来源复核批号、成员、角色、方向、例外及跨组关系。保留原保守输出上界、整轮预算和综合合同。没有有效综合时本轮不得形成可供 Case 使用的事件诊断
+
+#### Scenario: 多成员事件单次实测超限且同一回执重复命中历史记录
+- **WHEN** 原单次请求通过输入和报文保护，但计量确认超出上下文，已选择的同一历史正文包含同一发起成员和回执的多个对象匹配
+- **THEN** 系统 SHALL 仅在历史主体、版本、相对字段、角色、适用范围、除后台匹配键外的原行和展示值逐项相同时复用该组原有的来源号。精确依赖的原行编号继续可见。完整输入和本轮请求可回查每个来源号、发起者、历史主体、原路径、匹配键与依据。历史不作为独立的本次观察
+- **AND** 仅允许引用实际展示的编号，各角色允许集合逐项等价时可共享定义。不得自动改引不可见编号，不得扩大或缩窄成员范围。压缩后按实际协议在原预算内重测一次，仍超限时按原完整投影和分批规则处理，既有失败记录保持
+
+#### Scenario: 本机事件轮采用已配置的八次调用上限
+- **WHEN** 本机常驻站仅将事件诊断单轮调用上限从 2 调至 8 并建立新一轮事件诊断
+- **THEN** 系统 SHALL 只让新轮按 8 次上限冻结和扣减。局部和综合共用该轮剩余次数、131,072 令牌和 300 秒。单次上下文 65,536、输入保护、输出预留、告警与调查的独立限额和全部其他配置不变
+- **AND** 单次可行时 SHALL 仍走一次诊断，含适用的历史引用复用后可行的情形。分组须在首发前核全部局部与综合，后续逐步复核已用和预留。次数足够不得替代令牌、上下文、计量或时限检查。旧轮保持原冻结限额和结果，不得为验证额度重派原任务
+
+### Requirement: 调查 V2 按显式策略持久保存可追溯的活动变化
+
+系统 SHALL 仅在联合执行器显式选择有效的 `incident.activity` 配置时启用本组新版行为。程序负责活动归组、统计及触发判定，不能通过生成模型判变。事件和 Case 分别保存自己的冻结范围与版本，不改变 Fusion 归属、单警分诊、原告警交接字段及既有预算。
+
+#### Scenario: 未选择活动策略或读取旧轮
+- **WHEN** 未配置新版活动策略，或按原版读取既有任务、材料、候选和答复
+- **THEN** 未配置时 SHALL 沿用原检查和自动跟随条件，仍要求当前事件输入的本地终态回执。原轮按其冻结依据读回，不补建虚假覆盖。显式空值或无效配置 SHALL 拒绝加载，不得静默回落或放宽检查
+
+#### Scenario: 重送、新成员及更正可逐版核对
+- **WHEN** 同类观察重复到达、同身份更换材料版，或同一事件中出现新身份与例外
+- **THEN** 系统 SHALL 分别按事件完整成员和本案实际成员计算变化，不能用最近入选目录代替事件总范围。按租户、主体、活动规则版和适用范围保存成员、原件版、字段路径、来源角色、时间、结果分布、去重统计与变化原因。相同身份同版不增计，换版保留前版并修正当前贡献，不同成员各自可展开
+- **AND** 系统 SHALL 区分已接收、已处理、实际已核和缺口。未入选、未发送、执行失败及未知不得冒充已核。告警数、去重对象数不得推算成独立行为次数。未知、例外及反证须可定位，跨案或跨事件不得互借覆盖
+
+### Requirement: 调查 V2 在办案接收成员与是否生成分析分离
+
+显式启用新版活动策略时，系统 SHALL 仅对明确关联、具备接收资格的在办 Case 取消自动分配必须先有当前事件诊断终态回执的条件。此增量同时适用于扫描预筛与锁内分配，不改变 I 作为诊断依据的有效性要求。
+
+#### Scenario: 事件尚无当前终态，原案已有正式答复
+- **WHEN** 事件新增成员，当前 I 未完成、未调度或只有旧版诊断，实际接收案仍有资格
+- **THEN** 服务 SHALL 按完整归属核同租户、来源、接收目标、在办时限、排除、已有归属及容量。原事务中按真实分配保存入案、范围变化和受影响题的待核位置。全案题和范围相交的题按原规则处理，受影响旧答暂停并可回查，未受影响题保持原状
+- **AND** 接收本身 MUST NOT 强制启动模型或把旧 I 结论扩到新成员。后到 I 仅取当前、合格且与本案相交的内容，未查或失败只保留相应缺口。同一到达重查不得重复分配、暂停或建任务
+
+#### Scenario: 接收资格与续案边界不变
+- **WHEN** 已关闭、超期、非当前接收者、来源不符、显式排除，或成员超过剩余容量
+- **THEN** 系统 SHALL 保留原拒收及排除规则。满额仅依原容量策略续案，按实际接收者留存范围及首轮任务，不绕过停止条件、不继承前案已核结论。带目标首次升级、手工添加及人工检查仍按原入口处理
+
+### Requirement: 调查 V2 按未处理的业务增量决定事件和调查周期任务
+
+系统 SHALL 在新版活动策略下沿用 I、C 各自的到期检查和执行前复核，独立保存决定、依据范围、首次待核时间、最晚核查时间与处理结果，不把任务登记当成模型执行或正式确认。
+
+#### Scenario: 同类观察持续到达但未改变判断条件
+- **WHEN** 变化仅为同范围、同结果、同角色的可比观察累积，未影响原题或活动判据
+- **THEN** 程序 SHALL 更新统计和待核范围，按首次积累及冻结配置确定最晚核查时间。后续同类到达不得顺延。达到期限后首次合资格检查合并受理一次未处理输入。仅同身份同版重送、分派、回应、管理元数据变化或空周期不触发生成
+
+#### Scenario: 例外或有效判断变化需要核查
+- **WHEN** 出现新范围、新结果、反证、关键更正、判据越界、不可安全归同的差异或有效业务反馈
+- **THEN** 程序 SHALL 在本层原有检查机会优先受理受影响的活动及原题，不等待累计期限。事件检查有效分诊与告警反馈，Case 检查本案实际材料、适用 I 内容和原有人工任务反馈。晚到 A 仍经 I 判断，不单独越级触发 C。不得把新标识、仅执行时间或回执编号当成业务变化
+- **AND** 调度与执行前 SHALL 依据同一业务范围核重。已受理、已处理、候选待确认、同输入已有未核原因或执行未知时不得由空周期重复生成。沿原停止及恢复规则保留原因，新变化独立登记。不得覆盖原候选、正式答复或人工整案判断。人工主动入口及待查人工新题维持原独立合同
+
+### Requirement: 正常调查按冻结范围自动参考人工回应
+
+调查服务 SHALL 在真实调查开始时冻结同案适用的人工回应。原话、作者、记录时间、回应对象和原版本必须可追溯。仅有回应不得创建模型工作。
+
+#### Scenario: 保存回应后无其他业务变化
+
+- **WHEN** 已在办调查只有新回应，随后原周期到点
+- **THEN** 服务 SHALL 保存并允许查阅回应，不因回应单独登记生成任务、重开旧题、暂停答复、改变当前判断或调用模型。不得把回应当作已完成任务反馈或新证据
+
+#### Scenario: 相关材料、新问题或人为发起使下一轮实际开始
+
+- **WHEN** 本轮以新材料、待查人工新题或明确的人工调查请求启动
+- **THEN** 服务 SHALL 在 C1 按原案、目标、版本与冻结位置选择相关回应。整案回应供本轮相关 C3 和 C6 参考。题目回应仅供对应题级分析与相关整案分析参考。实际输入须保留人工来源、原文、时间和可追溯的作者归属，不得混作直接观察、核查字段或独立证明
+- **AND** 服务 SHALL 存入选对应关系、未选或省略原因及实际请求。冻结后追加的回应不得改写当轮，换版后原回应仍须指向旧版。读取和重放不重选、不重发
+
+### Requirement: 人工整案判断以新版本生效并由人决定后续采用
+
+调查服务 SHALL 区别人工回应、独立人工判断、显式采用既有结果和原题确认。后续 AI 结果不得自动替换当前由人撰写的整案判断。
+
+#### Scenario: 在办案件从待复核改为人工判断
+
+- **WHEN** 受信用户在所见判断版本上明确提交新判断及非空修改原因
+- **THEN** `POST /cases/{case_id}/assessments` SHALL 仅接收 `operation_key, expected_assessment_id, expected_scope_revision, human_verdict, conclusion, reason`，由服务核验当前版本、范围、身份与操作，原子追加独立人工判断并更新当前指针。案件详情和原 `GET /cases/{case_id}/assessments` 须能核前版及独立人工判定，保持模型 `business_verdict` 的原含义。记录判断、理由、真实作者、时间和前后来源。保留原 AI 判定、原文和对应原轮，旧版回应仍可读。缺理由、错案、原版已变须拒绝。不得修改旧结果、题答、分派或触发模型
+- **AND** 若用户只保存说明，原判断及待复核状态 MUST 保持。不能用回应、任务反馈或采用理由替代新判断
+
+#### Scenario: 后续调查产生另一份可采用的模型结果
+
+- **WHEN** 当前为独立人工判断，本轮在改判之前或之后启动，最终取得新整案结果
+- **THEN** 服务 SHALL 另存新结果与交付限制，保留当前人工判断，提供两者及原轮的差异依据。自动采用和系统收尾均不得切换人工指针。仅预览、取消、保留当前或结果不合格时指针不变
+- **AND** 只有人通过 `adoption-preview` 明确决定 `adopt` 并通过既有整案范围、覆盖、时效、预览与必要确认检查，系统才可切换当前版本。操作、作者、理由和前后版本必须可查。采用的 AI 正文保留原模型来源。不得仅凭 `adopted_by` 判断是否由人撰写
+
+### Requirement: 目录新题无需新增告警即可受理一次调查
+
+系统 SHALL 支持登记具体问题或继续调查方向，即使没有对应数据也可登记。保存不发模型。显式「立即调查」与原周期到点使用一个按题受理路径。改派与新增回应均不得独立触发受理。
+
+#### Scenario: 新题未填下一步且没有新告警
+
+- **WHEN** 人选中有效目录题，`proposition` 提供非空具体问题或调查方向，`next_step` 可省略
+- **THEN** 服务 SHALL 按原题来源保存原话和待查状态，不补造下一步。人可主动发起，也可等原周期发现尚未调查的该题。两种方式均不要求先有新告警、成员换版或既有答案。旧升案目标和旧题读取保持兼容
+
+#### Scenario: 仅登记调查方向后回查问题记忆
+
+- **WHEN** 本案有效选项收到非空白 `proposition`，登记请求省略 `next_step`、显式传 `null` 或填写非空白原文
+- **THEN** 服务 SHALL 只登记一次 `opened`，在回执序号及最新视图按原题查得原话、提出人和未答状态。省略和 `null` 以同一含义保存及重放，读回为 `null`。已填下一步及旧登记回放保留原话
+- **AND** 服务 SHALL 拒绝缺失或空白方向、空白字符串下一步和错误字段类型。登记不产生调查任务、模型调用、正式答复或整案改判。升案目标和正式未决答复的下一步约束保持
+
+#### Scenario: 旧题和仅回应不能触发空周期
+
+- **WHEN** 原题仅有分派、回应、旧版未答状态或后台固定目录条目，本轮材料不变
+- **THEN** 系统 SHALL 不新增受理或调用。周期只发现有明确待查登记的人工题。旧版人工题可由本人指定，经原登记人与原目录题源、范围、题版和既有处理记录核验后接续，不能按题名补登记
+
+#### Scenario: 原材料不变时执行已受理的新题
+
+- **WHEN** 立即或周期登记的任务进入实际尝试
+- **THEN** 系统 SHALL 在案锁内复核任务与本题，按实际 C1 记题版、范围版、成员材料、原题源和目标题。首查不要求先有告警增量，不得退回开案目标或把未选择的问题当作已查
+- **AND** 沿原题级入口执行，按题和原轮回读受理、冻结、候选或未核原因。候选等待人工确认，已受理、已查、未知或同输入有缺口时不得据相同输入自动重发
+
+#### Scenario: 人工明确确认首查轮生成的候选
+
+- **WHEN** 人工新题在后续轮次核查，成员材料与题版均未变化，用户从本题选择候选并提交原因
+- **THEN** 系统 SHALL 仅对已明确受理、任务及尝试已绑定到该轮实际冻结题、原题源和范围未变、同轮核查记录包含该题该版和该候选的情况允许人工确认。保存本题正式答复及可复查的首查依据，保留登记轮和作答轮的区别
+- **AND** 没有有效首查依据、错题、错版、材料改变、已有更新答案或来源不符时 SHALL 继续拒绝。原有同轮与材料变化复核的校验保持不变，收到候选不自动写正式答复
+
+#### Scenario: 立即调查和原周期命中同一题同一输入
+
+- **WHEN** 两路先后或同时发现该题待查
+- **THEN** `POST W/questions/{question_id}/investigate` SHALL 只收 `operation_key, expected_version` 并返回原任务受理回执。`W` 为本案 `/api/v1/socai2/cases/{case_id}/war-room`。两路必须在任务登记之前按同租户、案、题、题版、材料及已核范围判同，不能只依赖含操作者与发起来源的任务指纹。只允许一次有效受理，另一入口看到同一任务或已保存结果。用户与扫描服务保留各自身份。按原执行器、冻结来源、同轮预算和时限给出本题候选或未核原因。无变化不重复受理，不借用旧首题、其他题或未绑定服务身份
+- **AND** 服务 SHALL 经 `GET W/actions` 按题返回调查状态、已查范围、依据、缺口、下一步与停止原因，区分不可查、尚未查询、查空、查询失败和结果未知。无适用材料不得补造引用或循环空跑。候选未经本人显式确认不得成为正式答复
+
+### Requirement: 人工回应独立绑定整案判断版或题版
+
+调查业务 HTTP SHALL 允许在办案件的受信用户向当前整案判断或指定原题追加人工回应。只需人工输入非空纯文本，服务校验原案、目标及版本，按会话确定作者、按服务时间记载。不得要求外部查询接口、进程标识、证据、候选或业务结论。
+
+#### Scenario: 在整案待复核或单题无候选时回应
+
+- **WHEN** 使用者对整案的当前判断版或本案已登记的具体题版提交文字，包括未答、暂停待复核或未决的题
+- **THEN** 原案 War Room 的 `POST /replies` SHALL 只接收 `operation_key, target, body`，从整案判断身份核实原修订或从原题核实当前题版，在案内追加目标、原版本、作者、时间与原文，返回 `Reply`。回应必须独立于题答和采用操作，同键同操作者同意图只追加一次，拒绝伪造身份、空白、错案、换版误写及同键换意图
+- **AND** 回应 MUST NOT 修改整案或题目的原文、判定、引用、分派、题版、候选或既有答复，不得推进原案记忆序号或自动充作证据、任务反馈、确认或整案采用，也不发起分析、发布或结案
+
+#### Scenario: 其他使用者刷新或对象换版
+
+- **WHEN** 另一位有权查阅本案的用户刷新，或原判断及原题已有新版本
+- **THEN** `GET /replies` SHALL 按本案分页返回 `ReplyPage`。回应须可按 `reply_id`、原对象和对应版本核实，保留作者及时间，标识目标是否为当前版本。历史回应仍可查，不能作为新版回应或移到另一题。原 War Room 查询区间、三项办理命令和告警合同保持原状
+
+### Requirement: 专用告警引用可按原生网络活动与结果选择历史
+
+系统 SHALL 只在专用告警引用配置明确授权、缺少原有具体主题且具备完整可比网络条件时，按本案原件构造网络主题。索引和检索共用投影，历史适用性需回原件复核。现有进程和动作路径、全案排除、同租户和时间窗口、历史清单、原轮预算与题级引用角色保持不变。
+
+#### Scenario: 完整网络活动找到已核历史
+
+- **WHEN** 当前材料与获准原件具有相同网络行为类型、协议、目标服务端口及结果，两端观察完整，原件版本和可用分诊或反馈有效
+- **THEN** 系统 SHALL 仅向专用嵌入端提交授权的可比业务观察。核对原件及全部条件后，按当前题与命中成员记录历史参考与来源，不赋予本案事实、正反证或正式判断资格
+
+#### Scenario: 条件不全、同端口不同动作或结果
+
+- **WHEN** 未显式授权、原生行为或必要上下文缺失，或仅有相同的端口、协议或向量近邻
+- **THEN** 系统 SHALL 区分未形成查询、查询无候选和命中后不适用。不同动作或结果不得混成一组。不得将采集来源、IP、检测标签、案件标识、历史判断、反馈或整张历史卡送入专用嵌入。不得将未列入清单或未通过原版本检查的材料补为可用历史
+
+### Requirement: 同轮核题按原案范围取用已核实的跨案历史
+
+调查应用 SHALL 在已启用专用题级历史的正常 Case 执行中，以当前原题、冻结范围及可用业务观察取材。跨案参考仅供判断相似点与差异，不能充当本案事实或正式答复。
+
+#### Scenario: 已核历史进入原轮实际题级请求
+
+- **WHEN** 同轮在必要补查后、整案综合前核查登记原题或接续待核题，且有通过校验并适合入包的历史项
+- **THEN** 服务 SHALL 排除冻结全案成员，按专用清单、用途、时间及本租户原库核对来源、版本、适用性与指纹，按题及关联成员将选中的 `historical_reference` 放入实际题级请求。取材、入包、请求、候选或原因和用量须沿本任务、尝试及轮次保存并可查回
+- **AND** 历史项 MUST NOT 计入本案覆盖、支持、反证或新增成员复核。必核材料优先，保留原轮预算和 C6 预留。检索及插件与本轮生成独立计量，不额外发起分析
+
+#### Scenario: 有检索记录但无可用历史入包
+
+- **WHEN** 历史未启用、查空、部分或全部排除、容量不足、失败或结果未知
+- **THEN** 系统 SHALL 按原状态及原因记录是否查询、回核和实际进入请求，分别呈现本案取材与历史覆盖。不得把查到候选视为模型已用，不得切换到共享历史或补写旧轮
+
+### Requirement: 调查 HTTP 允许在办案件显式办理题目
+
+调查业务 HTTP SHALL 通过原应用端口提供同案可用目录、处理人及待确认候选的选择和三项显式写入，保留原 War Room GET 与告警字段。内部记忆命令、任意工件访问与模型发起接口不得直接对外。
+
+#### Scenario: 从原案最新位置读取可办理选项
+
+- **WHEN** 调用方在 `/api/v1/socai2/cases/{case_id}/war-room` 下读取 `GET /actions`
+- **THEN** 服务 SHALL 给出该案最新序号、受信身份、可选业务题、同租户办理人、题版与分派版、适用候选及逐项核查范围。结案、无目录、全部已登记、无候选、候选过期和材料待处理须保留各自状态。候选预览不写入正式答复
+
+#### Scenario: 按目录登记及独立分派
+
+- **WHEN** 受信用户选择可用目录项填写具体问题或调查方向，下一步可选，或对已登记题选择办理人、改派或清空
+- **THEN** 系统 SHALL 由服务校验案、用户和选项来源，按冻结题干和范围登记未答题，或按独立的分派版本更新处理人。操作后按号读回提出人、原题和分派记录。分派不改变题版、答复、案件负责人及人工任务，不要求接手审批
+
+#### Scenario: 用户核对可用候选并确认
+
+- **WHEN** 用户按同案原题选择真实候选，显式提交确认理由及必要的逐项新增成员核查
+- **THEN** 服务 SHALL 核原题版本、候选来源、范围、依赖与引用，沿原命令恢复候选内容并登记确认人及新正式答复，保留旧位置。未确认前不更新正式答复。过期、错题、缺核或材料冲突时不得写入。其他题写入和改派不直接判同题候选失效
+- **AND** 相对原案 War Room 的 `POST /questions`、`POST /questions/{question_id}/assign` 与 `POST /questions/{question_id}/confirm` SHALL 返回案、题、操作键与本次变化序号。三项操作复用原操作键及业务版本，同操作者同意图重放即使原选项已经使用也须返回原回执，冲突不得覆盖，禁止客户端伪造身份或指定内部来源。正式题答不代表采用整案、发布或结案
+
+### Requirement: Read a saved Case question in its original Run
+The Case snapshot workbench SHALL identify a frozen question by tenant, Case, source Run and question key. Its detail SHALL show the original scope and evidence requirements, trace linked answers and followups to saved units, distinguish explicit support and counterevidence from unclassified citations, and preserve missing sources as gaps.
+
+#### Scenario: Two questions share a scope or repeat a key in a later Run
+- **WHEN** the analyst opens a question in a saved Case snapshot
+- **THEN** only answers or followups explicitly attached to that question in the selected Run SHALL be attributed to it. A cited source SHALL retain its own scope and a locator for the original field. A missing, incompatible or unverifiable source SHALL be identified without attaching a neighboring question's evidence.
+
+#### Scenario: A cited human task has a later revision at capture time
+- **WHEN** a selected question cites a verifiable historical task revision
+- **THEN** the workbench SHALL show that revision and the current revision of the same task in the same tenant and Case snapshot, with their distinct identities. A changed Case membership SHALL be identified separately from an established change to the answer. Reading the detail SHALL create no new Run or model call.
+
+### Requirement: Explicit Case question continuation across Runs
+An explicit Case rerun MAY select one frozen source question and a target question. The service SHALL verify the tenant, Case, source Run, its linked context artifact and unique question key before acceptance. It SHALL bind the selection to the task's operation key and freeze the verified source path, text, scope and actual target location in the new Run's immutable C1.
+
+#### Scenario: Resume one of two questions with the same scope
+- **WHEN** the analyst reruns a Case selecting a specific source question and target key
+- **THEN** identical submissions with the same operation key SHALL resolve to the same task, while a different selection with that key SHALL conflict. The saved Case snapshot SHALL link the exact original and target questions in both directions, independently of their scope, labels and the Run chosen for comparison.
+
+#### Scenario: Unavailable source and ordinary history
+- **WHEN** a selection refers to an absent, foreign, ambiguous or unverified source
+- **THEN** the service SHALL reject the selection. A read of a partial export SHALL identify an unverifiable explicit link as a gap. Historical contexts and ordinary requests without a selection SHALL remain readable without synthesizing a relationship.
+
+### Requirement: Direct query receipts for a continued Case question
+The Case snapshot SHALL expose direct query receipts under their owning frozen question and through its verified continuation from the original question. It SHALL retain the executing Run and actual scope, distinguish the saved outcome and show a link to the owning output. Missing records SHALL remain identifiable.
+
+#### Scenario: Inspect the original after its continuation queries a source
+- **WHEN** a direct query has a saved response for the target question in the later Run
+- **THEN** the original question SHALL lead to that response and its returned records. Data, confirmed empty, failure, skipped and unknown SHALL remain distinct. A missing or mismatched response SHALL NOT establish an empty result.
+
+#### Scenario: Two questions share a binding or a scope
+- **WHEN** another question in the same Run explicitly reuses a saved query
+- **THEN** the snapshot SHALL require the original plan entry, dispatch route and same-Run receipt to agree, and identify the reuse without counting another execution. A question sharing only the scope, wording or binding availability SHALL receive no result.
+
+#### Scenario: Inspect a signed final answer that cites a returned observation
+- **WHEN** a retained C6 question answer cites a field in a verified projection of a direct query for that question
+- **THEN** the workbench SHALL link that field to the matching row in the original response, using the saved projection, row position and executing step. It SHALL display the answer's own state and limitations. A receipt about execution, a different question's unshared query, or an unverifiable row SHALL NOT be shown as a returned observation for this question.
+
+#### Scenario: A dispatched final call has no signed answer for this question
+- **WHEN** the verified C6 stage receipt records the call outcome and retains no answer for a continued question
+- **THEN** the question and its verified original SHALL lead to that receipt and identify the absence of a signed final answer. A dispatched timeout SHALL preserve the unknown call outcome.
+
+#### Scenario: Present a question's direct query to the final Case model
+- **WHEN** the final Case business view includes an observation or a query result state from a frozen question-bound projection
+- **THEN** the model-facing result SHALL identify the question that initiated the query, preserve the original source aliases and membership scope, and ask for distinct relevant citations and compact JSON. Shared scope alone SHALL NOT associate another question with the projection. Result states SHALL remain separate from returned observations.
+
+
+#### Scenario: Retain verified C6 answers from an interrupted text stream
+- **WHEN** the configured Case chat model sends part of its final answer and the local request ends before a provider completion
+- **THEN** the system SHALL retain the exact received assistant text and its verified closed units, bind each unit to its original response and span, and record the unknown call and any missing provider usage
+- **AND** interrupted data SHALL NOT be used for dispatch, adoption or comparison, and SHALL NOT cause a second model call
+
+### Requirement: Ordinary C6 may request the missing core once after a known incomplete answer
+
+普通单次 C6 SHALL 先保存首答原件与原签收记录。仅本轮首次响应明确终止、用量可靠、有独立合格单元且 JSON 未闭合、缺失结论或成员覆盖而不具采用资格时，才可在原剩余额度与期限内请求一次缺失核心。请求 SHALL 复用初次实际发送的冻结业务材料及来源边界，仅要求未验成员、原固定问题、结论和适用业务判定中的缺项。系统 MUST NOT 拼接或覆盖原文、重做已验单元、更换模型路由、增加上限或自动补历史任务。
+
+#### Scenario: A terminal answer ends inside a followup array before the core
+- **WHEN** 识别到可靠的闭合单元、尚未完成的 JSON、终止原因 `stop` 或 `length`、已知有效用量，且同轮预检通过
+- **THEN** 服务 SHALL 在原阶段只追加一次独立计量的补答，保存目的、缺失对象、原请求和首答关联、补答请求与原答及独立接收记录
+- **AND** 只有补答完整、身份恰好覆盖所请求缺项、原始引用范围和单句及父子约束通过、结论与全员符合原核验条件时，才 SHALL 允许派生的部分交付进入原有采用流程。各单元须能按所属原文、位置和摘要读回，原未闭合及其他缺口可见
+
+#### Scenario: The core is not safely supplementable
+- **WHEN** 已有合格核心、仅缺非核心段或存在引用质量问题，或者原有分组、空回答、无效单元、歧义、未知执行或不明用量，或者剩余额度和时间不足
+- **THEN** 服务 SHALL 保留原接收结果、缺口及不发原因，不得新增生成调用
+
+#### Scenario: A supplement conflicts, is incomplete or has an unknown outcome
+- **WHEN** 补答返回已核对象、越界引用、非法状态、不完整或冲突范围，或执行、用量未得到确认
+- **THEN** 服务 SHALL 保留原有效单元、失败与不可采用状态，不得通过补答覆盖、拼接或再次生成。未知调用继续按原未知保护收口
+
 ### Requirement: Declared grammar capability uses actual prompt context accounting
 
 显式配置的`chat_completions`、`vllm_grammar_v1`在已识别的纯文本聊天请求及服务端grammar响应格式下，SHALL 按后端聊天模板计数、安全余量和输出预约判断上下文窗口；此能力按协议和请求结构识别，不按A/I/C3/Deep/C6阶段、Case或测试样本识别。已识别格式包括严格`json_schema`和带既有空白限制的`structural_tag/json_schema`。Schema封装计量 SHALL 保留在回执及既有保守累计token预约中，不作为该路径的实际prompt计入窗口。实际窗口、累计预算、调用数及期限 MUST 保持原配置；未知协议、配置、响应格式、额外工具/模板/多模态字段沿原保守计量。原body、来源范围及输出验证 MUST 保持。
@@ -133,9 +871,35 @@
 
 Deep SHALL select frozen business facts for its bound question and member scope, the applicable prior answer/findings and evidence needs, relevant human material and knowledge, and their explicit support/counter dependencies. C6 SHALL select whole-case facts, effective C3/Deep business conclusions with their necessary evidence, new query results and relevant human/knowledge context. Both SHALL preserve original prose, values, roles and source scope, apply structural field selection before rendering, and leave duplicate registration, catalog-only history, execution ledgers and omission statistics backstage. HTTP/storage contracts and historical artifacts SHALL remain unchanged.
 
+#### Scenario: Interleaved evidence shares its model-facing section
+- **WHEN** Deep or C6 presents interleaved evidence groups with the same material category, original scope, source role, question binding and displayed attribution
+- **THEN** the model input SHALL show one heading for that section, preserve the order and citations within it, and record the presentation groups in their displayed order
+- **AND** evidence from distinct original scopes, source roles or bound questions SHALL keep its own attribution. C6 SHALL describe the program-owned coverage output once.
+
+#### Scenario: A single question consumes its own query results
+- **WHEN** two questions in the same frozen Case Run share members or objects and different returned query projections
+- **THEN** a configured Deep call SHALL receive the current question's projections and projections actually reused for it through a matching frozen plan, binding, executed receipt and projection. A shared object, an outstanding plan or a neighboring question SHALL NOT confer ownership. Each visible projection and its receipt SHALL appear once and retain their actual original scope and question.
+- **AND** an explicit prior support or counter reference to a field of another projection SHALL remain resolvable with its original role, scope and path without exposing the rest of that projection by default. Whole-Case final synthesis retains its own access to all verified results.
+
+#### Scenario: Deep resumes its question after a completed query
+- **WHEN** a Deep iteration returns from a completed query and prepares the next call
+- **THEN** it SHALL identify that exact verified projection as this iteration's result, retain its original question and scope, and display it before older results. The presence of an earlier projection alone SHALL NOT identify a continuation.
+- **AND** when the result has business fields and the bound member and material revision have a frozen question-to-object index, objects indexed only to another question MAY be omitted from the repeated alert material. The bound question's objects, explicit supports and counters, comparable conflicting originals and fields outside that index SHALL remain accessible with their original provenance. Missing anchors and empty results SHALL preserve the question's prior material scope.
+
+#### Scenario: A background query status accompanies evidence used by one question
+- **WHEN** a configured Deep call selects evidence from a Case with background enrichment receipts
+- **THEN** it SHALL show a background receipt once if a selected business row originates in that frozen receipt or a retained source explicitly cites the receipt itself. A receipt with neither relationship SHALL stay outside that question's messages and source choices. A shared tool, object, member or Case SHALL NOT establish the relationship.
+- **AND** references to the receipt or its business rows SHALL preserve their roles, original scope, values and actual query outcome, including no data, failure, unknown or no execution. Frozen receipts, direct question-bound queries, and whole-Case reads SHALL remain available according to their own contracts.
+
 #### Scenario: A question concerns fewer members than the Case
 - **WHEN** Deep is bound to a subset of members
 - **THEN** unrelated member facts and other question answers are not included by default; common or unknown-scope useful context remains, and explicit cross-member supports/counters are restored with their original scope rather than relabelled as local evidence
+
+#### Scenario: A signed single-question answer binds each judgment to its cited fields
+- **WHEN** a new Deep request freezes the statement-based answer format
+- **AND** a single material revision contains fully identical typed raw and OCSF objects, its visible fields with identical relative paths, roles, scope and projected values SHALL be presented once with both original locations recoverable. The signed answer SHALL distinguish the model's selected references from equivalent source paths.
+- **THEN** the model SHALL supply ordered statements with their own text, support and counter references, plus answer state, alternatives and limitations. The receiver SHALL derive the existing answer text and whole-answer reference arrays from the statements and retain the exact signed model fragment. Query decisions still carry no answer. Historical answer-wide references SHALL retain their original meaning.
+- **AND** the readback SHALL associate a field with a statement only through the saved statement, its request source map and admitted reference. It SHALL allow multiple fields of the same verified original row to appear together with their field paths and original record access, while keeping independent rows, original source roles and opposing directions distinct. An unresolved question can state a gap without claiming evidence.
 
 #### Scenario: Final synthesis consumes previous answers and original plans
 - **WHEN** C6 consumes accepted C3 and Deep results
@@ -190,7 +954,7 @@ I/C3/Deep/C6 SHALL 合并同一冻结查询回执内、同一历史记录版本�
 
 #### Scenario: Matching the same historical alert by host and user repeats its row
 - **WHEN** 同一回执的两行拥有相同 record_id、完整 record 和展示值，且角色与范围相同
-- **THEN** 模型看到一次正文及两个来源编号，两编号仍分别解析到各自原行，前序依赖均可恢复；查询返回行数保持原值
+- **THEN** 通常模型看到一次正文及两个来源编号，两编号仍分别解析到各自原行，前序依赖均可恢复；查询返回行数保持原值。仅在满足本规格事件超限或整案历史判断复用条件时，模型可只见该组已有代表号和精确依赖所需编号，后台仍并列保留所有原号与路径
 
 #### Scenario: Final input repeats material fields and selected business limitations
 - **WHEN** Deep/C6 的同材料、同语义字段、同角色/范围的值重复，或按目标选入的非查询回执来源有逐值相同的业务 limitations
@@ -244,6 +1008,11 @@ I/C3/Deep/C6 SHALL 合并同一冻结查询回执内、同一历史记录版本�
 #### Scenario: Deduplicated origins have different purposes and members
 - **WHEN** 同一知识块分别被 A1 的技术解释查询和 A2 的取证指导查询命中，当前 Deep 只针对 A1
 - **THEN** 不把两个出处的条件拼接成适用于 A1 的取证指导；必要前序引用依赖仍按原规则保留且注明其角色
+
+#### Scenario: A later task needs a knowledge card omitted from C3 for capacity
+
+- **WHEN** C3 因预算或消息容量省略了知识原字段，Deep 或 C6 构造新请求时仍可验证同一 Run 的 C2 原件、字段、角色及版本
+- **THEN** 系统 SHALL 按当前问题的用途、成员和预算重新选择，保留依赖和原来源映射，不重新检索。C3 的实际请求和省略记录保持可查。原件或身份无法核验时记录缺口
 
 ### Requirement: Configured Case followup model boundary
 The system SHALL provide configured Deep and final-delivery calls with frozen business materials, effective prior judgments, and their explicit evidence dependencies, while restoring program-owned output fields without changing the stored Case contract.
@@ -303,6 +1072,11 @@ Configured Case input candidates SHALL render the complete selected material thr
 #### Scenario: A shared incident finding is relevant to one Case member
 - **WHEN** the candidate presents that finding
 - **THEN** it retains the original scope and prior-analysis role, marks any scope outside this Case, and does not promote the finding or its unavailable references into direct observations
+
+#### Scenario: Case freezes independently admitted incident-level judgments
+- **WHEN** a current, verified terminal incident delivery includes a business verdict, a severity opinion, both, or neither
+- **THEN** Case SHALL preserve its admitted material and original receipt. The verdict SHALL apply only to members actually analyzed, and the incident-level opinion SHALL preserve the selected event scope and its resolved references. Case SHALL use the in-Case intersection and present each unit as prior analysis.
+- **AND** a partial receipt without an eligible diagnosis core SHALL retain its admitted fragments and limitations. Current-receiver allocation and subsequent Run admission SHALL use their existing eligibility checks.
 
 #### Scenario: A historical triage claim disagrees with a paired execution receipt
 - **WHEN** saved receipts from that same frozen triage Run are included in an offline candidate
@@ -414,6 +1188,10 @@ Case SHALL 独立保存可空classification及due_at。classification非空值 S
 #### Scenario: A stale writer attempts to replace a revised evidence index
 - **WHEN** 当前索引已更新，但发布请求仍携带旧Case版本或旧当前指针
 - **THEN** 拒绝该次发布，已保存改判/撤回及当前指针保持，不能用任意supersedes引用绕过；同一索引的重复条目ID也拒绝而不静默去重
+
+#### Scenario: Evidence roles do not depend on a sample marker
+- **WHEN** 在已登记观察路径或未登记材料路径上检查引用，无论原件是否带有测试标记
+- **THEN** 发布与读回 SHALL 依据相同的材料路径、值类型、主体和范围确定角色。依赖旧特判的索引 SHALL 保留在原处，读回明确显示引用无效及未知数量。
 
 ### Requirement: Normal final delivery records an evidence directory without inferring judgments
 
@@ -767,7 +1545,7 @@ C6 SHALL 将已执行原计划的initial_analysis_artifact_id及followup_index�
 
 系统 SHALL 复用run_members及C1工件比较材料、分诊、反馈版本、相关事件诊断与成员、已完成人工反馈的正文/范围/引用/完成事实。发布时输入改变或不能核验 MUST 保留本轮结果且不自动采用。当前判断读取 SHALL 返回current/stale/unverified及原因，不回写历史。
 
-current SHALL 仅表示上述受跟踪输入一致，MUST NOT 宣称外部湖、资产或情报全部最新，亦不证明结论正确。成员覆盖与依据状态 SHALL 分开表达；有效partial的自动采用政策保持，不要求所有成员均被结论覆盖。
+current SHALL 仅表示上述受跟踪输入一致，MUST NOT 宣称外部湖、资产或情报全部最新，亦不证明结论正确。成员覆盖与依据状态 SHALL 分开表达；当前没有独立人工判断时，有效 partial 的自动采用政策保持，不要求所有成员均被结论覆盖。当前为独立人工判断时，合格的新结果只供人预览并显式采用。
 
 #### Scenario: A completed task is renamed without changing feedback
 - **WHEN** 任务只改标题、负责人或期限且完成事实不变
@@ -984,6 +1762,13 @@ C2 SHALL 在最多2次来源调用内，依据冻结C1材料及预先定义的�
 #### Scenario: A selected knowledge lookup is empty
 - **WHEN** 正常排序选择知识但受限查询返回零行
 - **THEN** 调用计入原预算，保留空结果及范围，不宣称看过知识、不作为反证、不额外自动补查到所有来源都返回
+
+#### Scenario: The workbench reads a knowledge citation in either model protocol
+
+- **WHEN** 同一条冻结知识来源出现在 Chat Completions 或 Responses 原答的结构化引用字段
+- **THEN** 工作台 SHALL 只按该次请求的映射关联原句字段和冻结知识行，显示实际原答正文路径，按对应回执核对该字段所在片段及来源是否签收。其他请求复用相同来源编号 SHALL NOT 计入本次
+- **AND** 没有收到原答、原答无法解析、已解析但未见引用 SHALL 分别显示。部分正文只可按已核实片段报告。缺少可核验签收凭据时 SHALL 保留未知状态
+
 ### Requirement: Fixed Case human feedback and comparison inputs are task-specific
 The system SHALL select frozen H feedback, prior judgments and original followup plans for the current model task before rendering C3/C6. H text, selected revision, original scope and actual `source_refs` SHALL remain attributable; administrative identities and execution bookkeeping SHALL stay in stored originals. Identical copies of the same revision/result MAY share display while preserving every original reference; different versions or scopes MUST NOT be merged. A rejected or unavailable historical conclusion MUST NOT be presented as an accepted comparison baseline. The original executed plan SHALL remain bound to its initial C3, distinct from later suggestions.
 
@@ -1008,6 +1793,7 @@ The system SHALL select frozen H feedback, prior judgments and original followup
 - **THEN** the program freezes the comparison value before model dispatch, omits the comparison object from model output requirements, and restores `initial` or `not_comparable` with the configured fixed explanation and empty references
 - **AND** the model receives only the necessary fact that comparison is unavailable; the original selection/scope and reason remain in program metadata, and no synthetic comparison evidence is added
 - **AND** a model-supplied comparison object is rejected rather than silently rewritten; eligible comparisons remain model judgments with the original source requirements, and historical boundaries/answers retain their original behavior
+- **AND** model-facing instructions for writing a historical comparison SHALL be supplied only when the model is asked to produce that comparison. An unavailable baseline MAY still be explained as a business limitation.
 
 #### Scenario: A designated Result is also visible as frozen historical context
 - **WHEN** C6 contains the same historical conclusion through both a frozen context reference and the explicitly selected Result
@@ -1042,6 +1828,34 @@ New configured C3/C6 inputs SHALL select business materials according to the dec
 - **AND** original member facts, actual business query results including historical business records, independent human feedback, H and relevant knowledge remain available; A/I judgments, historical judgments and catalog wrappers are restored when structurally referenced by retained C3, Deep, H or plans, with original scope and roles, rather than included wholesale
 - **AND** known program limitation markers and administrative source/vendor fields are kept backstage while business limitations, selected prose and meaningful unknown values remain unchanged
 - **AND** relevant citation issues accompany retained analysis without promoting it to observation; without structurally usable C3, actual facts and existing A/I context remain available for independent synthesis, and retention never proves C3 prose true
+
+#### Scenario: C6 selects both original paths for the same certified material field
+- **WHEN** a statement-format final input selects a raw and a normalized field certified identical in the same frozen material, role and member scope
+- **THEN** C6 SHALL present the value once with both source IDs, and each ID SHALL resolve to its own original path and identify the other path
+- **AND** equality of displayed values alone SHALL NOT merge different fields, types, records or scopes
+
+#### Scenario: C6 reviews signed statements from a Deep question
+- **WHEN** a Deep question has a signed answer containing ordered statements
+- **THEN** C6 SHALL receive each statement's original text once with its own supporting and opposing references rebound to visible frozen sources, preserving the original question, source roles and member scopes
+- **AND** question-level limitations and alternatives SHALL stay with that question. A missing or unadmitted source SHALL NOT be presented as evidence. Old question-level answers SHALL retain their actual granularity
+- **AND** the frozen request SHALL identify the signed answer used for the projection without exposing the execution receipt as model evidence
+
+#### Scenario: C6 publishes sentence-level judgments in its questions and whole-case conclusion
+- **WHEN** a new final request selects the statement output format
+- **THEN** each model-authored question and the whole-case conclusion SHALL deliver ordered single-statement judgments with their explicit support, counterevidence and determination. A supported statement requires an admitted supporting source. Insufficient evidence SHALL be representable as an unresolved statement without citations.
+- **AND** a retained answer or conclusion SHALL bind its original statements and directions to its signed response unit and frozen field references. The workbench SHALL open cited originals per statement, including verified query rows, and retain the original question or whole-case scope.
+- **AND** existing result consumers SHALL retain their aggregate text and source semantics. Historic requests without this format SHALL remain readable at their original granularity, and invalid units SHALL NOT confer support on valid sibling units.
+
+#### Scenario: C6 constrains statement states when generating a question or conclusion
+- **WHEN** a new ordinary C6 request or grouped C6 synthesis uses the statement output format
+- **THEN** the outgoing schema SHALL allow only supported statements under an answered or not-applicable question or a supported conclusion, and SHALL allow supported and unresolved statements together under an unresolved question or uncertain conclusion
+- **AND** without admissible evidence, uncited unresolved statements SHALL remain expressible and no supported branch SHALL be offered
+- **AND** the model instruction SHALL request one sentence per statement with its own directions, retaining the existing single-sentence and reference checks on the unmodified response without extra generation calls
+
+#### Scenario: A provider returns incompatible parent states or multiple sentences in one statement
+- **WHEN** the received C6 statement answer violates the parent-state or single-sentence rule
+- **THEN** the receiver SHALL reject the invalid unit, preserve the original response and apply the existing stage-specific coverage and delivery rules without changing any parent state, splitting prose or substituting evidence
+- **AND** ordinary C6 delivery SHALL preserve the signed original locations of independently valid units and keep any question coverage gap visible. Grouped synthesis SHALL retain the complete-delivery requirement.
 
 #### Scenario: A graph contains object membership directory edges
 - **WHEN** a C6 graph edge merely records that a source mentions an object
@@ -1129,7 +1943,7 @@ The investigation core SHALL preview and explicitly adopt a saved baseline Resul
 #### Scenario: Other fixed investigations finish around human adoption
 - **WHEN** a Run that started before human adoption finishes later
 - **THEN** the existing newer-assessment rule prevents it from overwriting the human selection
-- **AND** a subsequently explicitly started Run remains eligible for normal automatic adoption, and later effective human feedback is reflected by the existing stale-input reader without automatic execution
+- **AND** after explicit adoption of an existing model Result, a subsequently started Run remains subject to normal adoption rules. While the current assessment is an independently authored human judgment, no later Run may auto-adopt over it. The existing stale-input reader still reflects effective human feedback without initiating execution
 
 ### Requirement: Production page reads remain available independently of Case writes
 The system SHALL allow authenticated, tenant-scoped Case and human-task GET routes when the page-read switch is enabled, while keeping all Case and human-task mutation routes gated by the Case API switch and write permission. Deployment verification MUST recognize the explicitly approved API read-only grants without accepting database write privileges.
@@ -1190,6 +2004,30 @@ The system SHALL allow authenticated, tenant-scoped Case and human-task GET rout
 - **WHEN** 只补followups
 - **THEN** 提供同Run材料及与补查有关的已完成问题、发现/冲突和限制，明确它们是前序模型分析；本次只要求followups，原短号不重新分配
 - **AND** 重带的输入、待补Schema、安全余量及输出预约重新计量，初答usage不清零，总调用/token/时限和C6预留不扩大
+
+#### Scenario: A C3 supplement sends only the definitions its missing fields reference
+
+- **WHEN** C3 sends its one allowed supplement after admitting complete units from the first reply
+- **THEN** the provider-facing output schema SHALL retain only definitions transitively referenced from the requested fields, including binding and source constraints and the remaining array capacities
+- **AND** expanding those definitions SHALL give the same field names and constraints as the complete frozen supplement schema; the original request, retained units and their source references SHALL remain readable
+
+#### Scenario: A supplement selects business passages from the frozen first attempt
+
+- **WHEN** the first request contains an index of the rendered business passages and C3 has admitted enough units for one supplement
+- **THEN** a conflict supplement SHALL carry the retained findings, their supporting and counter sources, their original roles, scope and limitations. A followup supplement SHALL carry the original questions, relevant prior gaps, sources, object identities and offered tools. Combined requests SHALL include each needed passage once
+- **AND** source aliases used by the supplement SHALL resolve only against passages actually sent on that attempt, including shared displays and references between passages. Combining attempts SHALL preserve this boundary and the original fields for both attempts
+- **AND** readable historical requests without a passage index SHALL keep their frozen behavior. An inconsistent new index MUST NOT authorize a new selection or a replacement query
+
+#### Scenario: Several admitted prior answers contain identical prose
+
+- **WHEN** a new supplement uses several retained items as prior analysis and the same prose field has exactly the same value for multiple identified owners
+- **THEN** the model input MAY show the value once with explicit ownership when this shortens the representation. Expanding it SHALL restore the original field on each identified item. The original replies, evidence references and any already completed items within the requested section SHALL be preserved
+
+#### Scenario: A retained answer cites only a time while a followup needs object evidence
+
+- **WHEN** C3 prepares a followup supplement and a pending question can be linked to visible object observations on its frozen member materials
+- **THEN** the supplement SHALL identify candidate fields by question, using its declared scope, original references and configured evidence purpose. Registered objects SHALL retain their member, material version and source path. Participants in a record SHALL retain their original positions. Equal values alone MUST NOT establish an association or a relation between members
+- **AND** each shared passage SHALL be sent once. The saved suggestion SHALL resolve its actual cited fields against this attempt. The absence of a field or of an established relationship SHALL remain reviewable
 
 #### Scenario: A merged response is saved
 - **WHEN** 补答满足请求字段合同并被合并
@@ -1398,6 +2236,10 @@ I/C6 SHALL 在原调用产出独立等级意见及依据、实际/潜在影响�
 
 新 A 分诊 SHALL 输出 `attck_mappings` 数组，映射使用固定版本 ATT&CK 词表中的战术或技术 ID，引用本轮实际行为证据。程序 SHALL 独立判定映射是否可用，并同相应分诊 Run 及材料版本保存。告警列表和详情 SHALL 在最新已发布分诊的 `triage.attck_mappings` 返回该轮已校验映射，检测标签由 `derived.tactics` 提供。
 
+#### Scenario: Mapping generation uses eligible behavior references
+- **WHEN** 本轮的可见引用同时包含不同证据角色，或只有检测标签及历史分析
+- **THEN** 发送给模型的映射项引用候选 SHALL 与接收端允许的观察和人工陈述一致。没有符合条件的引用时映射数组 SHALL 只允许空列表，其他分诊字段沿用各自的引用约束。
+
 #### Scenario: Behavior is supported without a detector label
 - **WHEN** 当前材料或本轮查询有行为证据而检测方没有提供标签
 - **THEN** 有证据支持并通过 ID 与引用校验的 AI 映射可在同 ID 列表和详情读取，证据可追到该轮
@@ -1445,3 +2287,595 @@ I/C6 SHALL 在原调用产出独立等级意见及依据、实际/潜在影响�
 - **WHEN** 新一轮分诊能够合理估计本轮判定的把握
 - **THEN** 请求要求给出有限的 0–1 自评分数；只有本轮依据不足、相互矛盾或明确限制导致无法合理估计时才使用 null，并在现有 `rationale` 说明具体原因
 - **AND** 待复核本身不要求 null，源检测或 Fusion 数值不得替代 AI 自评；既有输出字段、空值兼容、旧原答及不升级门控保持
+
+### Requirement: Final Case sentences retain their own query field provenance
+
+C6 的五道业务题及总判断 SHALL 按句选择实际使用的原字段。引用质量检查 SHALL 使用该次请求可见的观察、字段与范围。对模型标为有依据的观察句，如果它明确写出可唯一定位的查询字段名及原值，而本句所选观察没有覆盖该字段，SHALL 在该句记录并展示引用待核，保留模型原判及实际选择的支持和反证。
+
+#### Scenario: A sentence combines facts from distinct original records
+
+- **WHEN** 模型陈述了告警材料及查询记录的事实并选择了相关原字段
+- **THEN** 可从本句分别查回各原件；字段只在另一句被引用时不算本句已引用
+- **AND** 对已记录的缺口，工作台 SHALL 在本句提供可核实的候选原字段供人工查看，保留原有支持与反证计数；字段经明示分类映射时同时展示原始编码与模型所见名称，原行或字段无法核对时只提示缺口
+
+#### Scenario: A literal cannot establish a unique missing reference
+
+- **WHEN** 仅复用了裸值、存在其他同值来源、范围未对应，或该句在提出待核事项
+- **THEN** 程序不推断缺失的来源编号，不改变签收原答；既有请求没有该项质量检查时按原回执读回
+
+### Requirement: Select prior incident findings by frozen Case scope and question
+
+新调查请求 SHALL 依据本轮冻结成员、事件研判的原始范围和本题可核实的显式依赖选取既往研判。模型可选引用 SHALL 与实际提供的研判一致。系统 SHALL 保留事件原文、原角色、完整声明范围和历史 Run 的来源关系。
+
+#### Scenario: A member was removed after an earlier Case Run
+
+- **WHEN** 常规 C3 读取同一份冻结事件诊断，其中分别有只属本轮成员、横跨案内外、仅属案外成员的相关研判，当前任务没有显式引用案外项
+- **THEN** 案内及联合研判按已有任务条件入选。联合研判保留完整原范围和本案交集。明确仅属案外的研判只保存在冻结材料与历史中，后台可查省略原因
+- **AND** 前轮仍能打开原字段。事件级材料或成员范围未核实的材料沿用原范围语义
+
+#### Scenario: A question explicitly depends on a finding about an outside member
+
+- **WHEN** 本轮原题、其反证或适用于本题的人工材料含有指向该事件研判的冻结引用
+- **THEN** 只有核实本题关系且原件可由本轮读取时，才将这条案外研判作为既往分析提供，并保留原版本、原路径和原范围。对本轮成员的直接观察覆盖仍为零
+- **AND** 无此依赖的相邻题沿常规规则选材。原件或关系无法核实时，原题保留待核项
+
+### Requirement: Interrupted Case reports preserve the frozen predecessor
+
+系统保存整案中断交接时 SHALL 依据本轮冻结的前轮选择说明变化类型、直接前轮身份及可比性。C6 明细、独立 JSON、Markdown 与工作台的说明 SHALL 一致。中断工件不得产生本轮正式 Result 或覆盖已采用的业务判断。
+
+#### Scenario: A failed predecessor follows an adopted result
+
+- **WHEN** 前轮已失败且本轮在形成有效结论前中断
+- **THEN** 报告 SHALL 标为不可比较，保留冻结的直接前轮和不可比原因，工作台可打开同案的该轮
+- **AND** 本轮保持真实执行状态，原采用判断仍可追到其原 Result
+
+#### Scenario: The interrupted Run has a frozen initial selection
+
+- **WHEN** 本轮中断且领取时冻结的前轮选择为首次
+- **THEN** 报告 SHALL 显示首次调查且无直接前轮。缺少选择记录的旧输入 SHALL 保留可比性未知，已保存的历史报告保留其原件
+
+### Requirement: Alert and incident history exposes verifiable partial deliveries
+
+阶段历史 SHALL 在既有部分分析视图内保留当轮已签收的可读单元、缺口及原件定位。主体、Run、阶段、冻结输入、原答与片段校验 SHALL 一致。正式判断与采用状态 SHALL 继续由该轮业务记录及主体指针决定。
+
+#### Scenario: Only the alert rationale or a subset of incident members was signed
+
+- **WHEN** 本轮仅签收分诊理由或部分事件成员，正式结果缺少发布依据
+- **THEN** 主体历史、指定 Run 及 4177 SHALL 显示对应片段及缺口，沿每条片段的原答路径和区间可读回相同原值
+- **AND** 前轮已发布指针仍指向原结果，未完成成员保留为缺口
+
+#### Scenario: A historical review or an unverifiable current receipt is read
+
+- **WHEN** 当轮保存旧式部分回执，或新版签收的来源无法核实
+- **THEN** 可校验的旧回执 SHALL 按原结构读取。新版签收不匹配时 SHALL 只说明不可用，无法核实的片段不得进入部分分析
+
+### Requirement: Case query choices respect each frozen binding's source and time window
+
+C3、单题深查和 C4 派发 SHALL 按同一条冻结绑定核对工具、对象、来源及适用的时间窗。查询结果或跳过原因 SHALL 能沿 Run、原问题和绑定追溯。
+
+#### Scenario: One member has a reliable activity time and another member lacks one
+
+- **WHEN** 本轮整案有时间窗，两个不同对象分别有窗、缺窗，问题范围包含两者且来源和预算可用
+- **THEN** 依赖事件时间的工具 SHALL 只向模型提供有本绑定时间窗的对象。派发时 SHALL 用该绑定的原窗口。显式调用缺窗绑定 SHALL 留存跳过原因，源调用次数为零
+- **AND** 已绑定来源的产品主机快照 SHALL 可以在没有活动时间窗时查询。深查继续遵守原题成员范围及本轮已尝试记录
+
+#### Scenario: The frozen window exceeds the active lake source limit
+
+- **WHEN** 新版日志湖绑定的时间跨度超过所选配置的单次查询上限
+- **THEN** C3 和深查 SHALL 排除该项，派发端 SHALL 在源调用之前说明窗口不可用。恰好达到上限的窗口 SHALL 按同一查询合同核对
+
+#### Scenario: A selected Deep query becomes unavailable before returning evidence
+
+- **WHEN** 单题深查选中的冻结绑定在派发前已不可用，或适配器确定该绑定无法返回材料
+- **THEN** 系统 SHALL 保存实际跳过或失败的原回执，并按原题范围与现有预算重新检查剩余查询。续答 SHALL 排除已尝试绑定，并区分失败、未查询和查空
+- **AND** 该题没有剩余可执行查询或续答无法发出时，系统 SHALL 保持原题待核，记录可追溯至该题原回执的人工交接。未知执行 SHALL 沿原有收口规则处理
+
+### Requirement: Budgeted Case knowledge retrieval preserves query scope
+
+C2 SHALL 在现有知识查询预算内选择有效的冻结查询。每项查询的用途、成员和原材料路径 SHALL 可追溯。同一冻结条件下可合并的查询只占一个名额。
+
+#### Scenario: Adding a member takes the deduplicated query count above the limit
+
+- **WHEN** 增加成员后去重候选超过预算，案中同时存在可核对的待核题
+- **THEN** C2 SHALL 优先覆盖新增或更换材料的成员及与原题成员相符的指引查询。在名额允许时两类均得到检索。其余查询 SHALL 保存因预算未查的范围
+- **AND** 已查询目标的原文及原件 SHALL 可读回。部分候选查空 SHALL 保留未查范围，已执行的旧轮 SHALL 保持其原回执
+
+#### Scenario: A stale knowledge document shares a search with a current guide
+
+- **WHEN** 同一 C2 检索包含一篇已核验有效指引，另一篇在确认租户、模型和用途后出现索引版本与当前原件指纹不符
+- **THEN** 系统 SHALL 在过期候选自己的回执保存文档身份、索引与原件指纹及原因，并继续校验同批候选。仅有效且符合原题范围的内容 SHALL 可作为后续问题的知识输入
+- **AND** 有候选但全部因版本失配被排除时 SHALL 保留该状态。已入模的有效指引 SHALL 能从工作台的本题请求按原检索回执和原返回行打开其冻结正文
+
+#### Scenario: PostgreSQL full-text hits have different support for model use
+
+- **WHEN** 已启用的知识源使用 PostgreSQL 全文检索，命中的流程文档只有部分明示取证指导用途并适用于本轮材料或原题
+- **THEN** C2 SHALL 冻结每条命中的原文、可复核的文档版本及实际匹配成员。C3 SHALL 仅在现有题目、成员及输入预算内选择适用指引。其余命中 SHALL 保留原文和逐项原因，工作台 SHALL 能区分检索命中与请求实际使用的输入并回到原文
+- **AND** 遇到旧回执缺文档身份、版本或用途时，C3 SHALL 保留原来源路径并记录缺失字段，继续处理其他材料。系统 SHALL NOT 以当前库内容补写旧回执或将未核命中当作普通案件证据
+### Requirement: 调查 V2 按指定轮次读取原问题与材料目录
+
+系统 SHALL 从人工升级后已保存的调查轮次读取唯一的冻结上下文，保留调查、轮次、上下文工件身份及冻结时间。目录 SHALL 区分问题、事件、在案告警和缺口，且 SHALL NOT 由当前版本补写旧轮，或将目录成员视为已核查的证据。
+
+#### Scenario: 在办期间材料变化仍能重读原轮
+- **WHEN** 使用调查号和轮次号查阅一份有效冻结上下文
+- **THEN** 目录 SHALL 保留当轮题键、原题及适用范围，区分业务问题和程序覆盖项，列出冻结事件与在案成员、当轮原件引用及缺项。事件完整成员与案内成员不同的部分 SHALL NOT 自动纳入
+- **AND** 没有原件、无适用诊断单元或角色不足时 SHALL 如实标明范围与局限。新到告警、后续修订或当前题库变化 SHALL NOT 改写当时所见
+
+#### Scenario: 未冻结、快照无效或原题不唯一
+- **WHEN** 指定轮次不属于本案、冻结上下文不可用、内容校验失败或同一题键无法唯一定位
+- **THEN** 系统 SHALL 保留明确失败，拒绝替换成其他轮次或重新发起分析。读取 SHALL NOT 写入工作项、报告或改变调查状态
+
+### Requirement: 调查 V2 对在办范围持续登记变化并保存原题
+
+调查服务 SHALL 将首次人工升级和在办更新分开。每次有效材料变化 SHALL 留有独立版本和可定位的来源，沿原题维护适用范围、正反依据、争议及未核事项。沿用原入口和可选直接分配。
+
+#### Scenario: 同题持续更新与人员更换
+- **WHEN** 在办事件收到新的相关告警、局部更正或人工补证
+- **THEN** 不论该变化能否触发首次升级，系统 SHALL 按成员范围、新旧归属和原引用定位受影响题，撤回相关旧依据，保留有效的其他字段及原轮历史
+- **AND** 新查看者无须先认领即可按案号查到原题、原话、变化和下一步。改派 SHALL NOT 增加材料版或更改答案
+
+#### Scenario: 已收到的变化尚未完成关联或历史索引
+- **WHEN** 相关来源存在尚未判明归属的变更或历史索引落后
+- **THEN** 系统 SHALL 区分已收、已关联并路由和已索引的连续进度。归属缺口未清时不得宣告相关范围已核完或结案。历史检索不完整应保留限制，不得以空命中推定不存在相关历史
+
+### Requirement: 调查 V2 一次分析与分批分析具有可核对的共同依据
+
+系统 SHALL 先冻结本轮题版、明确命题、时间和范围、必核材料及历史视图。系统 SHALL 根据渲染后的输入和本轮剩余预算选择整案或分批核查，持续更新时可缩小到影响范围。
+
+#### Scenario: 同轮首题的必核材料自然分到多包
+
+- **WHEN** 在办 Case 首轮已冻结原题及范围，必要补查后同一题的完整材料按配置形成多包
+- **THEN** 调查执行器 SHALL 在同一轮整案综合前逐包核查。仅在所有局部核验通过、原版本仍适用且原轮预算和截止允许时，才按同题全部相关包执行一次题级综合，保留整案收尾额度。须校验跨包关系与覆盖，局部结果不得代作整题答复
+- **AND** 服务 SHALL 通过原任务与轮次读回实际计划、各包与综合请求及原答的来源、核验和消耗，按题读回可复核的候选或未核原因。综合字段必须能按原版展开，保留反证、例外及缺口，不得因生成候选自动确认或采用
+
+#### Scenario: 多事件调查需要分批且出现反证
+- **WHEN** 必要材料无法一次容纳，唯一反证落在另一个批次
+- **THEN** 系统 SHALL 保存逐题逐项的实际核查出处与跨批核查结果，摘要可以查回原版。漏批、方向冲突或必要综合未完成时 SHALL 保留未核范围。系统 SHALL NOT 因模型上下文不足另开调查、默默截掉反证或把送达视为已核
+
+#### Scenario: 另一问题持续到达新材料
+- **WHEN** 发布前发现部分问题的依据、范围或输入版已改变
+- **THEN** 同一发布事务 SHALL 仅更新依赖经复核仍有效的独立题，保留其他题的旧轮原答和待核事项。越题引用不得采纳。整案发布、连续覆盖、跨题建议及结案 SHALL 另行校验所需全部条件，过期整案报告不得升为当前
+### Requirement: 调查 V2 记忆的保留与压缩
+
+系统 SHALL 在原问题首次建立、有效材料变动、核查、回答、人工补记、报告和结案等业务变化提交时保留可追溯的案内顺序。系统 SHALL 支持查看指定时点当时已知的题答、分歧、依据、缺口和下一步。原件能按版取回时，案内 SHALL 记录引用及用途，避免重复存储。内容压缩 SHALL NOT 物理删除原有证据和审核历史。
+
+#### Scenario: 后来的成员只拿到调查号
+- **WHEN** 一题曾得到回答又因人工更正暂停使用，另一题尚未出报告
+- **THEN** 查看者 SHALL 能区分原题、当时答案、暂停原因、仍有效的正反证、已查范围、未回请求和下一步。旧视图只使用当时可知的记录。未分配、换人和清空分配不影响内容读取
+
+#### Scenario: 过长材料包含重复告警与一条相反事实
+- **WHEN** 组装下一次调查输入需要压缩
+- **THEN** 系统 SHALL 仅在同范围、条件和方向下合并可证实的重复观察，按题保留原件索引、例外和反证。送达、实际核查、沿用和未核清单须可分辨
+- **AND** 可重建缓存、与本题无关的旧对话和重复描述可不进入本次输入。依据失效必须同步停止沿用其摘要。原件缺失时 SHALL 说明缺口，不用其他版本代替
+### Requirement: 调查 V2 按人工升级目标自动登记一题
+
+系统 SHALL 对明确给出一项业务目标的单事件整案升级保留其提交者、事件、操作、范围、命题与下一步，在首个有效调查上下文中登记一次，保持既有无目标建案请求及回执兼容。
+
+#### Scenario: 首次准备成功
+- **WHEN** 命题和下一步均非空，事件仅分配至本案，本案清单和明确的业务题来源已冻结，任务成功绑定
+- **THEN** 系统 SHALL 在同一事务内按原提交身份和稳定目标编号写入一条原题，交班可查原题、待核内容、真实来源与下一步
+
+#### Scenario: 重放和后轮
+- **WHEN** 相同建案操作重放，或同案在有答复之后再次准备
+- **THEN** 系统 SHALL 保持原题号、初始工件、已有答案和分派可回查。同操作更改目标须拒绝
+
+#### Scenario: 缺少有效来源
+- **WHEN** 旧案未指定目标，或请求选择覆盖项、提交空白、范围不符、任务跳过或准备回滚
+- **THEN** 系统 SHALL 不写入首题，异常目标不得写成已登记，既有记录不变
+
+### Requirement: 调查 V2 显式发起时按已保存的取材结果选择分析路径
+
+调查服务 SHALL 在一次显式题级核查中，对指定原题或按轮次确定的待核原题完成取材，根据已保存的材料覆盖和分包结果选择唯一的分析路径。原先的只取材、手动分步核查和正式记忆写入保持独立。
+
+#### Scenario: 在同一调查内从单包转入分批分析
+- **WHEN** 取材完整且可放入一个包，或后续同案变化使必核内容需要多个包
+- **THEN** 单包 SHALL 进入既有整包逐题分析，多包 SHALL 进入既有分批计划。只有同一题跨包且逐批核查满足条件才综合。所有实际请求均沿用对应计划、校验与预算，不为选择路径调用模型，未执行的计划不计为实际调用
+
+#### Scenario: 取材阻断或不完整
+- **WHEN** 存在取材缺口、无可用包或回执和冻结工件不匹配
+- **THEN** 系统 SHALL 保留可核对的取材结果，按原因返回阻断或拒绝，不发送分析请求，不把空记录解释为已经核实。禁止切换另一模式规避时效、材料校验或预算
+
+#### Scenario: 保存、读回和重放
+- **WHEN** 调用者按原操作重放或按已准备工件标识查询结果
+- **THEN** 服务 SHALL 对首次返回、同操作重放和按号读取使用同一持久化绑定校验，核对案、轮次、取材工件、记忆序号、范围版与分析号，错配拒绝。复用已认领的请求及未知执行状态。相同操作号的不同内容仍拒绝。只读查询不生成模型请求，候选或未完成的局部核查不得写为正式答复
+
+### Requirement: 调查 V2 在同轮必要补查后核查原题并按任务读回
+
+调查服务 SHALL 在已装配题级能力的 Case 执行器中，于本轮必要补查收尾后、整案最终综合前，对受信任务适用的原题执行一次统一核查。已完成任务的显式入口保留原有终态要求，与同轮阶段共用任务绑定和认领。任务提交、扫描、只读查询及整案收尾不得追加重复生成。
+
+#### Scenario: 首轮和普通续轮在最终综合前执行
+- **WHEN** 受信的带目标建案任务或用户检查任务已提交 C4.routing，本轮 C6 尚未开始
+- **THEN** 执行器 SHALL 核对同租户、同案、当前运行中的任务、尝试、Run、受信提交人、输入清单、C1 和策略。首轮只核本轮登记题，续轮按显式优先与冻结清单核适用原题。上一正式答复按同题版本读取，仅作历史判断。本轮题级结果或可判定阻断须先保存再进入整案最终综合，不能以 C6 成功为取材条件
+
+#### Scenario: 周期扫描登记后由同一轮自动核查受影响的原题
+- **WHEN** 已装配题级能力的在办 Case 由扫描器新建 `case_investigation / check / periodic` 任务，本次基础调查已提交 `C4.routing`，尚未进入 C6
+- **THEN** 系统 SHALL 在登记事务内持久绑定扫描来源、服务快照及实际新建的任务，执行时核同租户、案、原任务和请求、空提交人及请求人、当前运行尝试与 Run 的唯一绑定、输入清单、C1、策略和现行材料。仅凭周期标签、空用户、调用者传入的参数或同键重放不得取得此资格。材料接续仅按 C1 已冻结且仍适用的待核入案或换版接续原题。人工已登记且待首次核查的新题另按同轮受理合同冻结。扫描器不新建题，不回退首题。旧答保持暂停，只按原版本作为历史判断
+- **AND** 服务 SHALL 沿用同一主分析认领、原轮期限与额度、必要综合及 C6 预留，按原阶段保存候选或未核原因。C6 只接题级计量，不把候选作为事实。按原案、任务及 Run 可读同一来源和结果，复核人按原显式入口逐项核验。该服务阶段不得自动写正式答复、采用整案结果或发布报告
+
+#### Scenario: 服务来源和旧用户来源分别验证
+- **WHEN** 保存或读取任务决定、取材、单包分析、分批认领及相关回执
+- **THEN** 服务 SHALL 对周期执行使用有版本的受信服务身份和空用户列，沿原始登记、决定和分析绑定核对归属。无服务标识的旧版继续核用户 UUID、原键和请求指纹，禁止空用户冒充服务。原用户发起、预览、已完成任务的显式执行、独立分析与人工记忆写入口不得获得服务执行资格
+
+#### Scenario: 无适用题或缺少受信来源
+- **WHEN** 无适用目标、待核变化或待查人工新题，包括整案有变化但未影响原题且没有新题，或任务既不符合原用户条件也无可核验的扫描登记
+- **THEN** 服务 SHALL 保持原基础调查流程，不新增题级生成，不借用历史用户或创建占位身份。有受信周期绑定但无适用题的 Run 须留可读原因，不取材。未标记的旧周期任务和同名通用提交不取得服务身份。运行中入口仅由当前执行器持有，不得由显式接口、预览、调用参数或历史失败任务取得
+
+#### Scenario: 未到最终综合时保留同轮额度
+- **WHEN** 同一轮需要先执行题级分析再执行 C6
+- **THEN** 服务 SHALL 沿用原轮绝对截止和上限，在题级计量与发送时保留 C1.executor 冻结的 C6 次数、token 与时间，并另保留必要的题级综合。余量不足时保存未发原因。C6 计量、发送及整案用量汇总须将已发生的题级调用计入一次，不能漏计案级工件或重复计算基础步骤。插件独立计量
+
+#### Scenario: 同轮调查详情按本轮直接调用汇总用量
+- **WHEN** 按案和指定基础调查 Run 读取 `read_run.usage`，本轮有已认领的题级主分析
+- **THEN** 服务 SHALL 按整案执行相同的计量口径，在原模型步骤外按分析号和步骤号计入本轮题级调用各一次。保持原步骤和工具记录，排除未认领计划、独立事后分析及插件。未上报用量时保留已知小计和未知次数，总量为空，未定价单列。读取不得修改交付原件或触发生成
+
+#### Scenario: 取回本轮已经保存的结果
+- **WHEN** 题级阶段已保存候选、退回项或阻断原因
+- **THEN** 应用 SHALL 按指定案、任务和 Run 只读回查，后续整案状态不得抹去已存结果。显式入口不得重复发送或绕过失败、未知限制。候选由本人显式复核后才可写入正式记忆，阶段稿按正式记忆位置独立生成
+
+#### Scenario: 由真实应用按任务执行并读回
+- **WHEN** 兼容入口以受信上下文接到案件、已完成任务和指定轮次的显式核查请求，且该轮未有题级决定或认领
+- **THEN** 应用 SHALL 从运行配置装配取材与分析依赖。服务 SHALL 根据已保存绑定确定 C1、题版、原轮额度和取材请求，调用统一题级核查，按任务及指定轮次保存并读回原决定和执行引用。不得依赖调用者查询最新轮次、拼装题目、传入执行依赖或先调用预览。无历史知识入口时保留未查询状态，仍按本案已有记忆和依据核查
+
+#### Scenario: 首个有效登记与后轮原回执
+- **WHEN** 一个有效任务尝试已经结束且基础 Run 已完成，案件有原升级目标和登记回执
+- **THEN** 服务 SHALL 校验尝试与任务、Run、输入清单和策略的绑定。按回执序号回查原题，仅当原题的 Run 和 C1 均属于本轮、题版仍有效且未答时才走首题核查。后轮读到旧回执不得借此重答。无题、准备跳过或来源不明不得派发
+
+#### Scenario: 显式重查与普通续查
+- **WHEN** 原任务已冻结显式接续，或本轮 C1 有待核清单
+- **THEN** 系统 SHALL 优先保留明确的原题选择，不匹配则拒绝。普通续轮按冻结清单保留逐题阻断和已复核状态，只核可用题。使用同一取材与分析入口，过期、无适用题或无完整材料时不得改查另一题或另一轮
+
+#### Scenario: 任务来源与核查发起者不同
+- **WHEN** 基础任务由建案、用户操作或周期扫描产生，且后续有明确核查请求
+- **THEN** 系统 SHALL 区分原任务身份、首题登记人、实际核查发起人及正式复核人。周期服务不得借用历史用户身份。缺少同租户受信发起人时不执行本次核查，任何来源均不得自动采用
+
+#### Scenario: 同一轮的调用额度与重放
+- **WHEN** 核查需要单包生成或多包核查与综合，或相同轮次已有认领
+- **THEN** 服务 SHALL 使用原轮策略和绝对截止时间，合计已执行的基础模型步骤及题级步骤并保留必要综合额度。额度不足、无法核实或已过期不得追加请求。原绑定重放只返回已保存状态，未知不重发，不允许另换入口重复认领
+
+#### Scenario: 任务读回与报告完整性
+- **WHEN** 按任务和轮次回查本次核查，或基础报告仍有缺项
+- **THEN** 系统 SHALL 关联题目来源、阻断原因、取材及分析回执。可核查候选按分析来源和题号追溯，未执行、未知、退回与候选分别可辨。题级结果不得改写原任务、原报告、阶段草稿或正式记忆，不能将部分交付改为完整
+
+### Requirement: 调查 V2 按待核变化接续原题
+
+调查服务 SHALL 在在办案件新轮次没有指定接续原题时，按同案已记账的新告警或已引用材料换版确定受影响的原题，并按本轮冻结的关联供后续取材、逐项复核和历史追溯使用。
+
+#### Scenario: 多个待核项与既有题答
+- **WHEN** 新轮次有可核对的原题、待核批次或材料换版
+- **THEN** 服务 SHALL 逐题固定题号、题版、原轮来源、本轮目标及待核变化。仅选择受影响且来源、范围可核实的业务题。保留核不准的原因，不能把待核前的旧判断当作现行答案，不能覆盖旧答或直接消除待核
+
+#### Scenario: 现有显式选择和无待核的兼容
+- **WHEN** 用户明确选择原题，或不存在待核的入案、换版记录及待查人工新题
+- **THEN** 系统 SHALL 保持原有选择或无接续的行为。不得修改任务请求、补造记忆、触发额外模型请求或把分派当作业务变化
+
+#### Scenario: 依本轮冻结结果组装与复核
+- **WHEN** 调用方按案号和轮次准备待核题的上下文，或对该轮关联原题提交复核
+- **THEN** 系统 SHALL 校验原题来源、范围、题版与待核依据。变化过期、跨案或关联不明确时不得串题、借旧轮解除新待核。复核仍执行现有覆盖和原件校验。按原操作重放取材复用回执，已保存的原轮、旧版显式接续、后续报告可独立回读
+
+#### Scenario: 同轮部分完成与不同原件依赖
+- **WHEN** 同轮多道题中有一题已复核，或共用成员的原件已换版但仅有一题具备对应换版记录
+- **THEN** 系统 SHALL 在新取材操作中跳过已复核且无待核项的题。缺少换版依据的题须逐题保留阻断原因，其他满足条件的题可独立取材和复核
+
+### Requirement: 调查 V2 持久化原题及人工答案的版本
+
+服务 SHALL 在指定调查中按冻结上下文和原题键建立原题，按提交顺序保存独立可恢复的人工题答、字段级正反用途、更正及直接分配。程序核对版本与路径，人工负责判断内容。服务 SHALL NOT 将人工回答直接发布为正式调查判断或产生新的模型任务。
+
+#### Scenario: 原件两处字段各支持不同题且一个字段同时用于另一题
+- **WHEN** 分析员明确更正已用原件的一处字段
+- **THEN** 所有仍以该字段为支持或反证的题 SHALL 同次进入待复核，其他题的内容版本和原答保持。按更正前的序号 SHALL 仍能读到当时的答案和依据。旧版迟到回答或重新引用退役字段 SHALL 被拒绝
+
+#### Scenario: 改派和重复请求不改原判
+- **WHEN** 直接分配、清空处理人或原身份重放已成功的命令
+- **THEN** 系统 SHALL 保持题目和答案的内容版。相同请求只返回原回执，同键异文冲突。无具体答案的待核题和缺口也能按案读取
+
+#### Scenario: 无法确认原料和范围
+- **WHEN** 原题、原件、材料版或原字段不能按指定上下文确认，或确定判断只有检测标签
+- **THEN** 系统 SHALL 拒绝写入该答案，并保留原先的调查记忆及其他已成功提交的独立题
+
+### Requirement: 在办事件跟随新增成员同步标记调查题待核
+
+系统 SHALL 在在办事件跟随的同一事务中，为已有 V2 留题且实际新增正式成员的接收案记录变化和受影响的问题。变化 SHALL 只保存来源和版本指针，区分新增与字段撤回。
+
+#### Scenario: 低分成员进入已有关联的事件
+- **WHEN** 跟随为在办案实际加入低分新告警，已有一题针对全案，另一题只针对原有指定成员
+- **THEN** 全案题 SHALL 进入待核并可按批次追溯新增来源，旧答只能按历史读回，限定题内容版和当前答 SHALL 保持不变，旧答未引用新材料也适用
+
+#### Scenario: 跟随重送和明确排除
+- **WHEN** 同一操作重送，或同一事件仅剩已入案和主动排除的成员
+- **THEN** 系统 SHALL 不重复追加记忆，不把被排除成员纳入待核。记忆写入失败时本次入案和跟随回执 SHALL 一并回滚
+
+#### Scenario: 旧轮未核新到材料
+- **WHEN** 相关题已有未核的新增批次，此时使用旧轮证据再次提交答案或变更处理人
+- **THEN** 系统 SHALL 阻止旧答清除待核，并允许直接改派。案件历史状态 SHALL 可按原序号读取，身份和字段引用不受影响
+
+### Requirement: 显式接续原题并按新增成员提交人工复核
+
+系统 SHALL 允许分析员对已留题的同案全案问题，在明确接续的新一轮冻结范围中逐项核对新增成员后更新原答。复核与原题、旧答、变更批次及证据版本 SHALL 可追溯，复核完成不代表案件结论被采用。
+
+#### Scenario: 多批新增全部覆盖
+- **WHEN** 新轮业务题明确接续原题且范围与当前在案情况一致，分析员为每批的每个新增成员提供相符的原始观察、核查方向和理由并提交合规回答
+- **THEN** 系统 SHALL 只推进该题一个内容版本，保留原命题、处理人、历史时点以及新版依据，解除已核批次。相同操作重放 SHALL 返回原回执
+
+#### Scenario: 覆盖不完整或原题依据不匹配
+- **WHEN** 关联错误、漏批、漏成员、依据异版或提交前有新的相关批次
+- **THEN** 系统 SHALL 拒绝该次写入，原有待核及其他题进展保持不变。仅存在新一轮或目标工件 SHALL 不足以解除待核
+
+#### Scenario: 复核后修订及更正
+- **WHEN** 已复核问题再次被旧轮作答，或逐成员核查用的字段被更正
+- **THEN** 旧轮作答 SHALL 不得覆盖新轮结果。更正 SHALL 使使用该字段的核查批次恢复待核，包括判断无关时使用的字段。之前序号的原答和依据仍能读回
+
+### Requirement: 在办调查主动核对已引用告警材料的后续版本
+
+系统 SHALL 在在办案既有更新检查与执行准备期间核对当前答复、仍有效的按成员核查所依赖的告警原件版本。重送结果、事件是否新增成员或分析任务是否派发 SHALL 不替代原件核对。
+
+#### Scenario: 同一原件的两个字段只有一个变化
+- **WHEN** 同一告警的后续原件改变已引用字段，另一独立引用字段值、类型及角色经核对未变
+- **THEN** 依赖已变字段的所有题 SHALL 同次转为待核，独立题的原答和题版保持不变。重复检查不重复追加，换版前的原答和引用仍可按序号读取
+
+#### Scenario: 换版影响已经核查的新增成员
+- **WHEN** 已核成员的引用字段变化或换版后该字段无法核实，包括当时判定无关的字段
+- **THEN** 系统 SHALL 保留受影响的批次、旧字段和换版原因并退回核查。未受影响的独立批次 SHALL 仍然有效
+
+#### Scenario: 迟交答复和连续变更
+- **WHEN** 旧答在来源指针变更后才提交，或两个检查时点之间被改字段又恢复原值
+- **THEN** 系统 SHALL 防止迟到的旧依据重新生效，保留中间版本对原题的影响。读历史时点不得用最新原件替换旧引用
+
+### Requirement: 逐题核对原件替代版并保留前后记忆
+
+系统 SHALL 按每道整案题实际依赖的失效字段核对新一轮同题回答，保留冻结原答和已核版本的来历，本机查阅可从同一案级记忆重放受影响题的前后状态。
+
+#### Scenario: 复核本题全部替代依据
+- **WHEN** 分析员提交明确续查原题的当前冻结材料，完整说明每个被更换字段的同告警同路径新版引用、结论方向和原因，来源标签仅可作为无关项记录，且已核对待查的新成员
+- **THEN** 仅本题追加新答和逐项核查事实，旧序号可读，其他题仍保留各自的待核状态，重复请求返回首份回执
+
+#### Scenario: 替代依据不全或已过时
+- **WHEN** 核查有漏项、重复、额外项、关联或方向错误，或冻结后的当前成员或原件又变动
+- **THEN** 系统拒绝写入，保持待核和历史不变
+
+#### Scenario: 本机读取按序变更
+- **WHEN** 4177 读取单案冻结导出中的案级记忆
+- **THEN** 复用记忆完整性和关联核查，按序给出当前题和受影响题的前后状态，区分没有记录与无法核对
+
+### Requirement: Assemble a traceable investigation memory context per run
+
+调查服务 SHALL 按冻结的在案成员、原题和明确的记忆位置准备本轮取材，通过 LangGraph 编排并按配置使用 Qdrant 补充历史告警参考，保存可按原编号复读的取材结果。相似候选不得替代本案事实、反证和待核项。
+
+#### Scenario: Deliver one small context or split the same mandatory work
+- **WHEN** 准备已注册的原题或新一轮明确接续的原题
+- **THEN** 在预算内整案交付，超限按原题与材料分批。保留正反引用、变化、缺口、原件定位和下一步，独立标出缺项与无法装入的材料，不能把部分输入当完整覆盖
+
+#### Scenario: Recall historical references without promoting them to evidence
+- **WHEN** 使用现有历史知识配置进行向量召回
+- **THEN** 仅纳入经原库复核的本题范围历史候选，区分未查、查空、部分、失败和未知。历史候选不改变当前回答，也不挤掉必须核查的材料
+
+#### Scenario: Freeze the result only against the requested revisions
+- **WHEN** 取材期间本案范围、原件指针或记忆位置变化，或按原业务键重试
+- **THEN** 拒绝首次保存过时上下文。成功命令同键同请求只返回原回执，按工件读取不重新查询向量库，保留旧版可追溯性
+
+### Requirement: Analyze one complete investigation context and review question evidence
+
+调查服务 SHALL 对同案当前的完整单包记忆执行一次受预算约束的模型分析，保存可追溯的请求、可见原答和逐题候选，核对字段归属和既有证据方向，保持正式判断独立。
+
+#### Scenario: Verify evidence per question
+- **WHEN** 同一冻结包中多道题共享部分材料且模型返回逐题判断
+- **THEN** 验证题目覆盖和每个必查字段的出处、角色和方向，退回遗漏、跨题、历史充证或颠倒既有方向的题，保留独立有效题和原答，证据不足时允许有明确缺口和下一步的未决判断
+
+#### Scenario: Prevent stale or repeated analysis
+- **WHEN** 取材未完整、冻结依据变化、调用结果未知或原操作重送
+- **THEN** 仅对当前且完整的单包发送请求，登记发送意图后不重复派发，过时结果只留历史。执行、覆盖与时效分开，按分析编号可查且不自动写成正式答案
+
+### Requirement: Supplement rejected questions without rerunning the original analysis
+
+调查服务 SHALL 允许对同案仍有效的单包分析按原分析号显式补核一次。只补遗漏和既有方向不符的字段，保留独立候选、原核查和新旧判断差异。
+
+#### Scenario: Isolate failed fields and preserve other answers
+- **WHEN** 退回题有范围明确的遗漏项或方向冲突
+- **THEN** 仅让模型对该题待补字段独立判定并重答，保留非目标核查项和不受影响题，按字段记录前后理由。缺失或仍冲突时不得冒充核验通过
+
+#### Scenario: One bounded followup preserves the original record
+- **WHEN** 提交补核、重复请求或依据变更
+- **THEN** 提交前核查范围、引用、记忆和调用预算，同一父分析不重复生成，未知不自动重派。迟到只留历史，按两个分析编号均能回查且不改变正式题答
+
+#### Scenario: Read verified differences without adopting the recheck
+- **WHEN** 核对补核记录及其前后差异
+- **THEN** 模型返回错误或引用未知及越题字段时对应答案不得通过，凭据回显不留正文。内部查阅只在同案可核对的记录上展示补核前后方向、理由、未解决的分歧和原件，明确区分补核记录与正式答案
+
+### Requirement: Evaluate external memory results against a frozen investigation question
+
+调查模块在本地验证外部记忆能力时 SHALL 以固定题目、案内来源和版本为依据，区分组件返回、项目适配和正式记忆。
+
+#### Scenario: A counterexample arrives and an earlier source is corrected
+- **WHEN** 在隔离环境对同一问题追加反证并更正早先依据
+- **THEN** 分别核对关系的有效时间、固定问题的刷新来源和摘要的原文展开，保留遗漏、冲突和未验证项。不得将可检索、已生成或可展开直接等同于结论有效或正式采用
+
+### Requirement: Refresh a scoped investigation candidate using Hindsight
+
+调查服务 SHALL 在调用方显式选择 Hindsight 时从完整且仍有效的已存单包中选择一个原题，按题保留可追溯的候选和真实核验结果，保持正式题答不变。
+
+#### Scenario: Refresh after a previously cited field is withdrawn
+- **WHEN** 同一题第一次生成后，有原始依据被明确撤回并产生新的有效材料快照
+- **THEN** 继续使用原固定问题，复用未变来源，按原写入身份失效退出的依据。分别读回两次可见答复、来源、缺口及用量。原生文档与其结构化题答分开保存，结构化调用同样计入插件用量，缺少结构或在原文中查不到字段代号时不得补造。未知、旁题、已撤回的来源或未经核验的证据方向不得当作合格候选
+
+#### Scenario: Plan model calls and bind the answer to the current field set
+- **WHEN** a refresh is prepared for a fixed question
+- **THEN** 调查服务 SHALL 在调用之前保存各阶段目的、具体问题、输入输出和本次实际应查字段。仅派发计划范围内的调用。用原题和本轮字段作为输出的必需键。更正只更新清单和关联格式，核实既有来源与前版合同。缺号、错题、漏核、额外引用或方向冲突不补造、不采用，历史按原合同读回。更正暂停原答后，同一原件未变化字段与最近正式标注的分歧仍需单独指出，仅供核查，不进入模型请求或恢复为当前结论
+
+#### Scenario: Account for plugin generation separately from investigation calls
+- **WHEN** Hindsight 在一个固定题刷新内调用生成模型，包含提取结构化题答的调用
+- **THEN** 调查服务 SHALL 单独计量、保存并显示插件生成和嵌入次数，不扣减或套用主调查模型次数上限。主调查自身调用限制不变。插件仍须核对 token 和时限，按原记录展示历史限额、失败及未知状态
+
+#### Scenario: Limit dispatch and preserve late results
+- **WHEN** 同一输入重复提交、前次执行未知、调用超限或刷新期间案内材料发生变化
+- **THEN** 登记认领后不得重复派发，限制实际生成和 token 预算，未知保留未知。过时只留历史，结果缺项不覆盖原结论
+
+### Requirement: Review disputed investigation evidence on the original question
+
+调查服务 SHALL 允许人工查回同案补核或固定题刷新中的可验证方向分歧，保留各方依据和待核事项。只有明确提交新的人工回答才能更新本题，原始模型结果和整案采用状态保持不变。
+
+#### Scenario: Submit a human answer with explicit decisions on disputed fields
+- **WHEN** 在办案中同一原题仍适用，人工对全部争议字段逐项注明方向、理由并提交一致的完整回答
+- **THEN** 服务 SHALL 只追加本题一个记忆版本，保存争议来源、前次标注、模型判断与人工意见，按序可读回旧答和新答。无法判断时必须留下缺口和下一步。同键重放不重复写入，不产生模型调用
+
+#### Scenario: Reject unrelated or incomplete evidence decisions
+- **WHEN** 来源不属于本案本题、原件或题版变化、还有待处理的新材料、分歧漏项重复或判断与证据引用不一致
+- **THEN** 服务 SHALL 拒绝本次写入，不改原题与其他题。已保存的人工作答继续参与后续的更正和复核
+
+### Requirement: Analyze complete packet sets and reconcile split questions
+
+调查服务 SHALL 在显式分析分包快照时先保存本轮逐次调用的目的、问题、输入输出和覆盖范围，在共同预算内逐批核查，并且只在同一题所有必查项与跨包关系核验后提供整题候选。
+
+#### Scenario: Reconcile evidence across packets before producing a candidate
+- **WHEN** 同一题的材料跨越多个完整分包
+- **THEN** 服务 SHALL 独立记录各包的实际判断，按原题综合对象、时序、限制和反证，逐项关联原件并校验跨批关系覆盖。单题在一包内齐备时不重复调用综合。保留原始请求、回执、未决原因与题级结果，不自动改写正式记忆
+
+#### Scenario: Preserve gaps and history instead of using incomplete evidence
+- **WHEN** 分包缺失、核验未通过、综合未完成、执行未知、预算不足或材料已变
+- **THEN** 服务 SHALL 阻止受影响题生成当前可用候选，保留已发生的调用与可核实的独立结果，迟到仅留历史。同键读回不得重派，插件用量不计入调查直接调用
+
+### Requirement: Continue a split investigation question across new arrivals
+
+调查服务 SHALL 在显式接续本案原题时只沿用当时有效、能复验且核查条件相同的局部发现，保存逐包决定和真实来源，并对本轮所有局部结果重新综合。
+
+#### Scenario: Carry verified packet findings into a new synthesis
+- **WHEN** 调查有新增告警，新的完整分包中有一包与前次同题核查内容相同，且该包先前的原答及方向核验通过
+- **THEN** 服务 SHALL 记录本次与来源步骤、字段、答复工件的对应关系。该包不生成新请求、不重复计量，新增材料独立核查，综合使用本题全部批次，保存和读回本轮依据、候选与实际调用
+
+#### Scenario: Reject mismatched evidence or unavailable results
+- **WHEN** 前次来源不属于本案原题，或者局部依据、时间、既有用途有变化，或核验失败、复用关系不明
+- **THEN** 服务 SHALL 拒绝错误来源，对不能复用的包重新核查，未核完时保留缺口。不得把旧的整题结论当作本轮结果。重复提交不再生成，正式调查记忆不因产生候选而改写
+
+### Requirement: Confirm a current investigation candidate for one question
+
+调查服务 SHALL 允许显式人工确认同案同题且当时核验合格、当前仍适用的首答或分包候选。由服务重新读取候选答案，核对原件、当前题版、来源和待核变化，按原题追加正式记忆。
+
+#### Scenario: Preserve unresolved work and history after confirmation
+- **WHEN** 分析员按题确认合格候选，并对当轮新增成员逐个提交直接观察、判断与理由
+- **THEN** 服务 SHALL 保留原答、人工核查和候选来源，按题写入一个版本。未决事项和下一步仍可供后续取材，按原序号可以读回历史。同键重放不新增版本，不产生模型调用
+
+#### Scenario: Prevent adoption from an invalid or superseded source
+- **WHEN** 候选错题、已过期、被拒绝、不能重验，或本题的新增告警、换版及争议尚未按要求核实
+- **THEN** 服务 SHALL 拒绝确认并保留既有题答。仅改派或其他独立题更新时按本题依据核查。不得自动把未知方向当作无关或把未决答案当作确定性结论
+
+### Requirement: 调查 V2 同题综合按版共享重复观察
+
+调查服务 SHALL 在分批综合时按本题已核的直接观察生成可核对的视图。共享相同原值时保留每个成员的原字段号、时间、方向、理由和所属批次，支持从原综合请求查看压缩依据并展开指定版本原件。
+
+#### Scenario: 多批重复支持与一个例外并存
+- **WHEN** 本题所有局部核查通过，完全相同条件的支持性原文可以共享且消息总长度降低
+- **THEN** 请求 SHALL 保留所有批次和成员、原题、唯一反证、未决缺口和下一步，分别记录直接、共享及仅定位的来源。综合仍按原字段号校验覆盖，不增加调用，不合并事件次数
+
+#### Scenario: 原件换版或旧综合回放
+- **WHEN** 依据变化、原件缺失或读取旧计划
+- **THEN** 服务 SHALL 只按当轮合同和原件回放，过期快照只供追溯。找不到指定原件时明确失败，不读取替代版本。不具备共享条件或没有节省时沿用原输入，不能丢弃例外以通过预算
+
+### Requirement: War Room 按题受理调查与回看本版执行
+
+业务 HTTP SHALL 以当前用户和案内题号受理立即调查，只收操作键与题版，沿用同案任务与尝试，返回 202 和该任务的查阅地址。系统 SHALL 将本题受理、实际冻结、核查记录、候选和人工确认分别读取，不因刷新、受理或查看进度触发第二次执行或发布答复。
+
+#### Scenario: 已登记的方向得到原任务地址
+- **WHEN** 分析员就案内可查问题提交有效的操作键和原题版本
+- **THEN** 接口 SHALL 经原共用受理事务返回本案任务身份及地址，相同请求返回同一任务，错版、额外身份和未授权参数不得变成新任务
+- **AND** 最新办理视图 SHALL 可见原受理版本，在没有实际尝试或 C1 时不得填造执行号、冻结范围或已查结论
+
+#### Scenario: 同题已有实际尝试或已结束
+- **WHEN** 读取最新办理视图且存在本题任务
+- **THEN** 接口 SHALL 按案、题、题版、任务、尝试、Run 和实际 C1 关联核查状态，逐题保留有来源的已查字段、查询结果、缺口及下一步。只有实际核过的依据可列为已查
+- **AND** 错绑或换版、缺少资料、查询未发、执行未知和已查无结果 SHALL 分开，禁止用其他题、其他 Run、已受理版本或计划范围补齐。候选须继续由人工确认，原正式答复和整案采用均不得由读取改变
+
+### Requirement: 调查 V2 同案共享 War Room
+
+调查服务 SHALL 以已保存的案内记忆和指定比较区间生成可回查的 War Room。正式判断、未决、尚未回答、待复核和分派状态须可分辨。协作视图不得改写调查进度、触发模型或将候选当成现行结论。
+
+#### Scenario: 同案新告警和人工复核
+- **WHEN** 多个在办问题受同一批新增告警影响，或依据发生更正、换版
+- **THEN** 视图 SHALL 按批次统计新增成员一次，按题标出变化、待核事项和旧答位置。旧依据不能继续显示为当前证据，复核后的正式未决答复须继续保留缺口和下一步
+
+#### Scenario: 换人后按序继续调查
+- **WHEN** 分析员直接改派问题，新处理人按案打开或指定此前读到的记忆序号
+- **THEN** 视图 SHALL 保留原题、有效正反依据、原分派变化和当前处理人，未分配题同样可见。按序号回查不得带入后来的结论，末尾改派不能覆盖之前的实质变化，重复查看不产生新版本
+
+#### Scenario: 在 4177 选择有共享视图的导出快照
+- **WHEN** 工作台列出包含和不包含共享视图的历史快照
+- **THEN** 工作台 SHALL 按快照提供可发现的直达入口，只定位该份详情实际保存的共享区块。无区块或指定快照不存在时不得借用其他案或其他批次
+
+#### Scenario: 从问题回查正式回答
+- **WHEN** 从共享视图进入本题，快照还包含历史分析或候选
+- **THEN** 详情 SHALL 先显示当前题答和待办，分开展示返回时效与现行状态。只在同题来源可核对时串起候选与人工确认，保留未决、版本、变化和原件，历史分析默认收起
+
+### Requirement: 调查 V2 阶段报告草稿与依据覆盖
+
+调查服务 SHALL 从指定的在办案件冻结目录和同案已提交的正式记忆生成只读阶段草稿，按编号保留当时的题答与引用。形成草稿 MUST NOT 推进记忆、改写案件判断或触发发布、处置及模型调用。
+
+#### Scenario: 正式答复与待核事项同时存在
+- **WHEN** 分析员按当前记忆序号和整案冻结材料保存阶段草稿
+- **THEN** 系统 SHALL 列出全部登记题和全部在案成员，区分正反引用、已逐条核查及能定位的待核成员。正式未决保留答复、缺口和下一步，暂停的旧答仅保留历史位置，未答题不得用模型候选补齐
+
+#### Scenario: 依据更正后回查原稿
+- **WHEN** 后续收到新告警或发生证据更正
+- **THEN** 指定旧草稿 SHALL 仍按原案原版还原。同一操作原请求返回原回执，改参复用操作号、过期序号、范围或材料不符的新增写入须拒绝。新稿不得继续引用已失效的判断，未受影响题保持其正式版
+
+### Requirement: 调查 V2 阶段报告关键证据与来源
+
+调查服务 SHALL 从指定阶段草稿的正式答复提取证据用途，分开直接观察、来源标签与正式判断。读取和单项展开 MUST NOT 修改报告、案件记忆或发起模型请求。
+
+#### Scenario: 正反证共用与正式判断变化
+- **WHEN** 一项原材料被多道题引用，或对照更正前后的草稿
+- **THEN** 相同原件字段 SHALL 只列一次并保留各题的版本、正式答复位置和方向。正式未决可保留反证。没有现行答复的题不得将其旧答的引用带入新稿
+
+#### Scenario: 按原答复的取材轮次展开字段
+- **WHEN** 分析员按案、报告编号、材料编号和字段路径展开证据
+- **THEN** 系统 SHALL 只允许该稿明确引用的字段，核对每个用途的实际冻结轮次、适用题目、范围、材料版及角色后返回原始值。越界或原件不能核实须拒绝，不得使用最新材料代替
+
+### Requirement: 调查 V2 阶段报告关键实体与证据关联
+
+调查服务 SHALL 从指定阶段草稿的正式引用中读取有原版观察依据的实体属性，保留逐题用途、来源版本和范围。不得据此认定 IOC、受影响资产、跨记录同一身份或独立佐证，不得触发新模型调用或业务写入。
+
+#### Scenario: 同一设备或进程由多项字段描述
+- **WHEN** 报告中多道题引用同一原件对象的不同属性，或多份材料出现相同的标识值
+- **THEN** 系统 SHALL 在同一原件的同一路径下按属性列出原值及各题正反引用，不把其中一题的范围扩展到其他属性。不同记录、主体和端点角色须分开，标签、未引用字段和待核题的旧答不得生成实体
+
+#### Scenario: 原件异常和更正后回查
+- **WHEN** 个别字段的实际取材版本或原值无法核实，或者证据更正后对比前后两份报告
+- **THEN** 服务 SHALL 按原报告时点回查，单列不能核实的字段及原因，保留其他有效属性。新稿不能借用旧稿依据，未查到有效实体不代表已证明不存在
+
+### Requirement: 调查 V2 War Room 首屏交接
+
+调查服务 SHALL 依据指定案内记忆区间区分业务进展与分派，按题逐次比较正式答复方向，按当前状态给出有序跟进事项。4177 只从同一导出的可核查记录定位原题和对应变化。读取 MUST NOT 改写记忆、补出整案判断或触发模型。
+
+#### Scenario: 入案与改派并存
+- **WHEN** 一批新增告警影响多题或未波及已登记问题，随后仅发生改派
+- **THEN** 共享投影 SHALL 保留本段每次业务变化和分派的独立位置，业务涉及题按原序去重，新增告警按入案批次成员计一次。当前待核题优先，未答和未决次之，其他待跟进项随后。仅换人不能掩盖证据变化或改变原判断
+
+#### Scenario: 跨区间复核正式回答
+- **WHEN** 原题曾有正式答复，随后暂停或多次复核
+- **THEN** 每次正式回答 SHALL 与同题前一次正式答复比较方向，允许上次答复在区间之前。首次答复、同方向和方向改变分别标示，不将方向一致当成内容相同，暂停期间不将旧答显示为当前判断
+
+#### Scenario: 从首屏核对来源
+- **WHEN** 接手人从 4177 查看本段变化、分工与下一步
+- **THEN** 首屏 SHALL 复用该快照的已核对题答、原变化和已有处理人。无明确下一步、影响、任务或实际动作时不得补造。旧入口、筛选、无记录和窄屏阅读仍可用
+
+### Requirement: 调查 V2 可独立选择本机题级历史参考来源
+
+调查服务 SHALL 只在题级取材启用历史时使用显式选择的原生知识配置，并沿用既有历史告警用途、同租户范围及原库复核。该选择不得改写基础调查、共享索引、分诊同步或其他任务的配置。
+
+#### Scenario: 题级历史单独启用
+
+- **WHEN** 本次取材启用历史且进程已选择题级专用本机知识文件
+- **THEN** 选择器和实际查询 SHALL 读取同一原生配置、核对原字节指纹，只向选定的本机嵌入和向量服务发起历史用途查询，排除冻结全案。只有通过原库文档、材料、可用判断版本及适用条件核验的卡片才可作为匹配题和成员的历史参考，不得扩大本案核查覆盖或取代必查正反依据
+
+#### Scenario: 关闭、未选择及无效配置
+
+- **WHEN** 题级取材关闭历史、未提供专用选择或显式指定的来源不可用
+- **THEN** 关闭时 SHALL 不调用历史来源。未提供专用选择时保留原配置规则。显式选择无效或查询期间配置不一致时不得回落其他来源或报告成功查空。历史引用和查询限制须随原取材结果保存，按号重读不重新检索，历史缺失不阻断本案可用材料
+
+#### Scenario: 显式选择告警引用而非知识文档
+
+- **WHEN** 题级专用配置明确选择 `history.source=alert_reference` 且关闭分诊后同步
+- **THEN** 系统 SHALL 仅在原有历史用途、同租户、活动窗口与全案排除条件下，按可用成员的可比业务观察检索指定集合。索引和查询均不得嵌入采集来源、标签、整张历史卡或判断正文。专用模式不得读写知识文档表或回退共享来源
+- **AND** 独立索引与查询 SHALL 使用同一版本的受控来源清单，核对受信租户、集合和专用配置指纹。清单无效时不得执行专用检索，命中清单外的引用不得回查原件
+- **AND** 未指定 `history.source` 或选择 `document` 时 SHALL 保留原生知识文档路径。共享配置不得启用专用告警引用模式
+
+#### Scenario: 候选须回原告警核对后才能作为历史参考
+
+- **WHEN** 专用集合返回历史候选
+- **THEN** 系统 SHALL 先核候选身份、用途和范围，再从受信租户的原告警重新构建历史卡，核对点号、配置与卡片指纹、当前材料、分诊和反馈指针、事件时间、适用条件及判断可用性。仅核对一致的历史项可按原题和成员归属投影，保留来源模式、版本引用和使用限制
+- **AND** 缺失、过期、条件冲突或不可信的候选 SHALL 排除留因，不得伪报查空、增加本案覆盖或写入正式判断

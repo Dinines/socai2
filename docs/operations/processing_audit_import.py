@@ -169,6 +169,7 @@ def page_case(root, folder, plan_folder=None):
         plan = source.get("case") or {}
     key = plan.get("key") or (batch if cid else identity)
     extras = {"plan": plan or None, "inputs": plan.get("alerts"), "snapshot_at": manifest.get("exported_at"),
+              "input_freshness": files.get("input-freshness.json"),
               "page_fields": files.get("case-page-data.json"),
               "page_reads": files.get("three-page-gets.json", files.get("api-responses.json")),
               "receipts": files.get("model-receipts.json")}

@@ -280,43 +280,70 @@ class Projection:
 def project_labels(projection):
     """Return explicit techniques/tactics, retaining the projection's issues."""
     p = projection
+
+    def objects(value, path):
+        if value is ABSENT or value is None:
+            return
+        if not isinstance(value, list):
+            p.bad(path, "invalid_array")
+            return
+        for item in value:
+            if isinstance(item, dict):
+                yield item
+            else:
+                p.bad(path, "invalid_object_item")
+
+    def append_uid(labels, value, path):
+        if value is not ABSENT and value is not None:
+            labels.extend(p.strings([value], path))
+
     techniques = p.strings(p.array(("mitre_techniques",)), ("mitre_techniques",))
     tactics = p.strings(p.array(("mitre_tactics",)), ("mitre_tactics",))
     for field in (("mitre_attck",), ("attacks",), ("finding_info", "attacks")):
-        for item in p.array(field):
-            if not isinstance(item, dict):
-                p.bad(field, "invalid_object_item")
+        for item in objects(p.value(field), field):
+            if field == ("mitre_attck",):
+                append_uid(techniques, item.get("technique_id"), (*field, "technique_id"))
+                if item.get("tactic_names") is not None:
+                    tactics.extend(p.strings(item["tactic_names"], (*field, "tactic_names")))
                 continue
-            paths = (("technique_id",), ("tactic_names",)) if field == ("mitre_attck",) else (("technique", "uid"), ("tactic", "uid"))
-            for output, path in zip((techniques, tactics), paths, strict=True):
-                value = nested(item, path)
-                if value is ABSENT or value is None:
-                    continue
-                output.extend(p.strings(value if path == ("tactic_names",) else [value], (*field, *path)))
+            for labels, key in ((techniques, "technique"), (techniques, "sub_technique"), (tactics, "tactic")):
+                append_uid(labels, nested(item, (key, "uid")), (*field, key, "uid"))
+            for tactic in objects(item.get("tactics"), (*field, "tactics")):
+                append_uid(tactics, tactic.get("uid"), (*field, "tactics", "uid"))
     return list(dict.fromkeys(techniques)), list(dict.fromkeys(tactics))
 
 
 def _fingerprints(p):
     sha256, values = "", []
-    for item in p.array(("file", "fingerprints"), role=True):
-        if not isinstance(item, dict):
-            p.bad(("file", "fingerprints"), "invalid_object_item")
-            continue
-        algorithm_id = item.get("algorithm_id")
-        algorithm = item.get("algorithm")
-        named_sha = isinstance(algorithm, str) and algorithm.upper().replace("-", "") == "SHA256"
-        id_sha = type(algorithm_id) is int and algorithm_id == 3
-        is_sha = named_sha or id_sha
-        if is_sha and (algorithm_id is not None and not id_sha or algorithm is not None and not named_sha):
-            p.bad(("file", "fingerprints"), "conflicting_sha256_algorithm")
-            continue
-        value = item.get("value")
-        if not isinstance(value, str) or not value or is_sha and not re.fullmatch(r"[0-9a-fA-F]{64}", value):
-            p.bad(("file", "fingerprints"), "invalid_fingerprint")
-            continue
-        values.append(value)
-        if is_sha and not sha256:
-            sha256 = value
+    legacy_digests, standard_digests = set(), set()
+    for field, digests in (("fingerprints", legacy_digests), ("hashes", standard_digests)):
+        path = ("file", field)
+        for item in p.array(path, role=True):
+            if not isinstance(item, dict):
+                p.bad(path, "invalid_object_item")
+                continue
+            algorithm_id = item.get("algorithm_id")
+            algorithm = item.get("algorithm")
+            named_sha = isinstance(algorithm, str) and algorithm.upper().replace("-", "") == "SHA256"
+            id_sha = type(algorithm_id) is int and algorithm_id == 3
+            is_sha = named_sha or id_sha
+            if is_sha and (algorithm_id is not None and not id_sha or algorithm is not None and not named_sha):
+                p.bad(path, "conflicting_sha256_algorithm")
+                continue
+            value = item.get("value")
+            if not isinstance(value, str) or not value or is_sha and not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+                p.bad(path, "invalid_fingerprint")
+                continue
+            if is_sha:
+                digest = value.lower()
+                digests.add(digest)
+                sha256 = sha256 or value
+                if field == "hashes" and digest in legacy_digests:
+                    continue
+            values.append(value)
+    if legacy_digests and standard_digests and len(legacy_digests | standard_digests) > 1:
+        p.bad(("file", "hashes"), "conflicting_sha256_values")
+        sha256 = ""
     return sha256, values
 
 

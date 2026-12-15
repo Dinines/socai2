@@ -452,9 +452,21 @@ class CaseAssessments(Socai2Base):
     actor: Mapped[object] = mapped_column(JSONB, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     operation_key: Mapped[str] = mapped_column(Text, nullable=False)
+    human_verdict: Mapped[str | None] = mapped_column(Text, nullable=True)
+    previous_assessment_id: Mapped[PyUUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     __table_args__ = (
         UniqueConstraint('tenant_id', 'id'),
         UniqueConstraint('tenant_id', 'case_id', 'id', name='case_assessments_scope_key_0'),
+        ForeignKeyConstraint(['tenant_id', 'case_id', 'previous_assessment_id'],
+                             ['socai2.case_assessments.tenant_id', 'socai2.case_assessments.case_id', 'socai2.case_assessments.id'],
+                             name='case_assessments_previous_fk', ondelete='RESTRICT'),
+        CheckConstraint("previous_assessment_id IS DISTINCT FROM id AND ("
+                        "(human_verdict IS NULL AND (origin<>'human' OR previous_assessment_id IS NULL)) OR "
+                        "(origin='human' AND validity='accepted' AND adopted_by IS NOT NULL "
+                        "AND previous_assessment_id IS NOT NULL AND human_verdict IS NOT NULL "
+                        "AND human_verdict IN ('malicious','benign','false_positive','needs_review') "
+                        "AND conclusion ~ '[^[:space:]]' AND reason IS NOT NULL AND reason ~ '[^[:space:]]'))",
+                        name='case_assessments_human_check'),
         UniqueConstraint('tenant_id', 'case_id', 'revision', name='case_assessments_business_key'),
         UniqueConstraint('tenant_id', 'operation_key', name='case_assessments_operation_key'),
         CheckConstraint('"revision" > 0', name='case_assessments_revision_range'),

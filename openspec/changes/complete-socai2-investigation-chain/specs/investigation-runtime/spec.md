@@ -1,5 +1,97 @@
 ## ADDED Requirements
 
+### Requirement: 调查完整版本必须按同一组提交在目标站可追溯地运行
+
+部署 SHALL 将服务端源版本、平台和 Web 源版本、产品引用、运行镜像或静态产物、加载入口及受控配置指纹逐项关联。现站升级保留原库、原件和运行状态，调查通过独立网关使用已授权的硅基流动 27B，保留 21 既有私网模型代理和其他应用的接线。
+
+#### Scenario: 21 从既有版本增量升级
+- **WHEN** 两仓候选、兼容性及单案链路验收通过，远端引用已核对
+- **THEN** 部署 SHALL 检查目标库前置条件并验证迁移 137，按实际服务入口核 Fusion、原生 HTTP、调度器、调查记忆、平台桥及 Web 对应版本。调查模型别名、实际生成路由与分词策略必须匹配，不能用本机配置代替
+- **AND** 旧轮按原有范围与版本读回。单锁、消费组和已登记任务不重复执行，其他租户、原有启停与未授权的可选依赖不被改写
+
+#### Scenario: 身份待定或局部切换失败
+- **WHEN** 平台与办理主体不能证明同租户对应，或发布后版本、配置或依赖核验失败
+- **THEN** 系统 SHALL 拒绝不匹配的办理，保留原业务与未决状态。按实际影响停止后续切换或回退受影响版本，不改授权或用另一个用户代办。健康检查、只读成功与真实写入分列，未验范围不得认定通过
+
+#### Scenario: 21 调查采用独立模型路由
+- **WHEN** 在 21 切换本版调查应用
+- **THEN** 调查 SHALL 通过受控文件显式选择专用硅基流动网关和 27B 计量，不得修改既有私网代理或将新账号用于其他应用。新受理任务的通用和 Case 单次窗口分别为 65,536 和 81,920，事件和 Case 每轮调用上限分别为 8 和 10
+- **AND** 既有任务、原冻结版本、原件与既有用量保持。未能证实映射一致时停止启用该入口，不静默回落到其他模型
+
+#### Scenario: 目标站未装配所选模型的计量服务
+- **WHEN** 目标站启用对应硅基流动模型的专用计量入口
+- **THEN** 服务 SHALL 从同版本制品和受控配置读取已验摘要的本地分词资产，按原生请求和响应合同校验模板、分词、模型及窗口。缺件、错版或容量不符时 SHALL 拒绝，不得以估算、不同模型或绕开预算替代。调用计量不得触发生成
+
+### Requirement: 调查专用办理人必须按有效账号和目标租户唯一绑定
+
+平台 SHALL 在原全局凭据和受信来源规则基础上，仅为显式选择的调查办理路径读取独立的一对一绑定。原生保留实际办理人、租户、范围、幂等和错误合同，其他业务路径不继承调查身份。
+
+#### Scenario: 原有平台登录人与专用调查办理人已配对
+- **WHEN** 唯一启用的指定平台账号通过既有登录和凭据检查，受信来源精确匹配，目标租户和原生办理人均有效
+- **THEN** 仅 War Room、整案判断与采用、人工任务三组授权操作及必要身份读取 SHALL 使用该调查对应，写前复查身份与范围。原生保存实际办理人，能在受控审计中关联操作来源，不能泄露密钥或正文
+
+#### Scenario: 已结案仍有允许办理的人工任务
+- **WHEN** 在办案的可选本人列表在结案后不再返回
+- **THEN** 仅在原业务允许结案后办理该人工任务时，平台 SHALL 复核原同案回应上下文中的办理人、案件、租户及任务归属，其余已结案写入继续拒绝
+
+#### Scenario: 调查专用写入的审计与回执
+- **WHEN** 平台发起专用办理
+- **THEN** 平台 SHALL 在发送前核审计依赖与请求标识。每次请求至多记一次，既有拒绝路径不重复记录。只有原生可证成功才能记成功。已发请求的结果或审计落账未知时 SHALL 保留按原操作键核对的路径，禁止自动重发
+
+#### Scenario: 缺省、身份失效或范围不符
+- **WHEN** 未选择专用配置，或已选择但给定身份、来源、角色或租户不合法
+- **THEN** 未选择时 SHALL 保留旧行为。已配置但无法确证对应时 SHALL 在办理前拒绝，不得退用其他身份、改变全局绑定或增加目录授权
+
+### Requirement: 题级历史定时维护须复用授权范围、原调度和增量回执
+
+系统 SHALL 仅在显式装配后通过既有唯一调度器办理题级索引维护，保留原分诊触发和案内人工判断读取边界。启用、间隔与维护时限来自配置。状态查询 SHALL 区分未装配、暂停、到期、已受理、进行中、已完成、未变化、跳过、失败和写入未知。
+
+#### Scenario: 业务优先与人工控制
+- **WHEN** 到期或有单次检查、手动执行请求
+- **THEN** 系统 SHALL 在正常调度路径的独立空闲窗口内互斥办理。业务繁忙、依赖不可用或回执未存时保留待办，不重复受理、不抢占；维护限时且异常隔离。暂停时只允许显式单次请求，不自动恢复。未装配不执行
+- **AND** 仅检查不得写点或切换清单。启停和调频 SHALL 保留已受理及未核实的事实，受理不等于成功
+
+#### Scenario: 同版交接与未知写入
+- **WHEN** 维护核对获准清单、原件、有效判断和完整前态
+- **THEN** 系统 SHALL 复用原增量合同，核新点、精确退出和最终点集后才原子交接，旧题继续按当时版本回查。无变化不写点，无合格记录停用本库参考，不允许自动扩大授权
+- **AND** 写意图后结果未知时 SHALL 保留意图和原指针，阻断新写和不可信参考，下次到期为空，直到另行核实。任何手动、定时或启停路径均不得绕开
+
+#### Scenario: 本机先暂停装配再启用原范围
+- **WHEN** 隔离直验和装载前独审通过，已核实专用目录、唯一消费及写入路径、原点集与已签收的本机清单
+- **THEN** 系统 SHALL 从显式暂停状态装配，仅在原调度器空闲时办理检查。签收和原库、点集、模型及授权范围均匹配且无增删缺口后，才可启用 3600 秒周期
+- **AND** 启用后只检查 SHALL 保留原下次到期且不写点、不嵌入、不切清单。暂停、受理、检查完成、后续实际到期执行须分别记实。未匹配、差异或未知时停止启用验收，不得借全量重建或清除意图继续
+
+### Requirement: 本机任务入口须分开报告调度状态与业务结果
+
+系统 SHALL 为本机提供统一管理命令和清单。按执行链、显式配置和运行记录区分轮询、业务到期、按条件重试、系统计划及事件或人工触发。非本站服务按原入口另列。
+
+#### Scenario: 查看与有限控制
+- **WHEN** 运营人员查看任务或调整题级索引维护
+- **THEN** 查看 SHALL 只读呈现归属、开关与装配、配置和节奏、最近检查、实际结果、下一到期、跳过失败未知原因和操作边界。无可信证据不得推算成功或伪造时间，不输出业务内容及私密配置
+- **AND** 只有题级索引控制可经同一受控入口启停、调频、发起检查或按需请求。其他业务 SHALL 沿原配置及已支持的受理方式，不直接改库、强启另一执行器或影响其他服务
+
+### Requirement: 本机平台搜索服务须仅供平台命名空间使用
+
+本机调查产品站 SHALL 按显式部署配置为原平台 API 补充独立 OpenSearch 服务，保持其开发配置下的回环地址和完整就绪检查。所有数据位于本机专用卷，禁止复用其他环境的实例或卷。
+
+#### Scenario: 以原配置恢复真实依赖
+- **WHEN** 原平台因搜索存储不可达而未就绪，且已核实平台目标、原配置、专用卷和本机镜像
+- **THEN** 系统 SHALL 只在该平台网络命名空间的回环提供所需服务，宿主无端口映射，其他网络与同网外侧不得访问新增监听
+- **AND** 平台原生探测、完整就绪与同源调查只读路径 SHALL 分别核实；不得禁用或替换探针、降低原服务防护、导入用户数据或重配其他站点
+
+#### Scenario: 平台重建或运行目标不符
+- **WHEN** 原平台容器重建、目标身份变化或无法验证仅回环可达
+- **THEN** 操作说明 SHALL 要求重新核对现用平台身份和命名空间，按原配置及专用卷重新绑定后再验。无法确认隔离时停止新增依赖，保留原服务、数据和未通过状态
+
+### Requirement: 本机调查执行器按显式配置启用同轮历史检索
+
+本机运行装配 SHALL 在原单 dispatcher 中只为题级取材启用专用历史，保留共享知识、现有服务、预算和调度配置。没有显式选择时沿用既有行为。
+
+#### Scenario: 常驻执行器接入已核实的专用来源
+
+- **WHEN** 本机部署选择题级历史配置和已有专用告警引用清单
+- **THEN** 运行核验 SHALL 对齐实际加载的取材、历史与清单配置、专用集合、嵌入及原库。不得重新导入历史、启动额外消费者或改变共享索引。独立探针、装配通过和真实任务入模须分别核对
+
 ### Requirement: Standalone configuration generation preserves existing settings
 
 The standalone configuration entry SHALL derive caller files from the private unified site configuration. It SHALL preserve existing credentials, certificates, image selections and unchanged runtime settings during updates, and SHALL never invoke fresh-install password generation to update an existing site. Unmanaged runtime parameters SHALL be represented in the master without duplicating common connection or credential fields.
@@ -463,3 +555,44 @@ The standalone host configuration entry SHALL accept an optional `connections.gr
 - **WHEN** 运维在已生成配置、基础容器已启动的全新内置站点显式执行空库初始化 shell
 - **THEN** 入口核已应用配置、本机项目/服务身份、PG 目标库和角色、湖表及目标 Topic 的空态，复用同版 SQL 和湖 schema 定义，按原顺序落地并读回 PG、湖表/迁移及四个 Topic
 - **AND** 每步结果保存为私密文件，读取失败不视为空；开始标记排他保存，半完成或已完成的初始化不重做，全部读回通过才写完成标记，不改既有站点密码或配置
+
+### Requirement: Local dispatcher configuration can select investigation history independently
+
+The local dispatcher assembly SHALL preserve its existing configuration unless the operator explicitly selects question history by file. The selected mode SHALL expose the enabled memory profile and native investigation history profile through separate read-only container paths. It SHALL preserve shared knowledge configuration, scheduling, budgets, and other services.
+
+#### Scenario: Compile and verify an optional history selection offline
+
+- **WHEN** a local operator prepares an existing memory-enabled dispatcher configuration with an explicit question history selection
+- **THEN** the effective dispatcher and its isolated probe SHALL agree on the memory profile, dedicated history path, and any required read-only vector credential file, with one mount per destination
+- **AND** the probe SHALL verify the native historical purpose and the original dispatcher policy offline, without starting a dispatcher, querying knowledge services or modifying the live station
+
+#### Scenario: Retain the original baseline or reject an unusable selection
+
+- **WHEN** the operator omits the selection or supplies conflicting, unreadable or incomplete inputs
+- **THEN** omission SHALL preserve the original behavior, while an invalid explicit selection SHALL stop preparation without publishing an enabled override, modifying the shared knowledge profile or falling back to a different source
+
+#### Scenario: 题级告警引用选择随本机覆盖装配受控清单
+
+- **WHEN** 本机 `--history-config` 选择 `alert_reference`
+- **THEN** 准备工具与断网探针 SHALL 为 `SOCAI2_INVESTIGATION_HISTORY_MANIFEST` 使用同一只读清单挂载和容器绝对路径，核对清单与两份配置的原字节指纹，按运行租户、专用集合与配置核对来源绑定。缺少清单、绑定冲突或原字节不符时不得通过装配
+- **AND** 默认文档模式和原有服务设置 SHALL 保持不变。独立向量与嵌入服务的就绪检查不依赖业务清单，不得据此宣称专用查询成功
+
+### Requirement: 本机专用调查历史来源可以独立部署和回核
+
+本机调查历史来源 SHALL 使用专用持久化 Qdrant 集合和本地嵌入，采用显式文件选择，不写共享知识表或共享索引，不启动消费者、全局同步或调查任务，不改变在途周期调查和其他服务。
+
+#### Scenario: 专用历史服务可读但尚无历史引用
+
+- **WHEN** 同网络独立进程核验本地嵌入与专用向量服务
+- **THEN** 系统 SHALL 分别核对实际端点、模型和维度、存储归属、集合来源及读回状态，保留专用常驻资源，清理临时探针。集合不存在或为空时不得将连通、健康检查或装配成功计为历史召回通过
+
+#### Scenario: 题级专用集合只索引可比的业务观察
+
+- **WHEN** 独立索引进程显式选择历史引用来源并提供获准批次内的明确告警清单
+- **THEN** 系统 SHALL 只读核实同租户原件和判断版本，使用可比的业务观察字段作本地嵌入。仅向归属明确的新集合写入向量、必要过滤元数据、版本引用及指纹，逐项核对读回，不保存卡片原文、嵌入文本或业务观察值
+- **AND** 本步 SHALL NOT 调用共享知识库导入、覆盖已存在的点、补写反馈或改变原件。来源不全或写入未知时保留对应缺口
+
+#### Scenario: 独立进程读取专属历史来源
+
+- **WHEN** 另一无消费者的进程按相同专用选择检查历史检索
+- **THEN** 系统 SHALL 以真实本地嵌入、向量搜索及命中后的同租户原件重建核实可追溯性。仅按号读点、无命中、全部被排除、未查、部分、失败与未知应分别记录，来源可读不代表常驻站已启用

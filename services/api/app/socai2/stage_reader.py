@@ -1,11 +1,14 @@
 """Read-only A/I result history, repeatable-read service transactions."""
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from sqlalchemy import and_, or_, select, text
 
+from .baseline_enrichment import S
 from .baseline_service import BaselineService
 from .baseline_store import StoreError, digest, encoded
 from .stage_inputs import freshness_sql
+from .stage_partial_history import VERSION as DELIVERY_VERSION
+from .stage_partial_history import partial_history
 from .stage_read_contracts import (
     IncidentStageEntry,
     IncidentStagePage,
@@ -36,24 +39,27 @@ class StageReader:
             raise StoreError("stage_run_not_found", 404)
         return row
 
-    async def partial_analysis(self, run_id):
-        # Read only this subject's saved complete-response review. A missing or
-        # tampered artifact must never become a usable fragment in history.
-        rows = (await self.store.db.execute(select(F).where(*self.store.where(F,
-            F.c.run_id == run_id, F.c[self.key] == self.identity,
-            F.c.kind == "model_response")).order_by(F.c.captured_at, F.c.id))).mappings().all()
-        for art in reversed(rows):
-            body = art["content_json"]
-            if not isinstance(body, dict) or not isinstance(body.get("partial_review"), dict):
-                continue
-            reason = None
-            if art["material_state"] != "complete" or art["blob_ref"] is not None:
-                reason = "external_or_incomplete_content"
-            elif digest(body) != art["sha256"] or len(encoded(body)) != art["size_bytes"]:
-                reason = "content_integrity_mismatch"
-            return {"artifact_id": art["id"], "available": reason is None, "reason": reason,
-                    "content": body["partial_review"] if reason is None else None}
-        return None
+    async def partial_analysis(self, run):
+        scoped = select(F).where(*self.store.where(F, F.c.run_id == run["id"], F.c[self.key] == self.identity))
+        receipts = (await self.store.db.execute(scoped.where(
+            F.c.schema_version == DELIVERY_VERSION, F.c.kind == "source_snapshot").order_by(F.c.id))).mappings().all()
+        if not receipts:
+            reviews = (await self.store.db.execute(scoped.where(F.c.kind == "model_response"))).mappings().all()
+            return partial_history(run, (), reviews, encoded)
+        steps = (await self.store.db.execute(select(S.c.id, S.c.tenant_id, S.c.run_id, S.c.parent_step_id,
+            S.c.stage_code, S.c.kind, S.c.input_artifact_id, S.c.output_artifact_id).where(*self.store.where(
+                S, S.c.run_id == run["id"], S.c.kind.in_(("stage", "model")))))).mappings().all()
+        originals = []
+        body = receipts[0]["content_json"]
+        delivery = body.get("delivery") if isinstance(body, dict) else None
+        if len(receipts) == 1 and isinstance(delivery, dict) and delivery.get("state") == "partial":
+            try:
+                ids = [UUID(item["artifact_id"]) for item in body["originals"]]
+            except (KeyError, TypeError, ValueError, AttributeError):
+                ids = []
+            if ids:
+                originals = (await self.store.db.execute(scoped.where(F.c.id.in_(ids)))).mappings().all()
+        return partial_history(run, steps, [*receipts, *originals], encoded)
 
     async def entry(self, row, subject):
         freshness = (await self.store.db.execute(text("SELECT " + freshness_sql(self.kind, ":subject", ":run")),
@@ -92,7 +98,7 @@ class StageReader:
         extra = {}
         entry_type = StageEntry
         if self.kind == "incident_diagnosis":
-            from .incident_inputs import SELECTION_VERSION, coverage
+            from .incident_inputs import SELECTION_VERSION, coverage, frozen_priority
             entry_type = IncidentStageEntry
             art = await self.store.one(select(F).where(*self.store.where(F,
                 F.c.id == row["input_artifact_id"], F.c.run_id == row["id"],
@@ -103,10 +109,15 @@ class StageReader:
                     and digest(source) == art["sha256"] and len(encoded(source)) == art["size_bytes"]):
                 extra = {"input_selection": {**source["input_selection"], "input_artifact_id": art["id"]},
                          "analysis_coverage": coverage(source, result["diagnosis"] if result else None)}
+                if frozen_priority(source) is not None:
+                    # The existing external selection type can express only
+                    # recent-order receipts. Never relabel the frozen priority list.
+                    extra["input_selection"] = None
+                    extra["analysis_coverage"]["limitations"].append("incident_priority_selection_internal")
         return entry_type(run=StageRunView.model_validate({k: row[k] for k in StageRunView.model_fields}),
             freshness=freshness, is_current_pointer=selected,
             valid_for_current_input=selected and accepted and freshness == "current" and row["state"] == "completed",
-            result=public_result, explanation=explanation, partial_analysis=await self.partial_analysis(row["id"]), **extra)
+            result=public_result, explanation=explanation, partial_analysis=await self.partial_analysis(row), **extra)
 
     async def page(self, *, limit=20, before_run_id=None):
         if not 1 <= limit <= 50:

@@ -9,7 +9,7 @@ from app.models import socai2 as m
 
 from .baseline_service import BaselineService
 from .baseline_store import RES, StoreError, digest
-from .case_reader import usage_totals
+from .case_reader import run_usage
 from .case_story_relations import StoryRelations, explicit_run_sources
 from .run_records import cursor_point, make_cursor
 
@@ -30,7 +30,8 @@ def card_rows(scope):
     )
 
 
-async def measurements(store, run_ids):
+async def measurements(scope, refs):
+    store, run_ids = scope.store, list(refs)
     tool_counts = dict((await store.db.execute(select(S.c.run_id, func.count()).where(
         *store.where(S, S.c.run_id.in_(run_ids), S.c.kind == "tool"),
     ).group_by(S.c.run_id))).tuples().all())
@@ -41,7 +42,12 @@ async def measurements(store, run_ids):
     by_run = defaultdict(list)
     for step in models:
         by_run[step["run_id"]].append(step)
-    usage = {run_id: usage_totals(by_run[run_id], len(by_run[run_id])) for run_id in run_ids}
+    usage = {}
+    for run_id, ref in refs.items():
+        baseline = (ref["subject_type"] == "case" and ref["subject_id"] == scope.case_id
+                    and ref["run_kind"] == "baseline")
+        steps = by_run[run_id]
+        usage[run_id] = await run_usage(store, scope.case_id, run_id, steps, len(steps), case_baseline=baseline)
     return tool_counts, usage
 
 
@@ -96,7 +102,7 @@ async def cards(scope, rows):
     if not rows:
         return []
     refs = await scope.investigation_refs(rows)
-    tools, usage = await measurements(scope.store, list(refs))
+    tools, usage = await measurements(scope, refs)
     previews = await saved_previews(scope.store, scope.case_id, refs)
     items = []
     for row in rows:

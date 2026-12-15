@@ -5,16 +5,17 @@ stage is a claim, not a reusable pending record. Crash uncertainty stays visible
 """
 import asyncio
 import logging
-from app.core.operational_logging import log_exception
 from uuid import uuid4
 
 import httpx
 from sqlalchemy import func, insert, null, select, update
 from sqlalchemy.exc import DBAPIError
 
+from app.core.operational_logging import log_exception
 from app.models.socai2 import RunSteps
 
 from . import baseline_enrichment_sources as sources
+from . import knowledge_fulltext
 from .baseline_context import SCHEMA as C1_SCHEMA
 from .baseline_context import reference
 from .baseline_contracts import FULL_EXECUTOR_VERSIONS, Limits
@@ -104,19 +105,20 @@ class BaselineEnrichment:
         outputs = []
         try:
             from .knowledge_config import configured
-            knowledge_keys = None
+            knowledge_keys, knowledge_plan = None, None
             if configured() and sources.connected("knowledge"):
-                from .knowledge_source import prepare
+                from .knowledge_source import prepare_plan
                 try:
                     async with self.service.transaction(tenant_id, readonly=True) as store:
-                        knowledge_keys = await prepare(store, context, case_id, run_id)
+                        knowledge_keys, knowledge_plan = await prepare_plan(store, context, case_id, run_id)
                 except SourceUnavailable as exc:
                     knowledge_keys = [{"object_key": "knowledge:unavailable", "namespace": "",
                         "value": "", "alert_ids": sorted(context.alerts), "preparation_error": str(exc)}]
             plan = sources.selection_plan(context, knowledge_keys)
             for choice in plan:
                 outputs.append(await self.source(tenant_id, case_id, run_id, stage_id,
-                    choice["source"], context, refs, selection=choice, knowledge_keys=knowledge_keys))
+                    choice["source"], context, refs, selection=choice, knowledge_keys=knowledge_keys,
+                    knowledge_plan=knowledge_plan if choice["source"] == "knowledge" else None))
             async with self.service.transaction(tenant_id) as store:
                 run = await self.locked(store, case_id, run_id)
                 if run["state"] != "running":
@@ -125,7 +127,7 @@ class BaselineEnrichment:
                     "scope": context.scope.model_dump(mode="json"), "sources": outputs,
                     "selection_policy": plan[0].get("selection_policy", "frozen_object_relevance.v1"), "selection_plan": plan,
                     "coverage_complete": all(o["outcome"] in {"data", "empty", "not_applicable"}
-                        and not o["truncated"] for o in outputs),
+                        and not o["truncated"] and o.get("query_scope_complete", True) for o in outputs),
                     "limitations": ["background_queries_are_not_complete_case_investigation",
                                     "empty_or_unavailable_sources_are_not_counterevidence"],
                     "captured_at": (await store.now()).isoformat()}
@@ -142,8 +144,11 @@ class BaselineEnrichment:
                 await store.mark_unknown(case_id, run_id)
             raise
 
-    async def source(self, tenant_id, case_id, run_id, stage_id, source, context, refs, *, selection=None, knowledge_keys=None):
+    async def source(self, tenant_id, case_id, run_id, stage_id, source, context, refs, *,
+                     selection=None, knowledge_keys=None, knowledge_plan=None):
         keys = knowledge_keys if source == "knowledge" and knowledge_keys is not None else sources.selectors(context, source)
+        deferred = knowledge_plan["deferred_queries"] if knowledge_plan else []
+        scope_status = {"query_scope_complete": False} if deferred else {}
         async with self.service.transaction(tenant_id) as store:
             run = await self.locked(store, case_id, run_id)
             if run["state"] != "running":
@@ -191,6 +196,8 @@ class BaselineEnrichment:
                 args["parameters"]["reserved_tool_calls_for_evidence"] = reserved
             if selection is not None:
                 args["parameters"]["selection"] = selection
+            if knowledge_plan is not None:
+                args["parameters"]["knowledge_query_plan"] = knowledge_plan
             step_id = uuid4()
             await store.db.execute(insert(S).values(id=step_id, tenant_id=tenant_id, run_id=run_id,
                 seq=await self.sequence(store, run_id), parent_step_id=stage_id, kind="tool", stage_code="C2",
@@ -212,6 +219,9 @@ class BaselineEnrichment:
                     found = await sources.query(self.service, tenant_id, source, args)
                     rows, captured = found[:2]
                     source_metadata = found[2] if len(found) > 2 else {}
+                    if rows and source_metadata.get("retrieval_method") == knowledge_fulltext.METHOD:
+                        async with self.service.transaction(tenant_id, readonly=True) as store:
+                            await knowledge_fulltext.qualify(store, tenant_id, case_id, run_id, context, rows, keys)
                 observed_rows = len(rows)
                 truncated = len(rows) > args["limit"]
                 if truncated:
@@ -224,18 +234,21 @@ class BaselineEnrichment:
             except TimeoutError as exc:
                 failure = exc
                 state, reason, rows = "unknown", "source_deadline_exceeded", None
+                source_metadata = getattr(exc.__cause__, "metadata", {})
             except httpx.TransportError as exc:
                 failure = exc
                 from .analysis_dispatch_types import classify_failure
                 outcome = classify_failure(exc, stage="execute")
                 state, reason, rows = outcome.outcome, outcome.error_code, None
-                source_metadata = {"request_dispatched": state != "failed", "transport_error": outcome.error_detail}
+                source_metadata = {**getattr(exc, "metadata", {}), "request_dispatched": state != "failed",
+                                   "transport_error": outcome.error_detail}
             except SourceUnavailable as exc:
                 failure = exc
                 state, reason, rows = "failed", "source_unavailable", None
                 source_metadata = {**getattr(exc, "metadata", {}), "unavailable_reason": str(exc)}
             except DBAPIError as exc:
                 failure = exc
+                source_metadata = getattr(exc, "metadata", {})
                 code = getattr(exc.orig, "sqlstate", None)
                 state, rows = "failed", None
                 reason = ("source_unavailable" if code in {"42P01", "42703", "42501"} else
@@ -253,6 +266,7 @@ class BaselineEnrichment:
                 raise StoreError("baseline_not_running")
             result = {"schema_version": SCHEMA, "tool_name": source, "contract_version": sources.VERSION,
                 "actual_args": args, "state": state, "rows": rows,
+                **scope_status,
                 "overflow_rows": overflow_rows, "observed_rows_in_bounded_fetch": observed_rows,
                 "truncation_reasons": truncation_reasons, "source_metadata": source_metadata,
                 "returned_rows": len(rows) if rows is not None else None, "truncated": truncated,
@@ -272,14 +286,22 @@ class BaselineEnrichment:
             "no_supported_frozen_objects": "not_applicable", "tool_budget_exhausted": "not_attempted_budget",
             "tool_budget_reserved_for_evidence": "not_attempted_budget",
             "deadline_reached": "not_attempted_deadline"}.get(reason, state)
-        if state == "completed" and truncated and not rows:
+        if outcome == "empty" and source == "knowledge" and source_metadata.get("stale_candidate_count"):
+            outcome = "stale_filtered"
+        elif state == "completed" and truncated and not rows:
             outcome = "omitted"
+        elif outcome == "empty" and deferred:
+            outcome = "partial_empty"
+        queried = keys if state != "skipped" else []
+        if source == "knowledge" and knowledge_keys is not None:
+            started = {receipt["object_key"] for receipt in source_metadata.get("queries", [])}
+            queried = [key for key in keys if key["object_key"] in started]
         return {"source": source, "step_id": str(step_id), "artifact_id": str(result_id),
             "outcome": outcome, "reason": reason, "returned_rows": result["returned_rows"],
             "observed_rows_in_bounded_fetch": observed_rows, "truncation_reasons": truncation_reasons,
-            "source_metadata": source_metadata,
-            "truncated": truncated, "planned_object_keys": sorted({k["object_key"] for k in keys}),
-            "queried_object_keys": sorted({k["object_key"] for k in keys}) if state != "skipped" else [],
-            "queried_alert_ids": sorted({aid for k in keys for aid in k["alert_ids"]}) if state != "skipped" else [],
+            "source_metadata": source_metadata, **scope_status,
+            "truncated": truncated, "planned_object_keys": sorted({k["object_key"] for k in [*keys, *deferred]}),
+            "queried_object_keys": sorted({k["object_key"] for k in queried}),
+            "queried_alert_ids": sorted({aid for k in queried for aid in k["alert_ids"]}),
             "limitations": source_metadata.get("limitations", sources.LIMITATIONS.get(source, ["adapter_not_connected"])),
             "citation_roles": citation_roles(result)}

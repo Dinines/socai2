@@ -7,6 +7,8 @@ from sqlalchemy import func, insert, select, update
 from app.models import socai2 as models
 
 from .baseline_contracts import Publication
+from .case_comparison import report_basis
+from .case_contracts import CaseComparison
 
 
 class InterruptedReport(Publication):
@@ -20,6 +22,7 @@ class InterruptedReport(Publication):
     local_execution_state: Literal["ended", "unconfirmed"] = "unconfirmed"
     adoption_eligible: Literal[False] = False
     comparison_eligible: Literal[False] = False
+    comparison_context: CaseComparison | None = None
 
 
 def statement(member_count):
@@ -75,7 +78,7 @@ async def record_case_closing(store, run, source_id, conclusion, *, source_kind=
     return {"state": "system_closing_saved", "assessment_id": str(identity)}
 
 
-def interrupted_report(publication, run, *, local_ended=False):
+def interrupted_report(publication, run, *, local_ended=False, comparison_context=None):
     """An artifact is not a terminal Result; retain the actual unsettled Run."""
     if run["state"] != "unknown" or run["ended_at"] is not None:
         raise ValueError("interrupted_report_requires_unsettled_run")
@@ -84,7 +87,21 @@ def interrupted_report(publication, run, *, local_ended=False):
         "run_state": run["state"], "delivery_state": "partial" if local_ended else run["delivery_state"],
         "local_execution_state": "ended" if local_ended else "unconfirmed",
         "stop_reason": run["stop_reason"], "closing_state": "saved",
-        "closing_delivery_state": "partial", "closing_reason": "investigation_execution_uncertain"}).model_dump(mode="json")
+        "closing_delivery_state": "partial", "closing_reason": "investigation_execution_uncertain",
+        "comparison_context": comparison_context}).model_dump(mode="json",
+            exclude={"comparison_context"} if comparison_context is None else set())
+
+
+def interrupted_change_summary(selection):
+    if selection is None:
+        return "本轮调查中断，冻结输入未记录直接前轮的选择，无法比较。"
+    if selection.state == "initial":
+        return None
+    if selection.reason_code == "previous_run_not_completed":
+        return "直接前轮未成功完成，本轮调查中断，无法比较。"
+    if selection.state == "eligible":
+        return "已有可比的前轮结论，本轮调查中断，尚无有效结论可供比较。"
+    return "领取本轮调查时未取得可比的前轮结论，本轮中断，无法比较。"
 
 
 async def interrupted(service, tenant_id, case_id, run_id, *, failure=None):
@@ -118,17 +135,18 @@ async def interrupted(service, tenant_id, case_id, run_id, *, failure=None):
                 seq=await executor.seq(store, run_id), kind="stage", stage_code="C6", name="system_closing",
                 state="running", implementation_version=SCHEMA, started_at=now, input_artifact_id=run["input_artifact_id"]))
         members = (await store.db.execute(select(RM).where(*store.where(RM, RM.c.run_id == run_id)))).mappings().all()
-        comparison = {"state": "not_comparable" if run["comparison_result_id"] else "initial",
-            "result_id": str(run["comparison_result_id"]) if run["comparison_result_id"] else None,
-            "added_alert_ids": [], "removed_alert_ids": [], "shared_alert_ids": []}
+        comparison, selection = report_basis(run, context)
+        comparison.update(previous_run_id=str(selection.previous_run_id) if selection and selection.previous_run_id else None,
+                          reason_code=selection.reason_code if selection else "comparison_context_not_recorded")
         prepared = {"input_artifact_ids": [str(run["input_artifact_id"])], "source_map": {}}
         graph = {"delivery_state": "partial", "graph_artifact_id": None}
         reason = "investigation_execution_uncertain"
         publication, limitations = make_publication(None, context, {m["alert_id"]: m for m in members},
             prepared, comparison, graph, uuid5(run_id, "socai2-C6-interrupted-closing-v1"), reason)
         report_id, summary_id = uuid4(), uuid4()
-        publication = publication.model_copy(update={"report_artifact_id": report_id})
-        report_data = interrupted_report(publication, run)
+        publication = publication.model_copy(update={"report_artifact_id": report_id,
+            "change_summary": interrupted_change_summary(selection)})
+        report_data = interrupted_report(publication, run, comparison_context=selection)
         steps = (await store.db.execute(select(steps_table).where(*store.where(steps_table,
             steps_table.c.run_id == run_id)).order_by(steps_table.c.seq))).mappings().all()
         report = {"schema_version": SCHEMA, "type": "delivery_report", "run_id": str(run_id),

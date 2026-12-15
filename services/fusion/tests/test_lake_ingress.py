@@ -11,8 +11,10 @@ from app.services.lake_ingress import (
     EPOCH,
     IngressProfile,
     KafkaPosition,
+    Projection,
     adapt_ocsf,
     datetime_milliseconds,
+    project_labels,
 )
 from app.services.lake_writer import _INGRESS_COLUMNS, LakePersistenceError, LakeWriter
 
@@ -46,6 +48,86 @@ def test_roles_labels_and_complete_column_contract(profile):
     assert row["mitre_techniques"] == ["T1003"] and row["mitre_tactics"] == ["TA0006"]
     assert row["actor_kind"] == "" and row["ocsf_json"].encode() == raw
     assert row["raw_payload"] == "false" and row["is_alert"] == 0 and row["parse_status"] == "ok"
+
+
+def test_plural_tactics_and_subtechniques_preserve_source_order():
+    source = {
+        "mitre_tactics": ["TA0001"], "mitre_techniques": ["T1001"],
+        "mitre_attck": [{"technique_id": "T1002", "tactic_names": ["TA0002"]}],
+        "attacks": [{"tactic": {"uid": "TA0003"}, "tactics": [{"uid": "TA0004"}, {"uid": "TA0001"}],
+                     "technique": {"uid": "T1003"}, "sub_technique": {"uid": "T1003.001"}}],
+        "finding_info": {"attacks": [
+            {"tactics": [{"uid": "TA0005"}, {"uid": "TA0003"}], "sub_technique": {"uid": "T1003.002"}},
+            {"tactic": {"uid": "TA0006"}, "technique": {"uid": "T1003.001"}},
+        ]},
+    }
+    original = deepcopy(source)
+    projection = Projection(source)
+    techniques, tactics = project_labels(projection)
+    assert techniques == ["T1001", "T1002", "T1003", "T1003.001", "T1003.002"]
+    assert tactics == ["TA0001", "TA0002", "TA0003", "TA0004", "TA0005", "TA0006"]
+    assert not projection.issues and source == original
+
+
+def test_attack_label_shapes_keep_independent_valid_items_and_diagnostics():
+    projection = Projection({"attacks": [
+        {"tactics": {}}, {"tactics": [None, {"uid": False}, {"uid": "TA0001"}, {}, {"name": "unmapped"}]},
+        {"sub_technique": {"uid": 0}}, {"sub_technique": {"name": "unmapped"}},
+    ], "finding_info": {"attacks": [{"tactics": []}, {"tactics": None}, {"sub_technique": {"uid": None}}]}})
+    assert project_labels(projection) == ([], ["TA0001"])
+    assert projection.issues == {"attacks.tactics:invalid_array", "attacks.tactics:invalid_object_item",
+                                 "attacks.tactics.uid:invalid_string_item", "attacks.sub_technique.uid:invalid_string_item"}
+
+
+@pytest.mark.parametrize("field", ["fingerprints", "hashes"])
+def test_file_hashes_use_each_items_algorithm_and_keep_ioc_order(profile, field):
+    first, second, untyped = "A" * 64, "b" * 64, "c" * 64
+    entries = [
+        {"algorithm_id": 1, "value": "other"},
+        {"algorithm": "SHA-256", "value": first},
+        {"algorithm_id": 3, "value": second},
+        {"algorithm": "SHA-256", "algorithm_id": 1, "value": "d" * 64},
+        {"algorithm_id": 3},
+        {"value": untyped},
+        None,
+    ]
+    payload = encoded(event(file={field: entries}, src_endpoint={}, dst_endpoint={}))
+    result = adapt_ocsf(payload, profile=profile, position=position())
+    assert result.row["hash_sha256"] == first
+    assert result.row["iocs"] == ["other", first, second, untyped]
+    assert result.row["ocsf_json"].encode() == payload
+    assert result.row["parse_status"] == "partial"
+    assert set(result.issues) == {
+        f"file.{field}:conflicting_sha256_algorithm",
+        f"file.{field}:invalid_fingerprint",
+        f"file.{field}:invalid_object_item",
+    }
+
+
+@pytest.mark.parametrize("different", [False, True], ids=["equivalent", "conflicting"])
+def test_file_hashes_reconcile_two_sources(profile, different):
+    old = "A" * 64
+    new = "b" * 64 if different else old.lower()
+    file = {
+        "fingerprints": [{"algorithm_id": 3, "value": old}, {"value": "first-ioc"}],
+        "hashes": [{"algorithm": "SHA-256", "value": new}, {"value": "next-ioc"}],
+    }
+    payload = encoded(event(file=file, src_endpoint={}, dst_endpoint={}))
+    result = adapt_ocsf(payload, profile=profile, position=position())
+    assert result.row["hash_sha256"] == ("" if different else old)
+    assert result.row["iocs"] == [old, "first-ioc", *([new] if different else []), "next-ioc"]
+    assert result.issues == (("file.hashes:conflicting_sha256_values",) if different else ())
+    assert result.row["parse_status"] == ("partial" if different else "ok")
+    assert result.row["ocsf_json"].encode() == payload
+
+
+def test_file_hashes_do_not_borrow_algorithm_from_another_element(profile):
+    untyped = "e" * 64
+    file = {"hashes": [{"algorithm_id": 3}, {"value": untyped}]}
+    result = adapt_ocsf(encoded(event(file=file, src_endpoint={}, dst_endpoint={})), profile=profile, position=position())
+    assert result.row["hash_sha256"] == ""
+    assert result.row["iocs"] == [untyped]
+    assert result.issues == ("file.hashes:invalid_fingerprint",)
 
 
 def test_partial_fallback_does_not_override_null_invalid_or_class(profile):

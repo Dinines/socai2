@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+import socai2_case_receipt_fixture as synthetic
 from app.socai2 import case_c6_delivery as receiver
 from app.socai2.baseline_context import Context
 from app.socai2.baseline_delivery_contract import Delivery
@@ -17,8 +18,10 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "docs/operations/evidence/c6-unit-continuation-d5b-20261118-01/fixtures-01"
 
 
-@pytest.fixture
-def mother():
+@pytest.fixture(params=["generated"] + (["archive"] if (FIXTURES / "manifest.json").is_file() else []))
+def mother(request):
+    if request.param == "generated":
+        return synthetic.reply()
     manifest = json.loads((FIXTURES / "manifest.json").read_text())
     source = json.loads((ROOT / manifest["source"]).read_text())
     artifacts = {a["id"]: a["content_json"] or {} for a in source["artifacts"]}
@@ -35,6 +38,34 @@ def mother():
 def receive(mother, text=None, **options):
     raw, prepared, context, comparison = mother
     return receiver.receive(raw if text is None else text, prepared, context, comparison, uuid4(), **options)
+
+
+@pytest.mark.asyncio
+async def test_unknown_c6_receipt_binds_closed_question_to_received_prefix(mother):
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from app.socai2.baseline_failure import local_receipt
+
+    raw, prepared, context, comparison = mother
+    question = next(u for u in receive(mother)["retained_units"] if u["path"].startswith("$.analysis.questions["))
+    prefix = raw[:question["value_span"][1]]
+    request_id, response_id = uuid4(), uuid4()
+    received = receiver.receive(prefix, prepared, context, comparison, response_id, finish_reason=None,
+                                original_content_path="$.payload.received_text")
+    store = AsyncMock()
+    store.now.return_value = datetime.now(UTC)
+    await local_receipt(store, {"id": uuid4(), "case_id": uuid4(), "requested_by": uuid4()},
+                        {"id": uuid4(), "kind": "model", "stage_code": "C6"}, (request_id, {}),
+                        (response_id, {"payload": {"received_text": prefix}}), code="call_timeout",
+                        dispatched=True, received=received)
+    receipt = store.save_input_artifact.await_args.args[3]
+    unit = next(u for u in receipt["retained_units"] if u["path"] == question["path"])
+    start, end = unit["value_span"]
+    assert json.loads(prefix[start:end]) == unit["value"]
+    assert unit["original_artifact_id"] == str(response_id) and unit["path"] in receipt["use"]["material_paths"]
+    assert receipt["execution"]["call_state"] == "unknown" and receipt["delivery"]["state"] == "partial"
+    assert not any(receipt["use"][k] for k in ("adoption_eligible", "comparison_eligible", "dispatch_paths"))
 
 
 def test_new_severity_missing_keeps_existing_independent_final_core(mother):
@@ -60,8 +91,11 @@ def publish(mother, received):
 
 @pytest.mark.parametrize("name", ["complete-stop", "complete-length", "core-tail-cut", "analysis-only", "empty"])
 def test_independent_source_spans_and_publication(mother, name):
-    text = (FIXTURES / (name + ".txt")).read_text()
-    expected = json.loads((FIXTURES / (name + ".expected.json")).read_text())
+    if isinstance(mother, synthetic.Reply):
+        text, expected = synthetic.scenario(mother.text, name)
+    else:
+        text = (FIXTURES / (name + ".txt")).read_text()
+        expected = json.loads((FIXTURES / (name + ".expected.json")).read_text())
     received = receive(mother, text, finish_reason=expected["finish_reason"])
     want = expected["lexically_complete_original_units"]
     fields = ("path", "value_span", "value_sha256", "value")
@@ -163,6 +197,20 @@ def test_wrong_optional_comparison_is_excluded_without_discarding_valid_core(mot
     assert result.change_kind == "initial" and result.change_summary is None
 
 
+def test_object_instead_of_recommendations_keeps_final_core(mother):
+    body = json.loads(mother[0])
+    body["recommendations"] = body["recommendations"][0]
+    received = receive(mother, json.dumps(body, ensure_ascii=False))
+    assert received["parse"]["state"] == "complete_json"
+    assert received["delivery"]["state"] == "partial"
+    assert {"path": "$.recommendations", "reason_code": "container_type_invalid"} in received["invalid_units"]
+    assert "recommendations" not in received["retained_output"]["fields"]
+    assert not any(u["path"].startswith("$.recommendations") for u in received["retained_units"])
+    publication = publish(mother, received)
+    assert publication.validation_state == "accepted"
+    assert publication.conclusion == body["conclusion"]["text"]
+
+
 def test_recommendation_ids_follow_original_indices_and_raw_is_immutable(mother):
     raw = json.loads(mother[0])
     recommendation = copy.deepcopy(raw["recommendations"][0])
@@ -175,7 +223,12 @@ def test_recommendation_ids_follow_original_indices_and_raw_is_immutable(mother)
 
 
 def test_original_null_conflicts_note_and_quality_are_kept_separate(mother):
-    text = (FIXTURES / "original.txt").read_text()
+    if isinstance(mother, synthetic.Reply):
+        original = json.loads(mother.text)
+        original["analysis"]["conflicts_note"] = None
+        text = synthetic.encode(original)
+    else:
+        text = (FIXTURES / "original.txt").read_text()
     received = receive(mother, text)
     assert received["full_delivery"] is not None and received["quality"]["issues"]
     assert received["use"]["adoption_eligible"]

@@ -11,6 +11,7 @@ from .citation_quality import record_references
 
 SCHEMA = "socai2.baseline-deep.v2"
 READ_SCHEMAS = {"socai2.baseline-deep.v1", SCHEMA}
+STATEMENT_FORMAT = "statements_v1"
 
 
 class Answer(Contract):
@@ -30,57 +31,97 @@ class Decision(Contract):
     answer: Answer | None
 
 
+class Statement(Contract):
+    support_ids: Refs
+    counter_ids: Refs
+    text: Text
+
+
+class StatementAnswer(Contract):
+    state: Literal["supported", "unresolved"]
+    statements: list[Statement] = Field(min_length=1)
+    alternatives: list[Text] = Field(max_length=8)
+    limitations: list[Text] = Field(max_length=12)
+
+
+class StatementDecision(Decision):
+    answer: StatementAnswer | None
+
+
+def uses_statements(prepared):
+    return prepared.get("case_boundary", {}).get("deep_answer_format") == STATEMENT_FORMAT
+
+
+def validate_evidence(item, source_map, path, supported, citation_review):
+    for field, ids in (("support_ids", item.support_ids), ("counter_ids", item.counter_ids)):
+        location = path + "." + field
+        record_references(citation_review, ids, source_map, location, required=field == "support_ids" and supported)
+        if len(ids) != len(set(ids)) or not set(ids) <= set(source_map):
+            reject_or_record(citation_review, "source_not_in_model_input_or_duplicate", location)
+        if any(source_map[s]["ref"]["role"] == "execution_receipt" for s in ids if s in source_map):
+            reject_or_record(citation_review, "execution_receipt_is_not_evidence", location)
+    if set(item.support_ids) & set(item.counter_ids):
+        reject_or_record(citation_review, "same_source_as_support_and_counterevidence", path)
+    if supported and not item.support_ids:
+        reject_or_record(citation_review, "supported_answer_needs_sources", path)
+
+
 def validate_answer(answer, source_map, *, citation_review=None):
     """An answer can be retained independently of an incomplete control decision."""
-    for field, ids in (("support_ids", answer.support_ids), ("counter_ids", answer.counter_ids)):
-        path = "$.answer." + field
-        record_references(citation_review, ids, source_map, path,
-            required=field == "support_ids" and answer.state == "supported")
-        if len(ids) != len(set(ids)) or not set(ids) <= set(source_map):
-            reject_or_record(citation_review, "source_not_in_model_input_or_duplicate", path)
-        if any(source_map[s]["ref"]["role"] == "execution_receipt" for s in ids if s in source_map):
-            reject_or_record(citation_review, "execution_receipt_is_not_evidence", path)
-    if set(answer.support_ids) & set(answer.counter_ids):
-        reject_or_record(citation_review, "same_source_as_support_and_counterevidence", "$.answer")
-    if answer.state == "supported" and not answer.support_ids:
-        reject_or_record(citation_review, "supported_answer_needs_sources", "$.answer")
+    validate_evidence(answer, source_map, "$.answer", answer.state == "supported", citation_review)
     if answer.state == "unresolved" and not answer.limitations:
         reject_or_record(citation_review, "unresolved_answer_needs_limitations", "$.answer")
 
 
-def parse(content, source_map, bindings, question_id, *, citation_review=None):
-    path = "$"
-    def fail(code):
-        reject_or_record(citation_review, code, path)
+def assemble_statements(raw, source_map, review):
+    answer = StatementAnswer.model_validate(raw)
+    for index, statement in enumerate(answer.statements):
+        validate_evidence(statement, source_map, f"$.answer.statements[{index}]", answer.state == "supported", review)
+    if answer.state == "unresolved" and not answer.limitations:
+        reject_or_record(review, "unresolved_answer_needs_limitations", "$.answer")
+    return Answer(state=answer.state, text="\n".join(s.text for s in answer.statements),
+                  support_ids=list(dict.fromkeys(sid for s in answer.statements for sid in s.support_ids)),
+                  counter_ids=list(dict.fromkeys(sid for s in answer.statements for sid in s.counter_ids)),
+                  alternatives=answer.alternatives, limitations=answer.limitations)
 
+
+def validate_control(value, bindings, question_id):
+    if value.question_id != question_id:
+        raise AnalysisRejected("question_outside_frozen_scope")
+    if value.action == "query":
+        if value.binding_id not in bindings or value.answer is not None:
+            raise AnalysisRejected("unoffered_query_or_premature_answer")
+    elif value.binding_id is not None or value.answer is None:
+        raise AnalysisRejected("answer_contract_invalid")
+    elif value.action == "handoff" and value.answer.state != "unresolved":
+        raise AnalysisRejected("handoff_must_remain_unresolved")
+    return value
+
+
+def parse(content, source_map, bindings, question_id, *, citation_review=None, statements=False):
     def pairs(items):
         result = {}
         for k, v in items:
             if k in result:
-                fail("duplicate_json_key")
+                raise AnalysisRejected("duplicate_json_key")
             result[k] = v
         return result
 
+    def invalid_number(_):
+        raise AnalysisRejected("invalid_json_number")
+
     try:
-        raw = json.loads(content, object_pairs_hook=pairs, parse_constant=lambda _: fail("invalid_json_number"))
-        value = Decision.model_validate(normalized(raw, citation_review))
+        raw = normalized(json.loads(content, object_pairs_hook=pairs, parse_constant=invalid_number), citation_review)
+        if statements and isinstance(raw, dict) and raw.get("answer") is not None:
+            raw["answer"] = assemble_statements(raw["answer"], source_map, citation_review)
+        value = Decision.model_validate(raw)
     except (ValueError, TypeError, ValidationError) as exc:
         if isinstance(exc, AnalysisRejected):
             raise
         raise AnalysisRejected("deep_shape_invalid") from None
-    if value.question_id != question_id:
-        fail("question_outside_frozen_scope")
-    if value.action == "query":
-        if value.binding_id not in bindings or value.answer is not None:
-            fail("unoffered_query_or_premature_answer")
-    else:
-        if value.binding_id is not None or value.answer is None:
-            fail("answer_contract_invalid")
-        answer = value.answer
-        validate_answer(answer, source_map, citation_review=citation_review)
-        path = "$.answer"
-        if value.action == "handoff" and answer.state != "unresolved":
-            fail("handoff_must_remain_unresolved")
+    validate_control(value, bindings, question_id)
+    if value.answer is not None and not statements:
+        validate_answer(value.answer, source_map, citation_review=citation_review)
     return value
 
 

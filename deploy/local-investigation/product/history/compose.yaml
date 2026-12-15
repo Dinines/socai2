@@ -1,0 +1,41 @@
+name: ${HISTORY_PROJECT:?}
+services:
+  history-vector:
+    image: ${HISTORY_IMAGE:?}
+    platform: ${HISTORY_PLATFORM:?}
+    pull_policy: never
+    restart: ${HISTORY_RESTART:?}
+    user: ${HISTORY_USER:?}
+    networks: [private]
+    working_dir: /run/history/logs
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["umask 077 && exec /qdrant/qdrant --config-path /run/history/vector.yaml > /run/history/logs/vector.log 2>&1"]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    ports:
+      - "${HISTORY_LISTEN:?}:${HISTORY_PORT:?}:${HISTORY_HTTP_PORT:?}"
+    logging:
+      driver: none
+    volumes:
+      - type: bind
+        source: ${HISTORY_PRIVATE:?}/vector.yaml
+        target: /run/history/vector.yaml
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${HISTORY_PRIVATE:?}/storage
+        target: /qdrant/storage
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${HISTORY_PRIVATE:?}/snapshots
+        target: /qdrant/snapshots
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${HISTORY_PRIVATE:?}/logs
+        target: /run/history/logs
+        bind: {create_host_path: false}
+networks:
+  private:
+    driver: bridge

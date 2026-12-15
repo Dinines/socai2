@@ -2,28 +2,32 @@
 from app.socai2.case_story import CaseStoryService
 from app.socai2.case_story_contracts import RelatedStoryQuery
 
+from investigation_http.record_links import content_url
+
 from .run_directory import result_urls, run_url
 
 
-def source_url(case_id, kind, identity, task_id, detail):
+def source_url(case_id, source, detail):
+    kind, identity = source["source_type"], source["source_id"]
     case_path = f"/api/v1/socai2/cases/{case_id}"
     if kind == "run":
         return detail
     if kind == "task_revision":
-        return f"{case_path}/tasks/{task_id}/revisions/{identity}"
+        return f"{case_path}/tasks/{source['task_id']}/revisions/{identity}"
     if kind == "case":
         return f"/api/v1/socai2/cases/{identity}"
-    section = {"result": "results", "artifact": "artifacts"}[kind]
-    return f"{case_path}/{section}/{identity}"
+    if kind == "artifact":
+        subject_type, subject_id, run_id = source["_artifact_owner"]
+        return content_url(subject_type, subject_id, run_id, identity)
+    return f"{case_path}/results/{identity}"
 
 
 def investigation_urls(ref, case_id):
     detail = run_url(ref["subject_type"], ref["subject_id"], ref["run_id"])
     relations = []
     for source in ref["relations"]:
-        row = {key: value for key, value in source.items() if key != "task_id"}
-        row["source_url"] = source_url(case_id, source["source_type"], source["source_id"],
-                                       source["task_id"], detail)
+        row = {key: source[key] for key in ("kind", "source_type", "source_id")}
+        row["source_url"] = source_url(case_id, source, detail)
         relations.append(row)
     return {**ref, "detail_url": detail, "relations": relations,
             "result_refs": result_urls(ref["result_refs"], ref["subject_id"], detail)}

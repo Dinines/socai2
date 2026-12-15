@@ -210,7 +210,7 @@ def model_value(field):
     return value
 
 
-def material_projection(material):
+def material_event(material):
     value, root = material.get("ocsf_json"), "$.ocsf_json"
     if value is None and isinstance(material.get("raw_json"), dict):
         value, root = material["raw_json"], "$.raw_json"
@@ -218,6 +218,11 @@ def material_projection(material):
             value, root = value["raw_event"], root + ".raw_event"
         if isinstance(value.get("ocsf_event"), dict):
             value, root = value["ocsf_event"], root + ".ocsf_event"
+    return value, root
+
+
+def material_projection(material):
+    value, root = material_event(material)
     output = project(value, root=root)
     output.update(material_id=str(material["id"]), alert_id=str(material["alert_id"]),
         material_state=material["material_state"], material_sha256=material.get("sha256"))

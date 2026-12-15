@@ -5,9 +5,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import socai2_case_receipt_fixture as synthetic
 from app.socai2 import case_previous_analysis as previous
 from app.socai2.baseline_context import Context
-from app.socai2.baseline_store import digest, encoded
+from app.socai2.baseline_store import StoreError, digest, encoded
 from app.socai2.case_update_inputs import business_view
 from test_socai2_c6_units import (
     mother as mother,  # noqa: PLC0414 - pytest fixture re-export
@@ -18,7 +19,9 @@ EVIDENCE = ROOT / "docs/operations/evidence/c6-unit-continuation-d5b-20261118-01
 
 
 @pytest.fixture
-def saved():
+def saved(mother):
+    if isinstance(mother, synthetic.Reply):
+        return synthetic.snapshot(mother)
     return json.loads((EVIDENCE / "analysis-only-01/snapshot.json").read_text())
 
 
@@ -203,14 +206,36 @@ def test_copy_is_not_new_business_input_for_scheduling(saved):
     assert previous.unit(changed, previous.PREFIX + "5.original_artifact_id") is None
 
 
-def test_c3_actual_view_has_history_and_aliases_without_backend(saved, monkeypatch):
-    import test_socai2_case_model_boundary as base
-    from app.socai2.case_model_boundary import build
+@pytest.fixture
+def case_policy(monkeypatch):
     from app.socai2.runtime_policy import active_policy
-    monkeypatch.setenv("SOCAI2_INVESTIGATION_POLICY", str(base.POLICY))
+    monkeypatch.setenv("SOCAI2_INVESTIGATION_POLICY", str(synthetic.POLICY))
     active_policy.cache_clear()
+    yield active_policy().case_io
+    active_policy.cache_clear()
+
+
+def test_c3_rejects_stale_profile_without_rebinding_saved_input(saved, case_policy):
+    from app.socai2.case_model_boundary import build
+    before = digest(saved)
     source = artifact(saved, lambda c: c.get("schema_version") == "socai2.baseline-context.v1")
     context = Context.model_validate(source["content_json"])
+    if context.case_input_profile == case_policy.identity:
+        context = context.model_copy(update={
+            "case_input_profile": {**case_policy.identity, "sha256": "0" * 64},
+        })
+    with pytest.raises(StoreError, match="^case_input_profile_changed$") as failure:
+        build(context, source["id"], [], {}, {r["alert_id"]: r for r in saved["alert_materials"]})
+    assert failure.value.status == 422
+    assert digest(saved) == before
+
+
+def test_c3_actual_view_has_history_and_aliases_without_backend(case_policy):
+    from app.socai2.case_model_boundary import build
+    saved = synthetic.snapshot(synthetic.reply())
+    source = artifact(saved, lambda c: c.get("schema_version") == "socai2.baseline-context.v1")
+    context = Context.model_validate(source["content_json"])
+    assert context.case_input_profile == case_policy.identity
     material = project(saved)
     context = context.model_copy(update={"update_context": {"previous_analysis_material": material},
         "citation_roles": {**context.citation_roles, **{previous.PREFIX + str(i) + ".value": "prior_analysis"
@@ -227,4 +252,3 @@ def test_c3_actual_view_has_history_and_aliases_without_backend(saved, monkeypat
     finding = next(u for u in material["units"] if u["kind"] == "findings")
     assert finding["value"]["statement"] in "\n".join(m["content"] for m in result["messages"])
     assert all(a.startswith("A") for r in rows for a in r["value"]["declared_scope"]["alert_ids"])
-    active_policy.cache_clear()

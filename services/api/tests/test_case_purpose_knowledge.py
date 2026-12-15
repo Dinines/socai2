@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from app.socai2.baseline_optional_sources import SourceUnavailable
@@ -14,6 +14,7 @@ from app.socai2.knowledge_applicability import check as applicability
 from app.socai2.knowledge_config import Profile, content_hash, selectors
 from app.socai2.knowledge_source import index, query
 from app.socai2.knowledge_vectors import Vectors
+from app.socai2.program_facts import query_outcome, query_result_text
 
 ROOT = Path(__file__).resolve().parents[3]
 PROFILE = ROOT / "deploy/local-investigation/knowledge-profile.json"
@@ -81,6 +82,37 @@ class FakeVectors:
 
 
 class TopicTests(TestCase):
+    def test_authored_guide_matches_the_frozen_questions_of_each_query_member(self):
+        p = profile()
+        alert = SimpleNamespace(alert={"title": "shared topic", "source_namespace": "lab"})
+        questions = [SimpleNamespace(id=qid, scope=SimpleNamespace(alert_ids=members)) for qid, members in (
+            ("member_relationships", ["a"]), ("impact", ["b"]), ("authorization", ["b"]), ("coverage", ["a", "b"]))]
+        context = SimpleNamespace(alerts={"a": alert, "b": alert}, questions=questions)
+        material = {"ocsf_json": {"process": {"name": "example"}}}
+        keys_by_purpose = {k["purpose"]: k for k in selectors(context, dict.fromkeys(context.alerts, material), p)}
+        key = keys_by_purpose["investigation_guidance"]
+        relations = {"question_id": "member_relationships", "alert_ids": ["a"]}
+        impact = {"question_id": "impact", "alert_ids": ["b"]}
+        authorization = {"question_id": "authorization", "alert_ids": ["b"]}
+        self.assertEqual(key["question_scopes"], [relations, impact, authorization])
+        tags = ["applies:question=member_relationships", "applies:question=impact"]
+        result = applicability(key, {"tags": tags}, p)
+        self.assertEqual(result["state"], "applicable")
+        self.assertEqual(result["question_scopes"], [relations, impact])
+        self.assertEqual(applicability(key, {"tags": ["applies:question=authorization"]}, p)["question_scopes"], [authorization])
+        for suffix in ("", "coverage", "unknown"):
+            result = applicability(key, {"tags": ["applies:question=" + suffix, "applies:ocsf.process.name=example"]}, p)
+            self.assertEqual(result["reason"], "knowledge_question_not_in_scope")
+        self.assertEqual(applicability({**key, "alert_ids": ["b"]}, {"tags": tags[:1]}, p)["reason"],
+                         "knowledge_question_not_in_scope")
+        self.assertEqual(applicability(key, {"tags": tags + ["applies:ocsf.process.name=other"]}, p)["reason"],
+                         "applicability_conflict")
+        self.assertEqual(applicability(key, {"tags": tags + [p.applicability.generic_tag, "applies:ocsf.device.os.name=windows"]},
+                                       p)["reason"], "required_condition_unknown")
+        self.assertEqual(applicability(key, {"tags": []}, p)["reason"], "comparable_topic_missing")
+        self.assertEqual(applicability(keys_by_purpose["technical_explanation"], {"tags": tags}, p)["reason"],
+                         "comparable_topic_missing")
+
     def test_same_topic_queries_merge_origins_and_conflicting_conditions_are_excluded(self):
         p = profile()
         alert = SimpleNamespace(alert={"title": "process", "source_namespace": "lab"})
@@ -110,6 +142,84 @@ class TopicTests(TestCase):
 
 
 class RetrievalTests(IsolatedAsyncioTestCase):
+    async def test_fulltext_title_hits_keep_their_own_members_and_authored_questions(self):
+        from app.socai2.knowledge_fulltext import qualify, rules
+
+        policy, _ = rules()
+        members = [str(uuid4()), str(uuid4())]
+        question = SimpleNamespace(id="relationship", scope=SimpleNamespace(alert_ids=members[:1]))
+        context = SimpleNamespace(alerts={aid: SimpleNamespace(material=None) for aid in members},
+                                  questions=[question])
+        keys = [{"object_key": "detection:" + aid, "namespace": "test", "alert_ids": [aid],
+                 "source_paths": [{"alert_id": aid, "source_path": "$.alert.title"}]} for aid in members]
+        doc = {**document(), "doc_kind": "runbook", "tags": [policy.guidance_tag,
+               policy.applicability.tag_prefix + "question=" + question.id]}
+        rows = [{"record_id": str(doc["id"]), "record": doc, "object_key": k["object_key"],
+                 "namespace": k["namespace"]} for k in keys]
+        await qualify(None, TENANT, None, None, context, rows, keys)
+        assert rows[0]["content_sha256"] == rows[1]["content_sha256"] == content_hash(doc)
+        assert rows[0]["applicability"]["question_scopes"] == [{"question_id": question.id, "alert_ids": members[:1]}]
+        assert "input_exclusion" not in rows[0]
+        assert rows[1]["input_exclusion"] == "knowledge_question_not_in_scope"
+        assert [r["query_source_paths"] for r in rows] == [k["source_paths"] for k in keys]
+
+    async def test_stale_candidate_is_isolated_independent_of_order_or_purpose(self):
+        p, valid = profile(), document()
+        current = {**valid, "id": UUID(int=5), "content": "Revised guide"}
+        previous = {**current, "content": "Original guide"}
+
+        def hit(doc):
+            return {"id": str(doc["id"]), "score": .8, "payload": {"content_sha256": content_hash(doc),
+                    "embedding_model": p.embedding.model, "purposes": list(p.purposes)}}
+
+        a, b = hit(valid), hit(previous)
+        with patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")):
+            for ordered in ([a, b], [b, a]):
+                query_args = {"parameters": {"selectors": keys(p)}}
+                rows, _, meta = await query(Service([valid, current]), TENANT, query_args, vectors=FakeVectors(ordered))
+                self.assertEqual(len(rows), len(query_args["parameters"]["selectors"]))
+                self.assertEqual(meta["stale_candidate_count"], len(rows))
+                for row, receipt in zip(rows, meta["queries"], strict=True):
+                    self.assertEqual(row["record"]["content"], valid["content"])
+                    self.assertEqual(receipt["outcome"], "data")
+                    self.assertEqual(receipt["document_ids"], [a["id"]])
+                    rejected, = [c for c in receipt["candidates"] if c["state"] == "excluded"]
+                    self.assertEqual(rejected, {"document_id": b["id"], "similarity": .8,
+                        "state": "excluded", "reason": "knowledge_index_content_hash_mismatch",
+                        "content_sha256": content_hash(previous), "current_content_sha256": content_hash(current)})
+
+            class ByPurpose(FakeVectors):
+                async def search(self, tenant, key, vector):
+                    return [a] if key["purpose"] == self.valid_purpose else [b]
+
+            for purpose in p.purposes:
+                vectors = ByPurpose([])
+                vectors.valid_purpose = purpose
+                rows, _, meta = await query(Service([valid, current]), TENANT, query_args, vectors=vectors)
+                self.assertEqual([row["record_id"] for row in rows], [a["id"]])
+                self.assertEqual({q["purpose"]: q["outcome"] for q in meta["queries"]},
+                                 {key: "data" if key == purpose else "filtered" for key in p.purposes})
+            rows, _, meta = await query(Service([current]), TENANT, query_args, vectors=FakeVectors([b]))
+            raw = {"tool_name": "knowledge", "state": "completed", "returned_rows": len(rows), "source_metadata": meta}
+            self.assertTrue(all(q["candidate_count"] == 1 and q["outcome"] == "filtered" for q in meta["queries"]))
+            self.assertEqual(query_outcome(raw), "stale_filtered")
+            self.assertEqual(query_outcome({**raw, "truncated": True}), "stale_filtered")
+            self.assertIn("部分范围未查", query_result_text({**raw, "query_scope_complete": False}, {}))
+            self.assertEqual(query_outcome({**raw, "source_metadata": {}}), "empty")
+
+    async def test_unverified_candidate_identity_still_fails_the_source(self):
+        p, doc = profile(), document()
+        payload = {"content_sha256": content_hash({**doc, "content": "Earlier version"}),
+                   "embedding_model": p.embedding.model, "purposes": list(p.purposes)}
+        for docs, delta in [([], {}), ([doc], {"tenant_id": str(UUID(int=7))}),
+                            ([doc], {"doc_id": str(UUID(int=7))}), ([doc], {"embedding_model": "another"}),
+                            ([doc], {"purposes": []}), ([doc], {"content_sha256": None})]:
+            with (patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")),
+                  self.assertRaisesRegex(SourceUnavailable, "knowledge_index_document_stale_or_missing") as failure):
+                await query(Service(docs), TENANT, {"parameters": {"selectors": keys(p)}},
+                            vectors=FakeVectors([{"id": str(doc["id"]), "score": .8, "payload": payload | delta}]))
+            self.assertFalse(failure.exception.metadata["queries"][0]["candidates"])
+
     async def test_two_purposes_and_empty_are_saved_without_observation_role(self):
         p, doc = profile(), document()
         hit = {"id": str(DOC), "score": .8, "payload": {"content_sha256": content_hash(doc),

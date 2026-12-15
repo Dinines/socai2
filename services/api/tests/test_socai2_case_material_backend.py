@@ -65,29 +65,32 @@ def test_backend_selection_survives_c3_json_storage_and_c6(profile, tmp_path):
         assert original["raw_json"]["field_metadata"]["lake_ingress"]["lake_database"] not in prompt
         assert original["raw_json"]["field_metadata"]["business_extension"]["text"] in prompt
         assert original["raw_json"]["raw_event"]["lake_ingress"]["label"] in prompt
-        assert any(row["reason"] == "configured_c3_material_backend_field" and backend(row)
-                   for row in view["omissions"] if "ref" in row)
+        assert any(row["reason"] == "platform_material_metadata" and row["material_id"] == original["id"]
+                   and row["path"] == BACKEND for row in view["omissions"] if "material_id" in row)
     for row in base["source_map"].values():
         if row["ref"]["type"] == "alert_material":
             assert any(source == row for source in final["source_map"].values())
     assert encoded(original) == before
 
 
-@pytest.mark.parametrize("shape", ["unrecognized_envelope", "unaddressable_parent"])
-def test_unrecognized_or_unsplittable_material_keeps_original_business_content(profile, shape):
+@pytest.mark.parametrize("shape", ["versioned_partial_envelope", "unaddressable_parent"])
+def test_material_provenance_and_dotted_business_keys_preserve_visible_siblings(profile, shape):
     aid, original = ingress_material()
-    if shape == "unrecognized_envelope":
+    if shape == "versioned_partial_envelope":
+        original["source_version"] = "socai2.fusion-material.v1"
         original["raw_json"].pop("identity_version")
     else:
         original["raw_json"]["field_metadata"]["unknown.business"] = uuid4().hex
     before = encoded(original)
     rows, _ = entries(profile, aid, original)
     selected = select(profile, rows, aid)
-    if shape == "unrecognized_envelope":
-        assert [row for row in selected if backend(row)] == [row for row in rows if backend(row)]
+    assert not any(backend(row) for row in selected)
+    if shape == "versioned_partial_envelope":
+        assert any(row["ref"]["source_path"] == METADATA + ".business_extension.text" for row in selected)
     else:
         parent = next(row for row in selected if row["ref"]["source_path"] == METADATA)
-        assert parent["value"] == parent["original_value"] == original["raw_json"]["field_metadata"]
+        assert parent["original_value"] == original["raw_json"]["field_metadata"]
+        assert parent["value"] == {k: v for k, v in parent["original_value"].items() if k != "lake_ingress"}
         assert parent["ref"]["role"] == "source_label"
         assert parent["alert_ids"] == [aid]
     assert encoded(original) == before
@@ -105,7 +108,7 @@ def test_empty_management_container_uses_existing_optional_selection(profile):
 @pytest.mark.parametrize(("path", "dependency"), [
     (BACKEND + ".lake_database", "required"), (BACKEND + ".lake_ref", "human"),
     (None, "prior"), (BACKEND + ".lake_database.child", "required")])
-def test_backend_dependencies_keep_original_sources_without_restoring_old_source_field(profile, path, dependency):
+def test_backend_dependencies_cannot_restore_platform_fields(profile, path, dependency):
     aid, original = ingress_material()
     rows, _ = entries(profile, aid, original)
     ref = reference("alert_material", original["id"], "source_label", path)
@@ -117,24 +120,22 @@ def test_backend_dependencies_keep_original_sources_without_restoring_old_source
             "block": "triage" if dependency == "prior" else "background",
             **({"context_kind": "human_feedback"} if dependency == "human" else {})})
     selected = select(profile, rows, aid, required)
-    expected = [row for row in rows if backend(row) and (path is None or row["ref"]["source_path"] == path
-        or row["ref"]["source_path"].startswith(path + ".") or path.startswith(row["ref"]["source_path"] + "."))]
-    assert expected
-    assert [row for row in selected if backend(row)] == expected
-    assert all(row["alert_ids"] == [aid] and row["ref"]["role"] == "source_label" for row in expected)
+    assert not any(backend(row) for row in selected)
+    assert any(row["ref"]["source_path"] == METADATA + ".business_extension.text" and row["alert_ids"] == [aid]
+               for row in selected)
     assert not any(row["ref"]["source_path"] == SOURCE for row in selected)
 
 
-def test_old_source_exact_reference_behavior_is_unchanged(profile):
+def test_exact_reference_to_platform_source_is_unavailable(profile):
     aid, original = ingress_material()
     rows, _ = entries(profile, aid, original)
     ref = reference("alert_material", original["id"], "source_label", SOURCE)
     selected = select(profile, rows, aid, [ref])
-    assert any(row["ref"] == ref and row["value"] == original["raw_json"]["source"] for row in selected)
+    assert not any(row["ref"] == ref for row in selected)
     assert not any(backend(row) for row in selected)
 
 
-def test_human_dependency_survives_c3_json_storage_and_c6(profile, tmp_path):
+def test_human_statement_survives_c3_and_c6_without_restoring_hidden_reference(profile, tmp_path):
     aid, original = ingress_material()
     before = encoded(original)
     raw = context(profile, aid, original).model_dump(mode="json")
@@ -153,10 +154,12 @@ def test_human_dependency_survives_c3_json_storage_and_c6(profile, tmp_path):
     final = case_followup_input.build("C6", frozen, base, {})
     assert final["ready"]
     for view in (base, final):
-        source = next(row for row in view["source_map"].values() if row["ref"] == ref)
-        assert source["alert_ids"] == [aid]
-        assert original["raw_json"]["field_metadata"]["lake_ingress"]["lake_database"] in "\n".join(
-            message["content"] for message in view["messages"])
+        assert not any(row["ref"] == ref for row in view["source_map"].values())
+        prompt = "\n".join(message["content"] for message in view["messages"])
+        assert original["raw_json"]["field_metadata"]["lake_ingress"]["lake_database"] not in prompt
+        assert raw["tasks"][task_id]["revision"]["result_text"] in prompt
+        assert any(row["ref"]["role"] == "human_statement" and row["alert_ids"] == [aid]
+                   for row in view["source_map"].values())
     assert encoded(original) == before
 
 

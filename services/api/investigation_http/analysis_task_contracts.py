@@ -70,7 +70,7 @@ class AnalysisTaskDetail(RecordView):
     timing: AnalysisTaskTiming = Field(description="服务端统一计算的耗时；不以客户端时钟推测，缺失/异常不是0。")
     started_at: datetime | None = Field(description="实际开始时间；尚未开始为null。")
     ended_at: datetime | None = Field(description="本地任务终态时间；不改写Run的unknown。")
-    request: dict[str, Any] = Field(description="回显保存的业务请求；当前initial/check/rerun为{}，不含队列或内部输入摘要。")
+    request: dict[str, Any] = Field(description="已保存的业务请求。指定原题的 Case 重查回显 question_continuation，普通任务返回空对象。")
     retry_count: int = Field(ge=0, description="已实际开始的重试次数；首次尝试不计为重试。")
     next_retry_at: datetime | None = Field(description="已安排重试的最早时间，不保证该时刻启动；未安排为null。")
     latest_run_id: UUID | None = Field(description="最近实际尝试关联的Run；尚无任何Run为null。")

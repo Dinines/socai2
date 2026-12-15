@@ -1,0 +1,61 @@
+name: investigation-v2-platform
+services:
+  platform-db:
+    image: ${PLATFORM_DB_IMAGE:?}
+    platform: linux/arm64
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PLATFORM_DB_NAME:?}
+      POSTGRES_USER: ${PLATFORM_DB_USER:?}
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:?}
+      PGPORT: ${PLATFORM_DB_PORT:?}
+    volumes:
+      - platform-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  platform-api:
+    image: ${PLATFORM_IMAGE:?}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      platform-db:
+        condition: service_healthy
+    command: ["python", "-m", "uvicorn", "spirithub.api.main:app", "--host", "0.0.0.0", "--port", "${PLATFORM_PORT:?}", "--no-access-log"]
+    ports:
+      - "${PLATFORM_HOST:?}:${PLATFORM_HOST_PORT:?}:${PLATFORM_PORT:?}"
+    environment:
+      PYTHONPATH: /app/backend/src
+      PYTHONDONTWRITEBYTECODE: "1"
+      SPIRITHUB_ENVIRONMENT: development
+      SPIRITHUB_PUBLIC_ORIGIN: ${PLATFORM_WEB_ORIGIN:?}
+      SPIRITHUB_COOKIE_SECURE: "false"
+      SPIRITHUB_JWT_SIGNING_KEY: ${PLATFORM_JWT_SIGNING_KEY:?}
+      SPIRITHUB_DATABASE_URL: postgresql+asyncpg://${PLATFORM_DB_USER:?}:${PLATFORM_DB_PASSWORD:?}@platform-db:${PLATFORM_DB_PORT:?}/${PLATFORM_DB_NAME:?}
+      SPIRITHUB_EVENT_DETECTION_ENABLED: "false"
+      SPIRITHUB_SCAN_ENABLED: "false"
+      SPIRITHUB_SCAN_GREENBONE_ENABLED: "false"
+      SPIRITHUB_ASSET_REFERENCE_ENABLED: "false"
+      SPIRITHUB_ASSET_SYNC_SCHEDULE_ENABLED: "false"
+      SPIRITHUB_ASSISTANT_ENABLED: "false"
+      SPIRITHUB_KNOWLEDGE_ENABLED: "false"
+    volumes:
+      - type: bind
+        source: ${PLATFORM_SOURCE:?}
+        target: /app/backend
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:${PLATFORM_PORT:?}/api/v1/setup/status', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      start_interval: 3s
+      retries: 4
+volumes:
+  platform-postgres:

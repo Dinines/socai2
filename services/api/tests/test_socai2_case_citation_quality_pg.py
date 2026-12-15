@@ -61,15 +61,16 @@ class RetainedGateway:
         elif stage == "Deep":
             assert NOTE in body["messages"][1]["content"] and "原问题回答" in body["messages"][1]["content"]
             answer = {"action": "answer", "binding_id": None, "reason": "原 Deep 完成理由。",
-                "answer": {"state": "supported", "text": "  原 Deep 回答。\n", "support_ids": [],
-                    "counter_ids": ["missing-reference"] * 2, "alternatives": ["原替代解释。"], "limitations": []}}
+                "answer": {"state": "supported", "statements": [{"text": "  原 Deep 回答。\n", "support_ids": [],
+                    "counter_ids": ["missing-reference"] * 2}], "alternatives": ["原替代解释。"], "limitations": []}}
         else:
             assert stage == "C6"
             assert NOTE in body["messages"][1]["content"] and "原 Deep 回答" in body["messages"][1]["content"]
             comparison = request["followup_boundary"]["program_metadata"]["comparison"]
             answer = final_answer(request, context, comparison)
             faulty_analysis(answer["analysis"], request)
-            answer["conclusion"].update(text="  原 Case 最终结论保留。\n", state="supported", support_ids=[])
+            answer["conclusion"]["state"] = "supported"
+            answer["conclusion"]["statements"][0].update(text="  原 Case 最终结论保留。\n", state="supported")
             answer["impact"].update(summary="原 Case 影响分析。", supported_changes=["原影响判定。"],
                                     alert_ids=answer["conclusion"]["alert_ids"], support_ids=[])
             answer["recommendations"][0].update(reason="原最终建议。", source_ids=[])
@@ -177,7 +178,8 @@ async def run_checks(engine, config, output):
         result = data["results"][0]
         final_raw = json.loads(gateway.responses[-1]["choices"][0]["message"]["content"])
         assert result["validation_state"] == "accepted" and result["conclusion_state"] == "supported"
-        assert report["conclusion"] == result["conclusion"] == detail["delivery"]["conclusion"]["text"] == final_raw["conclusion"]["text"]
+        signed_text = final_raw["conclusion"]["statements"][0]["text"]
+        assert report["conclusion"] == result["conclusion"] == detail["delivery"]["conclusion"]["text"] == signed_text
         assert detail["delivery"] == responses[-1]["content_json"]["payload"]["derived"]
         assert report["citation_review"] == detail["citation_review"] == responses[-1]["content_json"]["payload"]["citation_review"]
         for key in ("findings", "questions", "recommendations", "case_impact"):
@@ -190,7 +192,7 @@ async def run_checks(engine, config, output):
         assert data["cases"][0]["current_assessment_id"] == data["case_assessments"][0]["id"]
         assert data["case_assessments"][0]["conclusion"] == result["conclusion"]
         markdown = artifacts[out["markdown_artifact_id"]]["content_text"]
-        assert final_raw["conclusion"]["text"] in markdown and "引用质量记录" in markdown
+        assert signed_text in markdown and "引用质量记录" in markdown
 
         app, reader = FastAPI(), CaseService(service.sessions)
         app.include_router(cases.router, prefix="/api/v1")

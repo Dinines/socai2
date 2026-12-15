@@ -114,7 +114,7 @@ async def source_row(db, tenant, aid):
 
 
 async def import_cards(db, tenant, ids, actor, profile, *, expected_hashes=None):
-    if not profile.history or PURPOSE not in profile.purposes:
+    if not profile.history or profile.history.source != "document" or PURPOSE not in profile.purposes:
         raise SourceUnavailable("history_knowledge_not_configured")
     if len(ids) > profile.history.max_import_alerts:
         raise SourceUnavailable("history_import_limit")

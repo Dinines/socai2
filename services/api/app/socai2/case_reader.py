@@ -12,8 +12,8 @@ from app.models import socai2 as m
 
 from . import list_query as lists
 from .baseline_store import CA, RES, RESM, RM, A, C, F, R, StoreError, digest, encoded
-from .case_comparison import project_comparison
 from .case_assessment_sources import source_query
+from .case_comparison import project_comparison
 from .case_contracts import (
     CaseBaselineRecord,
     CaseQueueCursor,
@@ -101,7 +101,9 @@ def queue_filters(tenant_id, query):
         value = getattr(query, field)
         if value is not None:
             clauses.append(C.c[field] == value)
-    if query.metric:
+    if query.metric == "resolved_with_open_tasks":
+        clauses.extend((C.c.handling_status == "resolved", queue_open_tasks(tenant_id).scalar_subquery() > 0))
+    elif query.metric:
         clauses.append(queue_metric_predicates(tenant_id)[query.metric])
     if query.classification is not None:
         clauses.append(C.c.classification.is_(None) if query.classification == "not_set" else C.c.classification == query.classification)
@@ -150,6 +152,16 @@ def usage_totals(steps, model_count):
         "costs_by_currency_and_price_version": [{"currency": currency, "price_version": version, "cost": str(value)}
             for (currency, version), value in sorted(costs.items())],
         "unpriced_model_calls": model_count - priced_calls}
+
+
+async def run_usage(store, case_id, run_id, steps, model_count, *, case_baseline):
+    # Only the aggregate includes the in-run question calls. Their receipts
+    # belong to the Case and cannot appear as additional RunSteps.
+    if not case_baseline:
+        return usage_totals(steps, model_count)
+    from .investigation_task_run import task_charges
+    charges = await task_charges(store, case_id, run_id)
+    return usage_totals(steps + charges, model_count + len(charges))
 
 
 class CaseReader:
@@ -369,6 +381,7 @@ class CaseReader:
             *self.store.where(S, S.c.run_id == run_id)).group_by(S.c.kind, S.c.state))
         models = sum(r["n"] for r in counts if r["kind"] == "model" and r["state"] not in {"planned", "skipped"})
         tools = sum(r["n"] for r in counts if r["kind"] == "tool" and r["state"] not in {"planned", "skipped"})
+        usage = await run_usage(self.store, case_id, run_id, steps, models, case_baseline=row["kind"] == "baseline")
         artifacts = await self.rows(select(*ARTIFACT_FIELDS).where(*self.store.where(F,
             F.c.case_id == case_id, F.c.run_id == run_id)).order_by(F.c.captured_at, F.c.id).limit(200))
         artifact_counts = await self.rows(select(F.c.kind, func.count().label("n"),
@@ -394,7 +407,7 @@ class CaseReader:
             "members": [without_internal(r) for r in members], "members_truncated": member_count > len(members),
             "read_counts": dict(read), "analysis_counts": dict(analysis),
             "steps": [without_internal(r) for r in steps], "steps_truncated": sum(r["n"] for r in counts) > len(steps),
-            "tool_calls": tools, "usage": usage_totals(steps, models),
+            "tool_calls": tools, "usage": usage,
             "artifacts": artifacts, "artifact_counts": {r["kind"]: r["n"] for r in artifact_counts},
             "artifacts_truncated": sum(r["n"] for r in artifact_counts) > len(artifacts),
             "duration_seconds": duration,
@@ -450,6 +463,71 @@ class CaseReader:
             observed_at=await self.store.now(), limitations=["activity_ids_deduplicated_across_subjects_and_targets",
                 "alert_and_incident_activity_uses_current_case_membership_explicit_case_history_is_retained"])
 
+    async def _result_delivery(self, run, row):
+        case_id, result_id = row["case_id"], row["id"]
+        delivery = None
+        if row["kind"] == "baseline":
+            step = await self.store.one(select(S).where(*self.store.where(S, S.c.run_id == run["id"],
+                S.c.kind == "stage", S.c.stage_code == "C6")))
+            if step and step["output_artifact_id"]:
+                saved = await self.artifact(case_id, run["id"], step["output_artifact_id"])
+                receipt = saved["content_json"] or {}
+                if (receipt.get("type") != "delivery_receipt" or receipt.get("outcome", {}).get("result_id") != str(result_id)
+                        or receipt.get("report_artifact_id") != str(row["report_artifact_id"])):
+                    raise StoreError("result_delivery_link_invalid")
+                detail = await self.artifact(case_id, run["id"], UUID(receipt["detail_artifact_id"]))
+                if (detail["content_json"] or {}).get("result_id") != str(result_id):
+                    raise StoreError("result_delivery_link_invalid")
+                delivery = {"receipt_artifact_id": step["output_artifact_id"],
+                    "detail_artifact_id": UUID(receipt["detail_artifact_id"]),
+                    "markdown_artifact_id": UUID(receipt["markdown_artifact_id"]), "detail": detail["content_json"]}
+        return delivery
+
+    async def signed_conclusion(self, run, result, delivery=None):
+        """Check a single C6 result against its own signed requests, not live case material."""
+        from .baseline_context import SCHEMA as context_schema
+        from .baseline_context import STATEMENT_SUPPORT_KEY
+        from .case_previous_analysis import Sources
+
+        case_id, run_id = run["case_id"], run["id"]
+        owned = self.store.where(F, F.c.case_id == case_id, F.c.run_id == run_id)
+        body, key = F.c.content_json, STATEMENT_SUPPORT_KEY
+        boundary = body["payload"]["case_boundary"]
+        marked = (await self.store.db.execute(select(F.c.kind).distinct().where(*owned, or_(
+            (F.c.schema_version == context_schema) & body[key].is_not(None),
+            (F.c.kind == "model_request") & (boundary["stage"].astext == "C6") & boundary[key].is_not(None))))).scalars().all()
+        if not marked:
+            return True
+        if not result["report_artifact_id"] and "model_request" not in marked:
+            # The independent publish API has no C6. Missing a step output alone is never a bypass.
+            step = await self.store.one(select(S.c.id).where(*self.store.where(
+                S, S.c.run_id == run_id, S.c.stage_code == "C6")).limit(1))
+            if not step:
+                return True
+        try:
+            delivery = delivery or await self._result_delivery(run, result)
+            if not delivery:
+                return False
+            context = await self.store.read_context(case_id, run_id)
+            report = delivery["detail"]
+            if report["run_id"] != str(run_id):
+                return False
+            identity = report["stage_delivery"]["artifact_id"]
+            raw = await self.store.one(select(F).where(*owned, F.c.id == UUID(identity)))
+            if not raw:
+                return False
+            sources = Sources([raw], self.store.tenant_id, case_id, run_id)
+            ids = [UUID(item["artifact_id"]) for item in sources.read(identity)["originals"]]
+            originals = await self.rows(select(F).where(*owned, F.c.id.in_(ids)))
+            sources.rows.update({str(row["id"]): row for row in originals})
+            receipt = sources.receipt(identity, final=(context, report))
+            conclusion = report["retained_output"]["fields"]["conclusion"]
+            return (receipt["stage"] == "C6" and receipt["use"]["adoption_eligible"]
+                    and receipt["use"]["conclusion_available"] and conclusion["text"] == result["conclusion"]
+                    and conclusion["state"] == result["conclusion_state"])
+        except (KeyError, TypeError, ValueError, AttributeError, StoreError):
+            return False
+
     async def result(self, case_id, result_id):
         await self.store.case(case_id, lock=False)
         row = await self.store.one(select(RES).where(*self.store.where(RES, RES.c.case_id == case_id, RES.c.id == result_id)))
@@ -468,22 +546,10 @@ class CaseReader:
             if answer is None:
                 raise StoreError("result_answer_link_invalid")
             source_answer = project(SavedAnswerReference, answer)
-        delivery = None
-        if row["kind"] == "baseline":
-            step = await self.store.one(select(S).where(*self.store.where(S, S.c.run_id == run["id"],
-                S.c.kind == "stage", S.c.stage_code == "C6")))
-            if step and step["output_artifact_id"]:
-                saved = await self.artifact(case_id, run["id"], step["output_artifact_id"])
-                receipt = saved["content_json"] or {}
-                if (receipt.get("type") != "delivery_receipt" or receipt.get("outcome", {}).get("result_id") != str(result_id)
-                        or receipt.get("report_artifact_id") != str(row["report_artifact_id"])):
-                    raise StoreError("result_delivery_link_invalid")
-                detail = await self.artifact(case_id, run["id"], UUID(receipt["detail_artifact_id"]))
-                if (detail["content_json"] or {}).get("result_id") != str(result_id):
-                    raise StoreError("result_delivery_link_invalid")
-                delivery = {"receipt_artifact_id": step["output_artifact_id"],
-                    "detail_artifact_id": UUID(receipt["detail_artifact_id"]),
-                    "markdown_artifact_id": UUID(receipt["markdown_artifact_id"]), "detail": detail["content_json"]}
+        delivery = await self._result_delivery(run, row)
+        if (row["kind"] == "baseline" and row["validation_state"] == "accepted" and row["conclusion_origin"] == "model"
+                and not await self.signed_conclusion(run, row, delivery)):
+            raise StoreError("result_delivery_link_invalid")
         return {"result": await project_comparison(self.store, ResultView, row), "run": await project_comparison(self.store, RunView, run),
             "source_answer": source_answer,
             "members": [without_internal(r) for r in members], "member_count": count,

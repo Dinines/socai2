@@ -67,7 +67,7 @@ with lock_path.open('a+b') as lock:
  exec(request['registry_helper_source'],helper)
  match=re.search(r'<script type="application/json" id="audit-retired-records">(.*?)</script>',old_index.decode(),re.S)
  retired=json.loads(match[1]) if match else []
- new_index=helper['registry_html'](merged,output,retired)
+ new_index=helper['registry_html'](merged,output,retired,staged_files=decoded)
  assert all(key in refreshed or registry(new_index)[key]==value for key,value in old.items()),'old_records_changed'
  private=pathlib.Path(cfg['private']); assert private.resolve()==private,'unexpected_private_path'
  private.mkdir(parents=True,exist_ok=True,mode=0o700)

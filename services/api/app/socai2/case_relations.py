@@ -1,6 +1,4 @@
 """Case writes share capacity allocation and immutable operation receipts."""
-from uuid import uuid5
-
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
@@ -11,6 +9,7 @@ from .case_allocation_contracts import (
     CaseMoveReceipt,
     CaseReplacementReceipt,
 )
+from .case_opening_goal import CaseCreateWithGoal, created_case_id, save_opening
 
 
 def intent(request, actor):
@@ -33,7 +32,7 @@ async def record(store, case_id, request, actor, action, out):
 
 
 async def create(store, request, actor, policy, task_policy):
-    cid = uuid5(store.tenant_id, 'socai2.case.create:' + str(request.operation_key))
+    cid = created_case_id(store.tenant_id, request.operation_key)
     inserted = (await store.db.execute(insert(C).values(id=cid, tenant_id=store.tenant_id,
         continuation_root_case_id=cid, receiving_case_id=cid,
         title=request.title, description=request.description, severity=request.severity,
@@ -48,7 +47,10 @@ async def create(store, request, actor, policy, task_policy):
     allocator = Allocator(store, policy, task_policy, actor, request.operation_key, cid)
     incidents = await incident_selection(store, request.incident_ids, policy.source_page_size)
     current = await allocator.allocate(cid, set(request.alert_ids), incidents, created=True)
-    return await record(store, cid, request, actor, 'case_created', await allocator.receipt(cid, None, current))
+    receipt = await allocator.receipt(cid, None, current)
+    if isinstance(request, CaseCreateWithGoal):
+        await save_opening(store, cid, request, actor, receipt)
+    return await record(store, cid, request, actor, 'case_created', receipt)
 
 
 async def associate(store, case_id, request, actor, policy, task_policy):
@@ -126,7 +128,7 @@ async def move(store, case_id, request, actor, policy, task_policy):
 
 
 async def _automatic_selection(store, root, case_id, incident_id, task_policy, incident_policy):
-    """Recheck after the locks. The I selection and the full event share this statement snapshot."""
+    """Recheck the receiver and all incident members under lock, before allocation."""
     from .analysis_incident_executor import IncidentTaskPolicy
     from .case_incident_material import freeze, source_sql
 
@@ -136,6 +138,15 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
     event = await store.one(select(I.c.id).where(*store.where(I, I.c.id == incident_id)).with_for_update())
     if event is None:
         return None
+    require_delivery = getattr(incident_policy, "activity", None) is None
+    params = {"tenant": store.tenant_id, "root": root, "case": case_id,
+              "incident": incident_id, "window": task_policy.automatic_window_seconds}
+    delivery_columns = ""
+    if require_delivery:
+        # Legacy policies require an I receipt from the very same statement snapshot.
+        params["incident_limit"] = incident_policy.max_alerts_per_diagnosis
+        delivery_columns = f""", {source_sql()} AS candidate,
+            ARRAY(SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id=:case) AS owned"""
     sql = f"""
     WITH members AS MATERIALIZED (
         SELECT ia.alert_id, a.source_namespace
@@ -145,9 +156,7 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
     ), chain AS MATERIALIZED (
         SELECT id FROM socai2.cases WHERE tenant_id=:tenant AND continuation_root_case_id=:root
     )
-    SELECT {source_sql()} AS candidate,
-           ARRAY(SELECT alert_id FROM members) AS members,
-           ARRAY(SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id=:case) AS owned
+    SELECT ARRAY(SELECT alert_id FROM members) AS members{delivery_columns}
     FROM socai2.incidents i
     JOIN socai2.case_incidents ci ON ci.tenant_id=i.tenant_id AND ci.incident_id=i.id AND ci.case_id=i.active_case_id
     JOIN socai2.cases c ON c.tenant_id=ci.tenant_id AND c.id=ci.case_id
@@ -163,16 +172,14 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
           EXCEPT SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id IN (SELECT id FROM chain)
           EXCEPT SELECT alert_id FROM socai2.case_alert_exclusions WHERE tenant_id=:tenant AND case_id IN (SELECT id FROM chain)
       )"""
-    row = (await store.db.execute(text(sql), {"tenant": store.tenant_id, "root": root, "case": case_id,
-        "incident": incident_id, "window": task_policy.automatic_window_seconds,
-        "incident_limit": incident_policy.max_alerts_per_diagnosis})).mappings().one_or_none()
-    if row is None or freeze(incident_id, row["candidate"], row["owned"])[0] is None:
+    row = (await store.db.execute(text(sql), params)).mappings().one_or_none()
+    if row is None or (require_delivery and freeze(incident_id, row["candidate"], row["owned"])[0] is None):
         return None
     return {incident_id: set(row["members"])}
 
 
 async def follow(store, case_id, incident_id, request, actor, policy, task_policy, *, automatic=False, incident_policy=None):
-    """Only an automatic follow requires a current, locally terminal I delivery."""
+    """Receive eligible members and record affected questions in the allocation transaction."""
     prior = await replay(store, case_id, request, actor, 'case_event_followed', CaseAllocationReceipt)
     if prior is not None:
         return prior
@@ -198,4 +205,5 @@ async def follow(store, case_id, incident_id, request, actor, policy, task_polic
             return None
     allocator = Allocator(store, policy, task_policy, actor, request.operation_key, roots[case_id])
     current = await allocator.allocate(case_id, set(), incidents)
-    return await record(store, case_id, request, actor, 'case_event_followed', await allocator.receipt(case_id, case_id, current))
+    receipt = await allocator.receipt(case_id, case_id, current, followed_incident_id=incident_id)
+    return await record(store, case_id, request, actor, 'case_event_followed', receipt)

@@ -103,9 +103,13 @@ def build(profile_path):
                   for name, body in sorted(files.items())},
     }
     files["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    return write_archive(output, directory, files)
+
+
+def write_archive(output, directory, files):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
-        stage = Path(temporary) / profile["release"]
+        stage = Path(temporary) / directory.name
         stage.mkdir()
         archive = stage / "release.tar.gz"
         with archive.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as gz, \
@@ -128,7 +132,100 @@ def build(profile_path):
     return directory
 
 
+# Only these committed roots enter the investigation bundle. Policy selections,
+# credentials, model files and verified wheels are different, private inputs.
+INVESTIGATION_ROOTS = ("services/api/app", "services/api/investigation_http", "services/fusion/app")
+INVESTIGATION_FILES = {
+    "deploy/aisoc21/investigation_tokenizer.py",
+    "deploy/aisoc21/investigation-tokenizer.example.toml",
+    "deploy/aisoc21/requirements-investigation-tokenizer.txt",
+    "deploy/aisoc21/investigation.Dockerfile",
+    "deploy/database/human_assessment.sql",
+    "deploy/database/install_reader.py",
+    "deploy/local-investigation/product/dispatcher/probe.py",
+    "deploy/local-investigation/analysis-tasks.json",
+    "deploy/local-investigation/analysis-aic-dispatch.example.json",
+    "deploy/local-investigation/analysis-aic-executors.activity.example.json",
+    "deploy/local-investigation/investigation-policy-case-v1.toml",
+    "deploy/local-investigation/case-context-80k.example.toml",
+    "deploy/local-investigation/case-model-calls.example.toml",
+    "deploy/local-investigation/investigation-memory-context.json",
+    "deploy/local-investigation/subject-risk.json",
+    "deploy/local-investigation/case-allocation.json",
+    "services/agents/app/__init__.py",
+    "services/agents/app/investigation_v2/__init__.py",
+    "services/agents/app/investigation_v2/memory_graph.py",
+    "services/api/requirements-investigation-task-memory.txt",
+    "services/api/migrations/137_socai2_human_assessment.sql",
+}
+REQUIRED_RUNTIME = {
+    "services/api/app/socai2/analysis_dispatch_runtime.py",
+    "services/api/app/socai2/analysis_case_executor.py",
+    "services/api/app/socai2/investigation_task_memory.py",
+    "services/api/app/socai2/investigation_task_application.py",
+    "services/api/app/socai2/case_history_memory.json",
+    "services/api/app/socai2/case_history_memory.py",
+    "services/api/app/socai2/case_group_plan.py",
+    "services/api/app/socai2/investigation_periodic.py",
+    "services/api/investigation_http/main.py",
+    "services/fusion/app/main.py",
+    "services/fusion/app/services/socai2_analysis_tasks.py",
+}
+
+
+def investigation_files(archive):
+    files = {}
+    for member in archive:
+        if member.isdir():
+            continue
+        path = Path(member.name)
+        if (not member.isfile() or path.is_absolute() or member.name in files
+                or path.as_posix() != member.name or any(part.startswith(".") for part in path.parts)):
+            raise ValueError("Unexpected member in investigation release")
+        if member.name not in INVESTIGATION_FILES:
+            if not any(path.is_relative_to(root) for root in INVESTIGATION_ROOTS):
+                raise ValueError("Source outside investigation roots")
+            if path.suffix not in {".py", ".sql", ".json"} and path.name != "LICENSE.txt":
+                continue
+        files[member.name] = archive.extractfile(member).read()
+    if (INVESTIGATION_FILES | REQUIRED_RUNTIME) - files.keys():
+        raise ValueError("Incomplete investigation release")
+    return files
+
+
+def build_investigation(commit, output):
+    """Collect only Git objects at the named full HEAD, never local overlay files."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("A full investigation commit is required")
+    head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True).strip()
+    if commit != head:
+        raise ValueError("Investigation commit differs from HEAD")
+    raw = subprocess.check_output(
+        ["git", "archive", "--format=tar", commit, "--", *INVESTIGATION_ROOTS, *sorted(INVESTIGATION_FILES)],
+        cwd=ROOT,
+    )
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        files = investigation_files(archive)
+    output = Path(output).resolve()
+    directory = output / f"investigation-{commit}"
+    manifest = {
+        "format": "socai2.investigation-release.v2",
+        "release": directory.name,
+        "source_commit": commit,
+        "files": {name: {"sha256": sha256(body), "bytes": len(body), "mode": "0644"}
+                  for name, body in sorted(files.items())},
+    }
+    files["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    return write_archive(output, directory, files)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", required=True)
-    print(build(parser.parse_args().profile))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--profile")
+    mode.add_argument("--investigation-commit")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if bool(args.investigation_commit) != (args.output is not None):
+        parser.error("--output is required only with --investigation-commit")
+    print(build(args.profile) if args.profile else build_investigation(args.investigation_commit, args.output))

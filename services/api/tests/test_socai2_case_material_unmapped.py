@@ -26,7 +26,8 @@ def generated(*, dotted=False):
     aid, original = material()
     kept, hidden, sibling = (uuid4().hex for _ in range(3))
     doc = {"mapped_fact": kept, "process": {"name": kept}, "zero": 0, "disabled": False, "empty": [],
-           "unknown_extension": {"unmapped": sibling}, "unmapped": {"observation": hidden}}
+           "unknown_extension": {"unmapped": sibling, "tenant_uid": sibling},
+           "tenant_uid": uuid4().hex, "unmapped": {"observation": hidden}}
     if dotted:
         doc["unknown.business"] = sibling
     else:
@@ -43,6 +44,7 @@ def generated(*, dotted=False):
 @pytest.mark.parametrize("dotted", [False, True])
 def test_selected_input_survives_json_and_all_case_stages(profile, tmp_path, dotted):
     aid, original, kept, hidden, sibling = generated(dotted=dotted)
+    platform_identity = original["ocsf_json"]["tenant_uid"]
     before = encoded(original)
     frozen = context(profile, aid, original)
     question = Question(id="detection_facts", text=uuid4().hex, scope=frozen.scope,
@@ -61,7 +63,7 @@ def test_selected_input_survives_json_and_all_case_stages(profile, tmp_path, dot
     assembled = {"findings": [{"state": "observed", "support_ids": [observation["id"]]}]}
     restore_observed(assembled, restored["case_boundary"])
     statement = assembled["findings"][0]["statement"]
-    assert hidden not in statement and kept in statement
+    assert hidden not in statement and platform_identity not in statement and kept in statement
     prior = {"validation": "structure_scope_sources_checked", "source_map": restored["source_map"],
              "analysis": {"summary": uuid4().hex, "findings": [{"state": "observed", "statement": statement,
                  "support_ids": [observation["id"]], "alert_ids": [aid]}],
@@ -73,7 +75,7 @@ def test_selected_input_survives_json_and_all_case_stages(profile, tmp_path, dot
     for view in views:
         assert view["ready"]
         prompt = "\n".join(m["content"] for m in view["messages"])
-        assert hidden not in prompt and kept in prompt and sibling in prompt
+        assert hidden not in prompt and platform_identity not in prompt and kept in prompt and sibling in prompt
         records = view.get("input_ledger", view.get("followup_boundary"))["records"]
         for row in records:
             assert view["source_map"][row["id"]]["visible_value_sha256"] == digest(row["value"])
@@ -113,6 +115,16 @@ def test_only_proven_fixed_wrappers_are_projected(profile):
     assert selected["raw_json"]["unmapped"] == original["raw_json"]["unmapped"]
 
 
+def test_projection_does_not_make_an_independent_serialized_source_a_mirror(profile):
+    aid, original, *_ = generated(dotted=True)
+    vendor = dict(original["ocsf_json"])
+    del vendor["unmapped"]
+    original["raw_text"] = json.dumps(vendor)
+    rows, _ = entries(profile, aid, original)
+    visible = next(row for row in rows if row["ref"]["source_path"] == "$.raw_text")
+    assert visible["value"] == visible["original_value"] == original["raw_text"]
+
+
 def test_required_refs_and_frozen_artifacts_cannot_restore_unmapped(profile, tmp_path):
     aid, original, _kept, hidden, _sibling = generated()
     frozen = context(profile, aid, original)
@@ -137,18 +149,23 @@ def test_required_refs_and_frozen_artifacts_cannot_restore_unmapped(profile, tmp
     fid = str(uuid4())
     fields = [{"name": uuid4().hex, "source_path": p, "value": hidden if i < 2 else original["raw_text"],
                "transform": "identity", "conflict": False} for i, p in enumerate(paths)]
+    fields.append({"name": "historical_field", "source_path": ROOTS[0] + ".tenant_uid",
+                   "value": original["ocsf_json"]["tenant_uid"], "transform": "identity", "conflict": False})
     artifact = {"schema_version": case_followup_input.EVIDENCE_SCHEMA,
                 "content_json": {"type": "materials", "members": {
                     aid: {"material_id": original["id"], "fields": fields}}}}
     payload = frozen.model_dump(mode="json")
     c1path = f"$.alerts.{aid}.material.ocsf_json.unmapped.observation"
+    c1root = f"$.alerts.{aid}.material.ocsf_json"
     payload["alerts"][aid]["material"]["ocsf_json"] = original["ocsf_json"]
-    payload["citation_roles"][c1path] = "observation"
+    for path in [c1path, c1root + ".tenant_uid", c1root, c1root + ".unknown_extension.tenant_uid"]:
+        payload["citation_roles"][path] = "observation"
     parent_id = str(uuid4())
     artifacts = {fid: artifact, cid: {"schema_version": "socai2.baseline-context.v1", "content_json": payload},
         parent_id: {"schema_version": "socai2.baseline-context.v1", "content_json": frozen.model_dump(mode="json")}}
     registry = case_followup_input.Sources(frozen, base, artifacts, [])
-    source_refs = [*refs, reference("artifact", cid, "observation", c1path),
+    source_refs = [*refs, *[reference("artifact", cid, "observation", path)
+                            for path in [c1path, c1root + ".tenant_uid", c1root]],
                   *[reference("artifact", fid, "observation", f"$.members.{aid}.fields.{i}") for i in range(len(fields))]]
     mapping = {str(i): {"ref": ref, "alert_ids": [aid]} for i, ref in enumerate(source_refs)}
     # raw_text can remain as a safely projected base source. Its value must stay
@@ -156,6 +173,10 @@ def test_required_refs_and_frozen_artifacts_cannot_restore_unmapped(profile, tmp
     rebound = registry.rebind({"support_ids": list(mapping)}, mapping, str(uuid4()))
     assert rebound["unavailable_prior_reference_count"] >= len(source_refs) - 1
     assert hidden not in json.dumps([r["value"] for r in registry.rows])
+    sibling = reference("artifact", cid, "observation", c1root + ".unknown_extension.tenant_uid")
+    sid = registry.resolve({"ref": sibling, "alert_ids": [aid]})
+    assert next(row for row in registry.rows if row["id"] == sid)["value"] == _sibling
+    assert original["ocsf_json"]["tenant_uid"] not in json.dumps([r["value"] for r in registry.rows])
     parent = reference("artifact", parent_id, "source_label", f"$.alerts.{aid}.material")
     assert registry.resolve({"ref": parent, "alert_ids": [aid]})
     assert hidden not in json.dumps([r["value"] for r in registry.rows])

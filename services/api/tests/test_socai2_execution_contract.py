@@ -156,7 +156,8 @@ def test_incident_context_admission_still_saves_measurement_and_blocks_insuffici
     full_reservation = 1 + policy.context_tokens + policy.tokenizer["safety_tokens"] + policy.output_tokens["I"]
     limits = current.incident_diagnosis.limits(now, current.identity).model_copy(
         update={"max_tokens": full_reservation - 1})
-    run = {"started_at": now, "input_artifact_id": input_id, "limits": limits.model_dump(mode="json")}
+    run = {"id": run_id, "kind": "incident_diagnosis", "started_at": now,
+           "input_artifact_id": input_id, "limits": limits.model_dump(mode="json")}
     result = Mock()
     result.mappings.return_value.all.return_value = []
     store = SimpleNamespace(
@@ -182,7 +183,18 @@ def test_incident_context_admission_still_saves_measurement_and_blocks_insuffici
     executor = IncidentDiagnosisExecutor(service, gateway=gateway)
     executor.locked = AsyncMock(return_value=(run, source))
     executor.step = AsyncMock(return_value=stage_id)
-    executor.save = AsyncMock(return_value=uuid4())
+    request_id = uuid4()
+
+    def save_request(store, run, step, kind, body):
+        store.one.return_value = {"material_state": "complete", "content_json": body,
+                                  "sha256": digest(body), "size_bytes": len(encoded(body))}
+        return request_id
+
+    executor.save = AsyncMock(side_effect=save_request)
+    reject = AsyncMock(wraps=implementation.ai_delivery_store.save_capacity_rejection)
+    write_receipt = AsyncMock()
+    monkeypatch.setattr(implementation.ai_delivery_store, "save_capacity_rejection", reject)
+    monkeypatch.setattr(implementation.ai_delivery_store, "artifact", write_receipt)
     executor.stop = AsyncMock()
     executor.outcome = AsyncMock(return_value={"state": "failed", "stop_reason": "model_token_budget_insufficient"})
     data = {"members": [], "omissions": {}, "view_limitations": [], "omission_details": [],
@@ -202,5 +214,69 @@ def test_incident_context_admission_still_saves_measurement_and_blocks_insuffici
     assert measured["body_sha256"] == digest(saved["body"])
     assert not saved["preflight_passed"] and saved["preflight_error"] == "model_token_budget_insufficient"
     assert json.loads(json.dumps(saved))["token_measurement"] == measured
+    executor.step.assert_awaited_once_with(store, run, "stage")
+    reject.assert_awaited_once_with(store, run, stage_id, request_id, "model_token_budget_insufficient")
+    write_receipt.assert_awaited_once()
+    receipt = write_receipt.await_args.args[4]
+    assert receipt["execution"]["request_dispatched"] is False
+    assert receipt["execution"]["call_state"] == "skipped"
+    assert receipt["originals"] == [{"artifact_id": str(request_id), "kind": "request", "sha256": digest(saved)}]
     executor.stop.assert_awaited_once_with(tenant, run_id, "failed", "model_token_budget_insufficient")
+    gateway.complete.assert_not_called()
     gateway.complete.assert_not_awaited()
+
+
+@pytest.mark.parametrize("members", [1, 2])
+async def test_incident_only_envelope_exceeds_byte_limit(current, monkeypatch, members):
+    """The view fits. The provider envelope must not reach the meter or the model."""
+    from datetime import UTC, datetime
+
+    from app.socai2 import incident_batch_execution
+    from app.socai2 import incident_diagnosis_executor as implementation
+    from app.socai2.baseline_store import digest, encoded
+
+    now = datetime.now(UTC)
+    tenant, rid, input_id, stage = (uuid4() for _ in range(4))
+    source = {"query_receipts_version": "v1"}
+    messages = [{"role": "user", "content": "核对成员范围"}]
+    prepared = {"member_aliases": {str(uuid4()): str(i) for i in range(members)}}
+    source_map = {key: {} for key in prepared["member_aliases"]}
+    model = replace(current.model, max_prepared_bytes=len(encoded(messages)) + 1)
+    monkeypatch.setattr(runtime_policy, "active_policy", lambda: replace(current, model=model))
+    boundary = implementation.incident_model_boundary
+    monkeypatch.setattr(boundary, "project", lambda *args, **kwargs: (
+        messages, source_map, {"members": list(source_map)}, prepared))
+    assert boundary.message_capacity(messages, source_map) is None
+    monkeypatch.setattr(implementation.incident_output_adapter, "candidate_schema", lambda value: {"type": "object"})
+    limits = current.incident_diagnosis.limits(now, current.identity).model_copy(update={"max_model_calls": 3})
+    run = {"id": rid, "started_at": now, "input_artifact_id": input_id, "limits": limits.model_dump(mode="json")}
+    store = SimpleNamespace(where=lambda table, *clauses: clauses, now=AsyncMock(return_value=now),
+        db=SimpleNamespace(execute=AsyncMock()), one=AsyncMock(return_value={
+            "material_state": "complete", "sha256": digest(source), "size_bytes": len(encoded(source))}))
+
+    @asynccontextmanager
+    async def transaction(_):
+        yield store
+
+    claim = {"newly_claimed": True, "run_id": rid, "input_artifact_id": input_id}
+    gateway = SimpleNamespace(model=model.alias, provider=model.protocol, schema_profile=model.schema_profile,
+                              configure=AsyncMock(return_value=True), measure=AsyncMock(), complete=AsyncMock())
+    executor = IncidentDiagnosisExecutor(SimpleNamespace(transaction=transaction, begin=AsyncMock(return_value=claim)),
+                                          gateway=gateway)
+    executor.locked = AsyncMock(return_value=(run, source))
+    executor.step = AsyncMock(return_value=stage)
+    executor.stop, executor.outcome = AsyncMock(), AsyncMock()
+    batch, receipt = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(incident_batch_execution, "execute_batch", batch)
+    monkeypatch.setattr(implementation, "artifact", receipt)
+    await executor.execute(tenant, uuid4(), uuid4())
+    gateway.measure.assert_not_called()
+    gateway.complete.assert_not_called()
+    if members == 1:
+        batch.assert_not_called()
+        executor.stop.assert_awaited_once_with(tenant, rid, "failed", "incident_batch_member_too_large")
+        frozen = receipt.await_args.args[4]
+        assert frozen["mode"] == "not_sent" and frozen["single_measurement"] is None
+        assert frozen["single_reason"] == "incident_required_input_view_size"
+    else:
+        batch.assert_awaited_once_with(executor, tenant, claim, stage, prepared, "incident_required_input_view_size", None)

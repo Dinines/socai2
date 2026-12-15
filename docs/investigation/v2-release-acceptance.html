@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-Mk2G3oHgQvG4cOs0gjAKK+zeeEb4bWD51b2vbSZUdWw='">
+<link rel="icon" href="data:,"><title>调查 V2、记忆与 War Room 功能和验收讨论稿 · 离线审阅版</title>
+<style>:root{color-scheme:light;--ink:#162a34;--sub:#50646d;--teal:#00635c;--line:#dbe4e5;--mist:#f4f8f7;--paper:#fff;--gutter:clamp(22px,5vw,74px);font:17px/1.85 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--paper);scroll-padding-top:1.3rem;text-size-adjust:100%;-webkit-text-size-adjust:100%}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;cursor:pointer}a{color:var(--teal);text-decoration:underline;text-decoration-color:#9bbfbb;text-underline-offset:.22em;overflow-wrap:anywhere}a:hover{text-decoration-color:currentColor}a:focus-visible,button:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #1a7f86;outline-offset:4px;border-radius:3px}
+.wrap{display:grid;grid-template-columns:228px minmax(0,1fr);align-items:start;gap:var(--gutter);max-width:1440px;margin:auto;padding:clamp(26px,4.8vw,70px) var(--gutter) 72px}
+.nav{position:sticky;top:28px;align-self:start;font-size:.85rem;max-height:calc(100vh - 56px);overflow:auto;scrollbar-width:thin;padding:.25rem .65rem .5rem .3rem}
+.nav summary{cursor:pointer;line-height:1.5;color:var(--sub);font-weight:600;padding-bottom:1rem}
+.nav ol{margin:0;list-style:none;padding:0}.nav ol li{margin:0}.nav a{display:block;line-height:1.55;text-decoration:none;color:var(--sub);border-left:2px solid var(--line);padding:.47rem .5rem .47rem .85rem}
+.nav a[aria-current],.nav a:hover{color:var(--teal);border-left-color:var(--teal);background:var(--mist)}
+.nav .sub a{font-size:.94em;padding-left:1.7rem}
+#reading{min-width:0;padding-bottom:2rem;overflow-wrap:anywhere;line-break:strict}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .85rem;margin:0 0 1rem;font-size:.81rem;line-height:1.5;color:var(--sub);font-variant-numeric:tabular-nums}
+.meta strong{font-weight:650;letter-spacing:.06em;color:var(--teal)}.meta a{color:inherit}
+#reading>h1,#reading>h2,#reading>h3,#reading>h4{line-height:1.45;letter-spacing:-.015em;text-wrap:pretty;break-after:avoid;color:#102c36}
+#reading>h1{font-size:clamp(1.72rem,2.65vw,2.21rem);line-height:1.36;margin:0 0 1.1rem;font-weight:720;text-wrap:balance}
+#reading>h2{font-size:clamp(1.32rem,2.05vw,1.62rem);padding-top:1.9rem;margin:3.4rem 0 1.03rem;border-top:1px solid var(--line)}
+#reading>h3{font-size:1.19rem;margin:2rem 0 .7rem}
+#reading>p,#reading>ul,#reading>ol,#reading>blockquote{max-width:49rem}
+#reading>p{margin:0 0 1.1rem}
+#reading>h1+p{font-size:1.09rem;color:#334f59}
+#reading li+li{margin-top:.4rem}
+#reading>blockquote{padding:.7rem 1.1rem; margin:1.3rem 0 1.5rem;border-left:3px solid #218177;background:var(--mist);color:#2d4a50;font-size:.96rem;break-inside:avoid}
+blockquote p:first-child{margin-top:0}blockquote p:last-child{margin-bottom:0}
+#reading :not(pre)>code{background:#f1f5f5;padding:.06em .29em;font: .89em/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace;border-radius:4px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.85em}hr{border:0;border-top:1px solid var(--line)}
+.table-wrap{margin:1.2rem 0 1.6rem;overflow:auto;scrollbar-width:thin}table{border-collapse:collapse;width:100%;font-size:.91rem;line-height:1.65;min-width:36rem}th,td{padding:.73rem .82rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}thead{background:var(--mist)}th{font-weight:650;color:#153e44}td:first-child{min-width:7em;font-weight:560}tr{break-inside:avoid}
+.diagram{margin:1.52rem 0 1.05rem;min-width:0}
+.view{display:block;padding:0;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;cursor:zoom-in;width:100%;position:relative;max-width:var(--screen);margin:auto}
+.view img{display:block;width:100%;height:auto}.view:hover,.view:focus-visible{border-color:#679993}
+.diagram figcaption{display:flex;gap:.75rem;margin:.55rem auto 0;align-items:baseline;justify-content:space-between;font-size:.8rem;color:var(--sub);line-height:1.65;max-width:var(--screen)}
+.diagram figcaption .seq{font-weight:620;color:var(--teal);white-space:nowrap;margin-right:.72em}
+.enlarge{padding:0;border:0;background:transparent;font-size:inherit;color:var(--teal);flex:none;text-decoration:underline;text-underline-offset:.22em;text-decoration-color:#a3c4bc}
+.diagram+.source-note{font-size:.85rem;color:var(--sub)}
+.paper-slice,.print-only{display:none}
+#reader-demo{margin:1.3rem 0 1.45rem;border:1px solid #cfdfdf;border-radius:10px;min-width:0;overflow-wrap:anywhere}#reader-demo .cw-title{margin-top:0}#reader-demo .scope{margin-bottom:0}#reader-demo svg{max-width:100%}
+.skip{position:fixed;left:1rem;top:-6rem;background:white;z-index:5;padding:.6rem 1rem}.skip:focus{top:1rem}
+.top{font-size:.86rem;display:inline-block;margin-top:2rem}
+#viewer{border:0;margin:0;padding:0;width:100vw;max-width:100%;height:100vh;height:100dvh;max-height:100dvh;background:#eff3f3;color:var(--ink)}
+#viewer[open]{display:flex;flex-direction:column}#viewer::backdrop{background:#20383e66}body.viewing{overflow:hidden}
+.bar{background:white;display:flex;align-items:center;gap:.42rem;flex-wrap:wrap;padding:.62rem clamp(.58rem,2.5vw,2rem);border-bottom:1px solid var(--line);font-size:.86rem}
+.bar h2{font-size:.96rem;min-width:6rem;flex:1;font-weight:600;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bar button{height:2.24rem;min-width:2.24rem;display:grid;place-items:center;padding:0 .66rem;border-radius:5px;background:white;border:1px solid #b7c9c9;line-height:1;white-space:nowrap}
+.bar button:hover{background:var(--mist)}.bar output{min-width:3.2rem;text-align:center;font-variant-numeric:tabular-nums}
+#close-view{background:var(--teal);color:white;border-color:var(--teal)}
+#canvas{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom;scrollbar-width:thin}
+#canvas img{display:block;margin:0 auto;max-width:none;height:auto;background:#fff;user-select:none}
+@media(max-width:1060px){.wrap{grid-template-columns:minmax(0,1fr);gap:1.55rem;max-width:980px;margin:auto;padding:1.25rem clamp(18px,4.2vw,38px) 3rem}.nav{position:static;padding:.1rem 0 .7rem;max-height:none;overflow:visible;border-bottom:1px solid var(--line)}.nav summary{padding:.4rem 0}.nav ol{padding-top:.6rem}.nav a{padding:.62rem .9rem}.nav .sub a{padding-left:1.8rem}}
+@media(max-width:650px){:root{font-size:16px}#reading>h1{font-size:1.65rem}#reading>h2{margin-top:2rem;padding-top:1.4rem}#reading>p{line-height:1.82}.meta{gap:.4rem .75rem}.meta a{overflow-wrap:anywhere}.diagram{margin:1.2rem 0 .85rem}.diagram figcaption{font-size:.84rem;line-height:1.6}.enlarge{padding:.1rem .1rem .45rem}.bar{gap:.33rem}.bar h2{flex-basis:100%;font-size:.86rem}.bar button{padding:0 .52rem;min-width:2.12rem;height:2.44rem}.bar output{font-size:.8rem;min-width:2.8rem}#close-view{margin-left:auto}.table-wrap{overflow:visible}table,tbody,tr,td{display:block;min-width:0}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}tr{padding:.52rem .85rem;border:1px solid var(--line);border-radius:7px}tr+tr{margin-top:.78rem}td,td:first-child{display:grid;grid-template-columns:minmax(4.4rem,26%) minmax(0,1fr);gap:.65rem;padding:.5rem 0;font-size:.96rem;min-width:0}td::before{content:attr(data-th);color:var(--sub);font-size:.87rem;font-weight:500}td:last-child{border:0}td>div{min-width:0} }
+@page{size:A4 portrait;margin:14mm 13mm 15mm}
+@media print{
+:root{color:#111;background:white;font-size:10.5pt;line-height:1.62;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.wrap{display:block;max-width:none;margin:0;padding:0}#reading{margin:0;padding:0}
+.skip,.nav,.top,.enlarge,#viewer,#viewer[open],#reader-demo,.diagram.sliced .view{display:none!important}
+body.viewing{overflow:visible}
+#reading>h1{font-size:21pt}#reading>h2{margin:1.6em 0 .65em;padding-top:.8em;font-size:16pt}#reading>h3{font-size:13pt;margin:1.15em 0 .55em}
+#reading>p,#reading>ul,#reading>ol,#reading>blockquote{max-width:none;orphans:2;widows:2}
+#reading>p{line-height:1.65;margin-bottom:.75rem}#reading>h1+p{font-size:11pt}.meta,.meta a{font-size:9pt}
+a{color:#254c4c;text-decoration:none}table{display:table;font-size:9.3pt;width:100%;min-width:0;line-height:1.5}thead{display:table-header-group;clip-path:none;position:static;width:auto;height:auto;overflow:visible}tbody{display:table-row-group}tr{display:table-row}td,th,td:first-child{display:table-cell;font-size:inherit;padding:1.8mm 2.3mm;border-bottom:1px solid #aebebf;min-width:0}td::before{display:none}.table-wrap{overflow:visible;margin:.7em 0 1em}
+.diagram{margin:1em 0 .6em;break-inside:avoid}.diagram .view{border:0;border-radius:0;break-inside:avoid;max-width:var(--paper-width);cursor:auto}
+.diagram figcaption{font-size:8.8pt;display:block;margin:1.5mm auto 0;max-width:var(--paper-width);break-before:avoid}
+.diagram.sliced{break-inside:auto}.diagram.sliced figcaption{display:none}
+.paper-slice{display:block;break-inside:avoid;margin:0 auto;max-width:var(--paper-width)}
+.paper-slice+.paper-slice{break-before:page}
+.paper-crop{position:relative;overflow:hidden;aspect-ratio:var(--slice);width:100%}
+.paper-crop img{display:block;width:100%;height:auto;position:absolute;top:var(--offset);left:0}
+.paper-caption{font-size:8.8pt;color:var(--sub);line-height:1.4;margin:1.8mm 0}
+}
+.diagram-code{margin:.95rem 0 1.75rem;color:var(--sub);font-size:.88rem}
+.diagram-code summary{cursor:pointer;font-weight:520;color:var(--teal);padding:.36rem 0}
+.diagram-code pre{line-height:1.75;background:var(--mist);border:1px solid var(--line);padding:.9rem;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:.4rem}
+@media print{.diagram-code{display:none}#reading>.table-wrap>table{min-width:0}}
+
+
+#reading .shortcuts{display:flex;align-items:baseline;gap:.24rem 1.05rem;flex-wrap:wrap;line-height:1.6;margin:0 0 1.15rem;font-size:.91rem}
+.shortcuts a{font-weight:550}
+.shortcuts>span{color:var(--sub);font-size:.83rem}
+#reading>h1+.shortcuts+p{font-size:1.09rem;color:#334f59}
+@media print{#reading .shortcuts{display:none}#reading>h1+.shortcuts+p{font-size:11pt}}
+@media(max-width:650px){#reading .shortcuts{font-size:.9rem;gap:.25rem 1rem}.shortcuts>span{flex-basis:100%}}
+
+.acceptance #reading>h2 {margin-top:2.8rem}
+.acceptance #reading>h3 {max-width:44rem;text-wrap:balance}
+.acceptance .nav .sub a {line-height:1.5;padding-top:.42rem;padding-bottom:.42rem}
+.acceptance table {table-layout:fixed}
+.acceptance th:first-child {width:21%}
+.acceptance th:nth-child(2) {width:38%}
+.acceptance .grid-2 th:nth-child(2) {width:24%}
+.acceptance .grid-4 th:first-child,.acceptance .grid-7 th:first-child {width:16%}
+.acceptance .grid-6 th:first-child {width:10%}
+.acceptance .grid-6 th:nth-child(2) {width:43%}
+.acceptance .grid-6 th:nth-child(2):nth-last-child(3) {width:30%}
+.acceptance td:first-child {min-width:0;color:#184348}
+.acceptance #reading td :not(pre)>code {font-size:.92em}
+.acceptance td div {min-width:0}
+.acceptance td a {text-decoration-thickness:1px}
+.acceptance #reading th {background:#eaf3f2}
+.acceptance #reading td,.acceptance #reading th {line-break:strict;word-break:normal;overflow-wrap:anywhere}
+@media screen and (min-width:651px){
+ .acceptance tbody tr:hover {background:#f6fafa}
+ .acceptance td,.acceptance th {padding:.78rem .86rem}
+ .acceptance th {border-top:1px solid #bfd4d2}
+}
+@media screen and (max-width:650px){
+ .acceptance #reading h3 {font-size:1.14rem;margin-top:1.8rem}
+ .acceptance table {table-layout:auto}
+ .acceptance tr {padding:.5rem .82rem}
+ .acceptance td:first-child {color:#074846;font-size:1.02rem;line-height:1.6;font-weight:650}
+ .acceptance td:first-child:before {color:#00635c}
+ .acceptance td>div {overflow-wrap:anywhere}
+ .acceptance td {font-size:.96rem;line-height:1.7}
+ .acceptance td::before {line-height:1.6}
+}
+@media screen and (max-width:460px){
+ .acceptance td,.acceptance td:first-child {display:block;padding:.65rem 0}
+ .acceptance td::before {display:block;margin-bottom:.25rem;font-size:.82rem;line-height:1.5;font-weight:580;color:#456469}
+ .acceptance .table-wrap tr {padding:.25rem .85rem}
+ .acceptance #reading>ol,.acceptance #reading>ul {padding-left:1.25rem}
+}
+@media print{
+ .acceptance #reading>h2 {margin-top:1.45em}
+ .acceptance #reading td,.acceptance #reading th {line-height:1.55;font-size:9.6pt}
+ .acceptance tr {break-inside:avoid;page-break-inside:avoid}
+ .acceptance th:first-child {width:20%}
+ .acceptance .grid-6 th:first-child {width:11%}
+ .acceptance #reading>li,.acceptance #reading h3 {break-after:avoid}
+}
+</style>
+</head>
+<body class="acceptance">
+<a class="skip" href="#reading">跳到正文</a>
+<div class="wrap">
+<nav aria-label="文档目录" class="nav"><details open><summary>目录</summary><ol><li><a href="#调查-v2记忆与-war-room-功能和验收讨论稿">验收概览</a></li><li><a href="#交付判断与三项已定需求">交付判断与三项已定需求</a></li><li><a href="#按原要求核对调查流程">按原要求核对调查流程</a></li><li class="sub"><a href="#r1-调查范围从哪里来">R1 调查范围从哪里来</a></li><li class="sub"><a href="#r2-第一题和后来提出的问题">R2 第一题和后来提出的问题</a></li><li class="sub"><a href="#r3-新材料何时让旧答暂停">R3 新材料何时让旧答暂停</a></li><li class="sub"><a href="#r4-同一题的材料放不进一包时">R4 同一题的材料放不进一包时</a></li><li class="sub"><a href="#r5-案外经验怎样用于本案">R5 案外经验怎样用于本案</a></li><li class="sub"><a href="#r6-谁来继续办这道题">R6 谁来继续办这道题</a></li><li class="sub"><a href="#r7-交班时哪些结论仍有效">R7 交班时哪些结论仍有效</a></li><li><a href="#war-room-里谁能做什么">War Room 里谁能做什么</a></li><li class="sub"><a href="#首屏四项怎样更新">首屏四项怎样更新</a></li><li class="sub"><a href="#四类人工办理">四类人工办理</a></li><li class="sub"><a href="#依据图谱与前后版">依据、图谱与前后版</a></li><li><a href="#三项业务规则怎样验收">三项业务规则怎样验收</a></li><li class="sub"><a href="#一-回应当下保存下轮自动参考">一 回应当下保存，下轮自动参考</a></li><li class="sub"><a href="#二-整案可以待复核也可以由人改判">二 整案可以待复核，也可以由人改判</a></li><li class="sub"><a href="#三-手动新题可以立即查也可以等周期">三 手动新题可以立即查，也可以等周期</a></li><li><a href="#分析员同案验收脚本">分析员同案验收脚本</a></li><li><a href="#从一条答复查回当时的依据">从一条答复查回当时的依据</a></li><li class="sub"><a href="#要长期保留什么">要长期保留什么</a></li><li class="sub"><a href="#同一轮模型到底看到了什么">同一轮模型到底看到了什么</a></li><li><a href="#交接与证据归属">交接与证据归属</a></li></ol></details></nav>
+<main id="reading">
+<div class="meta"><strong>离线审阅版</strong><time datetime="2026-12-14">2026 年 12 月 14 日</time><a href="v2-release-acceptance.md">源文档 v2-release-acceptance.md</a></div>
+<h1 id="调查-v2记忆与-war-room-功能和验收讨论稿">调查 V2、记忆与 War Room 功能和验收讨论稿</h1>
+<nav class="shortcuts" aria-label="快速查阅"><a href="#三项业务规则怎样验收">三项业务规则</a><a href="#分析员同案验收脚本">同案验收步骤</a><a href="v2-case-design.html#从入站到同题复核">调查流程图</a><a href="v2-case-design.html#一道题的四个记忆版本">四版记忆交互</a></nav>
+<p>从<a href="http://127.0.0.1:4188/cases" rel="noopener noreferrer" target="_blank">本机 4188 案件列表</a>进入在办案件，打开「协作与跟进 → War Room」。点「提出问题」，只填「想查什么」即可登记，默认自己跟进，可另选他人。要请人执行具体动作，在原题点「交给人核实」。<a href="../operations/evidence/investigation-v2-manual-questions-20261214-01/README.md">自由提问与委托验收</a>。要改判，点<strong>当前判断 → 修改整案判断</strong>，核对原版，填写判定、判断正文和修改理由，点「保存为新判断」。只补充说明，点「核实记录 → 补充核实情况」。要回应某一题，展开「调查问题与来源」，点「回应此问题」。有受理资格的问题可点「立即调查」。<a href="../operations/evidence/investigation-v2-p0-live-20261214-01/02-live.md">本机入口与加载记录</a>。单题答复仍从原题确认。<a href="#%E4%BA%8C-%E6%95%B4%E6%A1%88%E5%8F%AF%E4%BB%A5%E5%BE%85%E5%A4%8D%E6%A0%B8%E4%B9%9F%E5%8F%AF%E4%BB%A5%E7%94%B1%E4%BA%BA%E6%94%B9%E5%88%A4">同案复核对照</a></p>
+<p>2026-12-14 · 本机候选版 · 供业务负责人讨论。本稿对应<a href="v2-case-design.html">原设计</a>和<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/implementation-plan.md#%E8%A6%81%E4%BA%A4%E4%BB%98%E7%9A%84%E5%8A%9F%E8%83%BD">原验收要求 R1–R7</a>。现有<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/../tasks.md#%E5%BD%93%E5%89%8D%E8%8C%83%E5%9B%B4%E4%B8%8E%E9%A1%BA%E5%BA%8F">任务清单</a>继续有效。三项业务规则已由负责人确认，按既有本机范围和步骤依赖逐项推进。本版未涉及共享站点或远端。</p>
+<h2 id="交付判断与三项已定需求">交付判断与三项已定需求</h2>
+<p><strong>前批本人保存整案人工判断已通过本机验证，整版尚未达到验收条件。</strong> <a href="../operations/evidence/investigation-war-room-review-20261213-01/03-live.md">03 已核平台及 Web</a>。在先前完成七笔办理的同一受控案上，<a href="../operations/evidence/investigation-war-room-review-20261213-01/02-live.md">02 从桌面追加一次人工判断</a>，窄屏只读复核。<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-review.md">05 原库核对</a>确认旧判断、回应、题答与分派保留，没有新增调查或模型调用。这次验的是版本保存、归属及读回，风险是否排除仍须看证据。</p>
+<div class="table-wrap"><table aria-labelledby="交付判断与三项已定需求" class="grid-1">
+<thead>
+<tr>
+<th scope="col">负责人关心的结果</th>
+<th scope="col">已经核实</th>
+<th scope="col">仍然缺什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="负责人关心的结果"><div>新告警能否改变原来的结论</div></td>
+<td data-th="已经核实"><div>同一事件新增成员后，事件和调查两次自然调度先后生效。原题从登记、首答、暂停到复答都可回看</div></td>
+<td data-th="仍然缺什么"><div>单事件新增已验。多事件范围、原件换版后的完整周期仍要分开核</div></td>
+</tr>
+<tr>
+<td data-th="负责人关心的结果"><div>案子变大后能否保留关键依据</div></td>
+<td data-th="已经核实"><div>小案已取得真实候选。新批实际题级请求带有经原库核实的案外参考</div></td>
+<td data-th="仍然缺什么"><div>检索有截断。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md">独立大案</a>止于事件初诊输入检查，未升案。仍需核多包综合、关键反证和候选读回</div></td>
+</tr>
+<tr>
+<td data-th="负责人关心的结果"><div>能否在产品里办事</div></td>
+<td data-th="已经核实"><div><a href="#%E5%88%86%E6%9E%90%E5%91%98%E5%90%8C%E6%A1%88%E9%AA%8C%E6%94%B6%E8%84%9A%E6%9C%AC">基础七笔</a>已验。确认原题时整案判断不变。后来另存人工判断才切换整案版本，桌面及窄屏刷新和快速返回一致</div></td>
+<td data-th="仍然缺什么"><div>本机只核本人。跨人改派、第二个真实用户查阅、返回期间并发换版未验</div></td>
+</tr>
+<tr>
+<td data-th="负责人关心的结果"><div>能否把结果交给下一班</div></td>
+<td data-th="已经核实"><div>旧案四版记忆、三份阶段稿可追。4177 的<a href="http://127.0.0.1:4177/#20261213T164925457767Z" rel="noopener noreferrer" target="_blank">改判后人工版</a>和<a href="http://127.0.0.1:4177/#20261213T152341891725Z" rel="noopener noreferrer" target="_blank">改判前原 AI 版</a>可看原轮、确认来源和两题的变化</div></td>
+<td data-th="仍然缺什么"><div>整案部分交付，新批严格标记扫描未过。产品不提供阶段稿全文和发布。4177 没有并排对照或独立回应面板</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>三项业务规则已经确认。</strong> 下表区分当前实证与待实现、待验证的要求。</p>
+<div class="table-wrap"><table aria-labelledby="交付判断与三项已定需求" class="grid-2">
+<thead>
+<tr>
+<th scope="col">已定需求</th>
+<th scope="col">现在做到哪一步</th>
+<th scope="col">还缺什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="已定需求"><div>写下线下核实情况，下轮能用上</div></td>
+<td data-th="现在做到哪一步"><div>三次回应可回看。<a href="../operations/evidence/investigation-v2-reply-memory-20261213-01/06-periodic.md">隔离实库</a>已核仅新增回应时，保存及到期均不触发调查。<a href="../operations/evidence/investigation-v2-continuity-20261214-02/06.md">本题独立回应</a>已用模型替身核逐项取舍</div></td>
+<td data-th="还缺什么"><div>有效下一轮须自动参考相关原话，保留作者、时间与归属，标明人工陈述。取材已核模型替身，真实请求和读回待验</div></td>
+</tr>
+<tr>
+<td data-th="已定需求"><div>整案待复核时可以只说明，也可以改判</div></td>
+<td data-th="现在做到哪一步"><div>回应不改判。另存人工判断后，顶部显示新判断、作者、时间及理由，原 AI 版可追溯</div></td>
+<td data-th="还缺什么"><div>后续真实 AI 结果到来时，仍须验证人工版不被静默覆盖、两者差异可查，以及明确采用合格新结果后才切换</div></td>
+</tr>
+<tr>
+<td data-th="已定需求"><div>手工提出的问题能得到调查</div></td>
+<td data-th="现在做到哪一步"><div><a href="../operations/evidence/investigation-v2-war-room-kafka-20261214-02/README.md">本机实跑</a>已核自由提问、显式委托、手动续查和题级反馈取舍。真实模型明确采用同题反馈并形成可复核候选。<a href="../operations/evidence/investigation-v2-continuity-20261214-01/README.md">4188 只读复验</a>可逐条看理由、影响和对应修订。</div></td>
+<td data-th="还缺什么"><div>预览后取消。新案正式确认、异人改派和自由题自然到期仍待现场验收，整案部分交付。</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>保存后怎样更新。</strong> 只回应会追加协作记录。另存人工研判会更新当前整案判断。原题的候选仍须人单独确认。三种操作均不触发模型。真实下一轮参考回应及采用最新 AI 分开验收。</p>
+<p><a href="#%E4%B8%89%E9%A1%B9%E4%B8%9A%E5%8A%A1%E8%A7%84%E5%88%99%E6%80%8E%E6%A0%B7%E9%AA%8C%E6%94%B6">三项业务规则与验收</a> · <a href="#%E6%8C%89%E5%8E%9F%E8%A6%81%E6%B1%82%E6%A0%B8%E5%AF%B9%E8%B0%83%E6%9F%A5%E6%B5%81%E7%A8%8B">按场景核对 R1–R7</a> · <a href="#war-room-%E9%87%8C%E8%B0%81%E8%83%BD%E5%81%9A%E4%BB%80%E4%B9%88">War Room 办理</a> · <a href="#%E5%88%86%E6%9E%90%E5%91%98%E5%90%8C%E6%A1%88%E9%AA%8C%E6%94%B6%E8%84%9A%E6%9C%AC">分析员验收脚本</a> · <a href="#%E4%BB%8E%E4%B8%80%E6%9D%A1%E7%AD%94%E5%A4%8D%E6%9F%A5%E5%9B%9E%E5%BD%93%E6%97%B6%E7%9A%84%E4%BE%9D%E6%8D%AE">记忆和调用</a> · <a href="#%E4%BA%A4%E6%8E%A5%E4%B8%8E%E8%AF%81%E6%8D%AE%E5%BD%92%E5%B1%9E">各会话交接</a></p>
+<h2 id="按原要求核对调查流程">按原要求核对调查流程</h2>
+<p><strong>先区分两个案例的现场记录。</strong> <a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md">自然周期案</a>证明两波新增、四版记忆和三次阶段稿。该案的确认及制稿由受信角色通过脚本显式执行，原轮未查跨案历史。<a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md">跨案新批</a>证明首轮真实请求带有案外参考，交接时保留待确认候选。随后<a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#0508-%E5%8F%AF%E6%A0%B8%E5%AF%B9%E4%B8%8E%E5%86%BB%E7%BB%93">同案人工办理</a>在产品中确认了该题。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-live.md">原库回核</a>见到对应正式答复和此前回应。接着在同案<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-review.md">独立改判</a>，只更新当前整案判断。不能把前案的确认移作新案的页面验收，也不能把新案的历史参考追记到前案。</p>
+<h3 id="r1-调查范围从哪里来">R1 调查范围从哪里来</h3>
+<p><strong>入口与触发。</strong> 从告警看所属事件，再由分析员选择事件和调查目标，显式升级为 Case。程序接收 Kafka 材料、辨重、分诊并关联事件，事件诊断按实际成员形成。只有明确纳入调查的成员才能支撑本案结论。</p>
+<p><strong>输入、记录与操作人。</strong> 告警原件、材料版、成员归属和诊断各有来源。升级人给出业务目标，服务保存建案目标和范围，在本轮开始时冻结成员、版本、目录及排除项。按案件及轮次可以查到当时引用的原件。图谱候选、相似历史或一条文字意见都不能自行增加案内成员。</p>
+<p><strong>验收。</strong> 09 提供分波与预期归属，07 对照接收、事件与建案回执，06 核冻结范围，05 核同案读取。<a href="../operations/evidence/investigation-opening-20261212-01/README.md">单事件带目标升案</a>及<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#%E7%BB%AD%E6%B3%A2">新增归入</a>已有实证。原要求还含一案多个事件及案外排除。只看最新成员列表、错用案外材料、找不到旧版却读最新值，都不通过。首次自动升案阈值及复杂调入调出仍按原决定后置。</p>
+<h3 id="r2-第一题和后来提出的问题">R2 第一题和后来提出的问题</h3>
+<p><strong>入口与触发。</strong> 初次升案时，人选择希望调查的目标，写下要核实的命题及下一步。首轮有效绑定后，服务从已冻结的业务目录取题干、范围和证据要求，按原提出人登记一次。没有目标的普通建案可能没有登记题。在已有案件的 War Room 直接点「提出问题」，无基础调查也能登记。可选「从基础题选」，或在原问题下点「追问」另建一题，保留父题与追问时的题版。</p>
+<p><strong>输入、记录与操作人。</strong> 直接提问保留人工原话。有基础题时先看原答、范围和依据。未答可采用原题，已有答复则写明新的疑点。案内问题记忆保存题目、版本、提出人和变化位置。同一主题可核事实、关联、解释、授权和影响。范围不同的题分别跟踪。模型只能建议候选或说明缺什么，复核人决定是否形成正式答复。</p>
+<p><strong>验收。</strong> 06 核<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/opening-goal.md">首题来源和首轮登记</a>，07 已核原题到实际候选。05 提供可提题目录，04 转发，02 核操作和读回。把重复题、其他范围的同文题、整案发现当作原题，或提问后直接显示已答，均不通过。没有新告警时，手动和到期核查已做受控验证，见<a href="../operations/evidence/investigation-v2-manual-questions-20261214-01/README.md">自由提问与委托验收</a>。自由聊天、改写原题和页面升案表单不在本次办理合同内。</p>
+<h3 id="r3-新材料何时让旧答暂停">R3 新材料何时让旧答暂停</h3>
+<p><strong>入口与触发。</strong> 从原题「前后对比」回看同一问题。新告警归入事件、事件周期重诊、在办调查接收新增、受影响原题进入待核，是四个可区分的时点。仅收到新告警不会撤下旧答。低危成员同样可能改变覆盖全部成员的命题。</p>
+<p><strong>输入、记录与操作人。</strong> 服务按照调查范围、材料版本和原题依赖计算影响，记录新增或更正，暂停相关答复。无关题照旧有效。受信周期任务或普通用户检查沿本轮待核清单自动选题，显式指定的适用原题优先。旧答仅作历史判断。没有受影响题不额外生成。分析完成只保存候选或原因，人工核准后才形成新的正式答复。</p>
+<p><strong>验收。</strong> 07 核<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#%E4%BA%8B%E4%BB%B6%E8%87%AA%E7%84%B6%E5%91%A8%E6%9C%9F">事件自然周期</a>和<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#%E8%B0%83%E6%9F%A5%E8%87%AA%E7%84%B6%E5%91%A8%E6%9C%9F">调查自然周期</a>，06 对照原题与待核清单，05、02 核<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/05-read.md">四版读回</a>与<a href="../operations/evidence/investigation-war-room-live-20261213-01/02-live.md#%E7%9C%9F%E5%AE%9E%E6%B5%8F%E8%A7%88%E5%99%A8%E6%A0%B8%E9%AA%8C">回看暂停</a>。<a href="../operations/evidence/investigation-v2-inrun-20261213-01/07-run.md">手动发起的前批</a>另列。材料换版已有<a href="../operations/evidence/investigation-replacement-20261212-01/README.md">替代版隔离验证</a>，完整自然周期未验。抢先暂停、漏掉新增反例、用最新材料重写旧答或未核即恢复均不通过。</p>
+<h3 id="r4-同一题的材料放不进一包时">R4 同一题的材料放不进一包时</h3>
+<p><strong>整案分组另验。</strong><a href="../operations/evidence/investigation-v2-continuity-20261214-02/README.md">本机新案</a>25 条告警全部分诊完成。事件诊断和整案初判超时，原题未进入预检。收尾实际只发一包，部分交付且无当前判断。24 + 1 是活动结果分区，跨组综合仍待实测。</p>
+<p><strong>入口与触发。</strong> 调查员仍从原案、原题查看结果。系统按本轮冻结的材料和实际容量选择单包或分包。不同题各用一个包，只能证明分题处理。这里要验证同一题的必查材料跨包后，能否回答整个命题。</p>
+<p><strong>输入与输出。</strong> 逐包核查只负责本包的观察、方向、理由、发现与缺口。综合要比对各包的主体、时间、适用范围、相互支持与例外，引用能跨包覆盖全部相关材料。程序保存每包与综合的计划、真实请求、原答、逐项检查、覆盖、耗用和原件映射。即使多数包支持，也不能忽略另一包的唯一反证。</p>
+<p><strong>原验收条件与当前差距。</strong></p>
+<ol>
+<li>09、06 对照正常材料、原取材容量和原轮预算。优先沿用常驻 32 KiB 取材上限，实际包数由服务计算。不得填充、缩小容量造分包、跳过核查或按预设数量裁剪材料。</li>
+<li>对实际跨包的同版原题，若有 N 个相关包，计划为 N 次局部核查和一次题级综合。只有全部局部核验通过、材料仍有效、同轮尚有综合和整案收尾额度，才发综合。核每个必要字段、跨包引用及唯一反证的去向。缺包、未解分歧、超时、未知或超限均保留原状。</li>
+<li>07 核同案首轮从实际请求到保存结果。06 按任务、轮次和原题读回可复核候选，核实综合来源、覆盖及原版展开。08 按冻结结果复查。缺综合、只有模型文字、跨包关系不完整、不能按原题取得候选，都不能通过。后续增量还需证明可沿用的部分未变化、变化部分已重核，另一题有变化不应使独立题失去结果。</li>
+</ol>
+<p><strong>实证缺口。</strong> <a href="../operations/evidence/investigation-batches-20261212-01/README.md">局部方向分歧</a>和<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/memory-run.md#%E6%9C%AC%E6%AD%A5%E9%AA%8C%E6%94%B6%E7%8A%B6%E6%80%81">另批第二包超时</a>均未形成真实综合候选。<a href="../operations/evidence/investigation-compression-20261212-01/README.md">压缩和展开</a>、<a href="../operations/evidence/investigation-incremental-20261212-01/README.md">增量续用</a>有隔离验证。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md">独立新批</a>的 40 项分诊通过。事件初诊准备用户消息时，正文自身超过单条字符上限。未发事件模型请求，未进入 Case 和题级，本批未通过。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/09-diagnosis.md">09 复核</a>确认仅按不计引用归属的宽松下界估算时可容纳。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/09-projection.md">唯一试过的表达</a>能还原出处，完整正文和编码仍超限。下一步只评估<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/03-incidents.md#%E4%BA%8B%E4%BB%B6%E7%BA%A7%E5%88%86%E6%89%B9%E4%B8%8E%E6%95%B4%E4%BA%8B%E4%BB%B6%E7%BB%BC%E5%90%88">事件分批再综合</a>。现有事件预算和执行器不支持两次局部加一次综合。题级分包与整事件诊断分别验收。<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/batch-analysis.md#%E6%9C%AC%E6%9C%BA%E9%A6%96%E8%BD%AE%E5%90%8C%E9%A2%98%E5%A4%9A%E5%8C%85%E5%AE%9E%E8%AF%81">原分包章节</a>列明独立新案的输入、依赖与通过条件，原超时及分歧记录保留。</p>
+<h3 id="r5-案外经验怎样用于本案">R5 案外经验怎样用于本案</h3>
+<p><strong>入口与触发。</strong> 调查同一题时，取材流程先保证本案必查观察。启用专用历史配置且受控清单可用时，服务才查询相似告警。分析员要区分三种来源。本题上次答复解释过去怎样判断，本轮原件支持或限制当前判断，案外历史帮助发现差异和另外的解释。</p>
+<p><strong>谁维护、怎样核。</strong> 03 管独立历史服务，06 管取材和原库复核，07 核实际同轮调用，08 查冻结记录。来源按明确清单更新。本机嵌入只用可比较的观察，专用 Qdrant 集合保存检索向量、过滤信息、原件指针和指纹。索引命中不能直接进入正式证据。服务须排除冻结全案成员，回同租户 PostgreSQL 原库按来源重建，核对版本、指纹、时间、用途、对象和适用性。原件换版的旧引用不能继续使用。</p>
+<p><strong>实际验收分三层。</strong></p>
+<div class="table-wrap"><table aria-labelledby="r5-案外经验怎样用于本案" class="grid-3">
+<thead>
+<tr>
+<th scope="col">要核实什么</th>
+<th scope="col">通过依据</th>
+<th scope="col">新批状态与缺口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="要核实什么"><div>确有可用的案外来源</div></td>
+<td data-th="通过依据"><div>对照清单、冻结成员、原窗口与原件，能回查本题选入项和未选原因</div></td>
+<td data-th="新批状态与缺口"><div><a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#%E8%B0%83%E6%9F%A5%E5%8E%9F%E8%BD%AE">实证</a>已核到有效引用。检索结果截断，历史覆盖为 <code>partial</code>，本次没有因装包容量递延</div></td>
+</tr>
+<tr>
+<td data-th="要核实什么"><div>真正送到模型</div></td>
+<td data-th="通过依据"><div>从已保存材料重建该题实际请求，核对完整请求、字段映射及成功返回。在 <code>questions[].history[]</code> 中定位 <code>historical_reference</code></div></td>
+<td data-th="新批状态与缺口"><div><a href="../operations/evidence/investigation-v2-history-live-20261213-01/06-ready.md#07-%E5%90%8C%E8%BD%AE%E5%8F%AA%E8%AF%BB%E6%A0%B8%E9%AA%8C">06 的核法</a>及 07 实际响应支持本次入模。仅查到、仅保存计划、独立回放或未知执行都不能代替</div></td>
+</tr>
+<tr>
+<td data-th="要核实什么"><div>结果仍属于本案</div></td>
+<td data-th="通过依据"><div>同一任务、尝试、轮次按原题读回候选，检查案外字段未成为本案证据、必查项或正式题答</div></td>
+<td data-th="新批状态与缺口"><div>单包完整，先取得待确认候选，后由人核原件并确认。<a href="../operations/evidence/investigation-v2-history-live-20261213-01/08.md">08 冻结查阅</a>已核对应原轮、历史引用和确认版本。是否采纳某条历史、是否改善判断、覆盖全部历史均无证明</div></td>
+</tr>
+</tbody>
+</table></div>
+<p>未查、查空、部分、失败及结果未知应分别显示。仅有 <code>partial</code> 也不能断言找到了可用参考。前案<a href="../operations/evidence/investigation-v2-history-local-20261213-01/06-cross-read.md">事后独立取材</a>只证明能够检索。原 R5 还要求<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/02-history.md">精确历史、独立办结记录、改判与撤回传播</a>，能还原当时所知和更正后版本。专用清单的相似检索未覆盖这些全部要求。误用同案成员、跨版本替换、历史顶替本案证据均不通过。</p>
+<h3 id="r6-谁来继续办这道题">R6 谁来继续办这道题</h3>
+<p><strong>入口与触发。</strong> 在办案件的最新视图按原题操作。未分派也能查待核范围、原答和缺口。提问人、题目处理人、回应人、正式确认人、案件负责人和人工任务执行人各有来历。一人可以承担多项工作，页面须按每次记录说明其身份。</p>
+<p><strong>输入、输出与验收。</strong> 原题记录保留命题，下一步可以不填。分派记录只改变跟进人。人工回应追加在所见版本。核准候选才更新正式题答。详见<a href="#war-room-%E9%87%8C%E8%B0%81%E8%83%BD%E5%81%9A%E4%BB%80%E4%B9%88">办理对照</a>。原要求中的补证、更正和撤回仍按原来源及原版追踪。普通文字不能替代这些操作，需要人工执行时，在题下点「交给人核实」，填事项、选执行人。任务保留创建时的题版。反馈在「人工任务」提交，不会直接改题答或整案判断。任务的「查看当前原题」定位当前题卡，旧版从「前后对比 → 回看当时」查。材料和人工反馈究竟进入哪一轮要查该轮输入，仅凭发布时间不能认定。</p>
+<p>05 核原生保存，04 核可信映射，03 核实际加载，02 用同案核每次操作及读取，06 核题答与分派互不覆盖。单人七笔及快速返回复验通过，跨人办理与真实并发换版未验。错误身份、串题、分派改动答复、写回应即改判、冲突后静默换版或读不到原记录都不通过。多人协作和改派须各有真实条件。</p>
+<h3 id="r7-交班时哪些结论仍有效">R7 交班时哪些结论仍有效</h3>
+<p><strong>入口与触发。</strong> 从 War Room 看当前判断、最近轮次、疑点和下一步。从调查历史进入指定轮次核当时结果。从原题按答复位置查依据。报告应说明当时核到了哪一步，保留之后新增材料和未决事项的入口。</p>
+<p><strong>权威记录与边界。</strong> C6 保存整案结果、报告和交付范围。当前指针可指向已采用的模型结果，也可指向独立撰写的人工版。复核人确认题答不等于采用整案。前案的最新结果与当前采用来源同轮，人工未另行提交整案采用。<a href="../operations/evidence/investigation-war-room-live-20261213-01/02-live.md#%E5%8F%96%E6%95%B0%E4%B8%8E%E8%BE%B9%E7%95%8C">不同轮次的展示</a>仅有组件验证。阶段稿由显式操作绑定调查轮次、冻结目录和记忆位置，固定为 <code>draft</code>。现有服务能按号重建，产品没有阶段稿全文或发布操作。已部署服务和正式发布报告是两件事。</p>
+<p><strong>实证与缺口。</strong> 07、06 核<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#%E5%8E%9F%E9%A2%98%E5%A4%8D%E7%AD%94%E5%92%8C%E9%98%B6%E6%AE%B5%E7%A8%BF">三稿与四版</a>，05、02 核产品来源，08 核<a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/08.md#%E6%9F%A5%E9%98%85%E9%AA%8C%E6%94%B6">原批 4177 索引</a>。自然周期两轮和跨案新批的整案交付均为 <code>partial</code>，包括材料省略、背景覆盖不足、未查外部拓扑和未决事项。原续轮<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/periodic-case-flow.md#%E7%BB%AD%E8%BD%AE-c6-%E6%AF%94%E8%BE%83%E6%AE%B5%E4%B8%BA%E4%BD%95%E4%BB%8D%E5%BE%85%E6%A0%B8">比较缺本轮依据</a>。不能据此签收整案完整性。原报告覆盖新变化、缺口不可见、把建议当执行、把题答确认当结案均不通过。处置、结案后迟到材料关联原结案版及复查决定，仍按<a href="v2-case-design.html#从调查建议到处置和复查">原生命周期设计</a>独立核验。</p>
+<h2 id="war-room-里谁能做什么">War Room 里谁能做什么</h2>
+<p><a href="http://127.0.0.1:4188/cases" rel="noopener noreferrer" target="_blank">本机案件列表</a> → 案件详情 → 协作与跟进 → War Room。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/03-live.md#%E8%BF%90%E8%A1%8C%E6%A0%B8%E9%AA%8C">基础办理</a>和<a href="../operations/evidence/investigation-war-room-actions-20261213-01/03-return.md#%E5%AE%9E%E9%99%85%E8%AF%BB%E5%9B%9E">快速返回修正</a>已验，后续<a href="../operations/evidence/investigation-war-room-review-20261213-01/03-live.md">整案复核</a>已加载。原四类操作看<a href="#%E5%88%86%E6%9E%90%E5%91%98%E5%90%8C%E6%A1%88%E9%AA%8C%E6%94%B6%E8%84%9A%E6%9C%AC">同案八步</a>，新增整案判断看<a href="#%E4%BA%8C-%E6%95%B4%E6%A1%88%E5%8F%AF%E4%BB%A5%E5%BE%85%E5%A4%8D%E6%A0%B8%E4%B9%9F%E5%8F%AF%E4%BB%A5%E7%94%B1%E4%BA%BA%E6%94%B9%E5%88%A4">本人复核</a>。另见<a href="v2-case-design.html#分析员从哪里开始">操作指南</a>。</p>
+<h3 id="首屏四项怎样更新">首屏四项怎样更新</h3>
+<div class="table-wrap"><table aria-labelledby="首屏四项怎样更新" class="grid-4">
+<thead>
+<tr>
+<th scope="col">使用者先看什么</th>
+<th scope="col">权威来源与去向</th>
+<th scope="col">哪一步自动更新，哪一步要人处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="使用者先看什么"><div>当前判断</div></td>
+<td data-th="权威来源与去向"><div>看当前版本、作者、时间和理由。独立人工版展开「查看原判断与来源」和「查看原 AI 调查」。已采用的 AI 版可查判断原轮</div></td>
+<td data-th="哪一步自动更新，哪一步要人处理"><div>告警到达、单题候选或回应不改判断。人工保存后顶部立即更新为独立人工版。保护和显式采用在独立库验证过，后续真实 AI 仍待验</div></td>
+</tr>
+<tr>
+<td data-th="使用者先看什么"><div>最新进展</div></td>
+<td data-th="权威来源与去向"><div>同案变化、最近基础调查、人工任务反馈。去「AI 调查发现」追到同轮结果，再看具体发现</div></td>
+<td data-th="哪一步自动更新，哪一步要人处理"><div>后台处理并保存，页面刷新后可见。变化晚于判断时应核原轮是否真的使用。消息时间不能证明已采纳</div></td>
+</tr>
+<tr>
+<td data-th="使用者先看什么"><div>主要疑点</div></td>
+<td data-th="权威来源与去向"><div>案内待跟进题及命题。点命题进原题，其他题见「调查问题与来源」</div></td>
+<td data-th="哪一步自动更新，哪一步要人处理"><div>新材料纳入且命中题目范围或依据，旧答才暂停。生成候选后仍等人复核。人工可另留问题、分派或回应</div></td>
+</tr>
+<tr>
+<td data-th="使用者先看什么"><div>下一步</div></td>
+<td data-th="权威来源与去向"><div>该题已保存的跟进建议。实际任务、执行人和反馈见「人工核查」</div></td>
+<td data-th="哪一步自动更新，哪一步要人处理"><div>随正式记录更新。建议不会创建任务，题目分派不会替人执行，是否完成要看原任务记录</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>两个「待复核」要分开。</strong> 顶部反映整案判断。看「调查历史 → 指定轮次 → 调查发现」核依据和交付缺口，在「当前判断 → 修改整案判断」可另存判断。「核实记录 → 补充核实情况」仅添加说明。只有系统收尾说明时须标出来源。「案件资料」的编辑项不改调查结论。前批<a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#%E5%8F%AA%E8%AF%BB%E6%9F%A5%E7%9C%8B%E5%92%8C%E7%AA%84%E5%B1%8F">采用预览</a>只读退出。前版<a href="../operations/evidence/investigation-war-room-review-20261213-01/03-live.md">专用配置</a>已接改判和原有采用入口，仅人工改判完成了实际写入核对。</p>
+<p>原题「待复核」表示原答对当前范围暂停适用。「未答」为尚无正式答复，「未决」可以是一份经人确认、仍需跟进的正式答复。「待确认候选」只表示可供复核。「与证据不符」是 <code>refuted</code> 的界面用语，保留枚举、原话及字段角色「反证」。这些状态不能依靠回复文字相互转换。</p>
+<h3 id="四类人工办理">四类人工办理</h3>
+<p><strong>界面只让人做业务选择。</strong> 页面从最新同案记录带入对象、版本和本次操作，服务按受信会话核对作者并记时。人无需输入内部编号、用户标识或模型工件。下列四类现有办理动作都不会直接调用模型、采用整案、发布或结案。比较视图、已结案和历史时点只查阅。</p>
+<div class="table-wrap"><table aria-labelledby="四类人工办理" class="grid-5">
+<thead>
+<tr>
+<th scope="col">动作与位置</th>
+<th scope="col">人实际要提供什么</th>
+<th scope="col">保存后发生什么，下一步怎么走</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="动作与位置"><div>整案进展 → 提出问题</div></td>
+<td data-th="人实际要提供什么"><div>直接写「想查什么」，也可选基础题或从原题追问。建议怎么查可留空</div></td>
+<td data-th="保存后发生什么，下一步怎么走"><div>登记未答题并保存首任跟进人。默认本人，可选其他可用人员。保存不执行调查、不创建人工任务</div></td>
+</tr>
+<tr>
+<td data-th="动作与位置"><div>原题 → 分派、改派、清空处理人</div></td>
+<td data-th="人实际要提供什么"><div>从可用人员中直接选人或明确清空，无接手审批</div></td>
+<td data-th="保存后发生什么，下一步怎么走"><div>更新该题分派版和历史。题版、正式答复、案件负责人、任务负责人均保持。刷新看当前处理人，改派要有另一位可选人</div></td>
+</tr>
+<tr>
+<td data-th="动作与位置"><div>核实记录 → 补充核实情况</div></td>
+<td data-th="人实际要提供什么"><div>填一段非空纯文本，可说明线下核实结果、未知处和下一步</div></td>
+<td data-th="保存后发生什么，下一步怎么走"><div>保存后追加在所见判断版，保留原话、作者、时间。不会解除待复核。无可回应的判断版时不能编造目标</div></td>
+</tr>
+<tr>
+<td data-th="动作与位置"><div>任一原题 → 回应此问题</div></td>
+<td data-th="人实际要提供什么"><div>同样只填文字。未分派、未答、待复核、未决、无候选时均可回应</div></td>
+<td data-th="保存后发生什么，下一步怎么走"><div>挂在该题当时版本，不改题答、证据、处理人或记忆序号。可以继续分派、等待核查或复核现有候选。换版后在此前回应中查看</div></td>
+</tr>
+<tr>
+<td data-th="动作与位置"><div>待确认答复或原题 → 复核候选答复</div></td>
+<td data-th="人实际要提供什么"><div>选择可用候选，核原件版本、字段方向、理由、反证及缺口。对列出的每个新增待核成员选实际核实的直接观察、允许方向并逐项说明，最后填确认理由</div></td>
+<td data-th="保存后发生什么，下一步怎么走"><div>点「确认为本题正式答复」后生成可追溯的首答或复答，保留候选原文、该次确认人和依据。未决仍留下一步。没有有效候选、缺材料、不同意方向或待换版时保留缺口，不强行确认</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>没有外部接口也能回应。</strong> 无须命令行查询、进程编号、授权系统结果、引证或选定判定。原文允许换行，1 至 20000 字符且至少一个非空白字符。两处回应共用<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-replies.md#02-%E9%A1%B5%E9%9D%A2">独立回应记录</a>，无需目录、候选或外部工具可用。其他同案人员应当能刷新看到原作者。回应不会直接变成已核实证据、正式答复或任务反馈。下一轮须自动参考相关人工陈述，实际入选与使用另验。</p>
+<h3 id="依据图谱与前后版">依据、图谱与前后版</h3>
+<ul>
+<li><strong>看上次正式答复。</strong> 「主要疑点」或「调查问题与来源」→ 原题 →「前后对比」→「查看上次依据」。默认整案区间开头可能正好是暂停时点，找上次正式答复要沿该题前答位置。点「回看当时」查暂停，再「返回最新」。不会恢复旧答。</li>
+<li><strong>查依据。</strong> 从正式题答回到同题当时的支持、反证和材料版本。图上显示引用位置，核原值要沿原件读取。整案发现沿轮次、结果、发现逐层定位。二者不能用相似题干或相同序号拼接。</li>
+<li><strong>看关系、看变化、找线索。</strong> 分别查已有关系快照、指定区间的变化和案外线索。缺边不能推断没有关系，发现线索不自动入案。<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/investigation-graph.md">四个入口</a>已有查阅能力。报告、原题、原件与跨记录活动的组合读取仍后置。</li>
+</ul>
+<h2 id="三项业务规则怎样验收">三项业务规则怎样验收</h2>
+<h3 id="一-回应当下保存下轮自动参考">一 回应当下保存，下轮自动参考</h3>
+<p><strong>已定。</strong> 在办案件中，人对当前整案判断或某一题回应，只需原话，保存不发起调查。下一次实际调查冻结输入时，服务自动带入与本轮有关的回应，保留真实作者、提交时间、案内目标和当时版本，清楚标示为人工陈述。没有外部查询接口也可以留下核实情况。回应本身不能证明观察发生，不能自动消除待复核、改变证据方向或确认答案。</p>
+<p><strong>验证到哪一步。</strong> 4188 已核本人写入、原话、作者和时间，确认原题后旧版回应仍可看。<code>investigation-v2-reply-memory-20261213-01</code> 的<a href="../operations/evidence/investigation-v2-reply-memory-20261213-01/06-periodic.md">隔离实库检查</a>覆盖整案判断和已答原题。只有回应时保存和到期未新增调查或调用，原答有效。另加有效人工任务反馈后，原扫描器正常登记一项周期检查，验证止于受理。隔离库双身份查阅不能替代两位实际登录人。</p>
+<p><strong>下一轮怎样验。</strong> 06 已在<a href="../operations/evidence/investigation-v2-reply-memory-20261213-01/06-project.md">独立库</a>按<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/task-memory.md#%E4%BA%BA%E5%B7%A5%E5%9B%9E%E5%BA%94%E4%B8%8E%E5%90%84%E6%AC%A1%E5%AE%9E%E9%99%85%E8%BE%93%E5%85%A5">原轮取材规则</a>核过冻结与选材，网关、分词及用量使用替身。另有新材料、新题或人工发起下一轮时，按 C1 冻结的作者、时间、对象及版本，核相关回应原话是否进入实际请求并标明人工来源。整案回应供相关 C3 初判、C6 综合参考。题目回应只给对应题和相关整案分析。冻结后的回应留给后轮，不改已发请求。真实请求与读回待验。</p>
+<p><strong>验收用例。</strong> 在整案和一条无候选题分别写回应。本人及另一位使用者刷新能核作者、时间、对象和原文，原判断与题答不动。只有回应这一项变化时，保存后和周期到点都核零新增生成。待真实触发的下一次调查核原始回应、冻结清单、真实请求及读回一致。换版后仍能找到原话，旧回应不冒充新版本说明。仅页面显示、混入其他题、丢失来源或当作独立证据均不通过。</p>
+<h3 id="二-整案可以待复核也可以由人改判">二 整案可以待复核，也可以由人改判</h3>
+<p><strong>已定。</strong> 只记录核实情况时，点「核实记录 → 补充核实情况」，保留待复核。选择修改判断时，本人给出新的判断并填写原因。服务核对当前版本，另存人工研判、理由、作者、时间、前版及来源，成功后将当前判断指向新版本。看详情应能对照原 AI 判定、原文、来源轮次和人工修改。单题正式答复与分派均保持原样。</p>
+<p><strong>已核到哪一步。</strong> <a href="../operations/evidence/investigation-war-room-review-20261213-01/02-live.md">本机同案复核</a>用同一位办理人，原版已有回应。本次先打开再取消，随后在桌面只提交一次人工判断。桌面刷新和快速返回、窄屏重新登录只读复核通过。<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-review.md">原库独立核对</a>确认当前指针转到新增人工版，原 AI 判定、原文、轮次与交付限制保留。旧整案回应转为历史，仍归原版。未新增题答、分派、回应、调查或模型调用。完整平台 <code>/health/ready</code> 在该批返回 503，通过范围限于本步业务路径。后续本机补齐 OpenSearch 后恢复为 200。</p>
+<p><strong>怎样复查。</strong> <a href="../operations/evidence/investigation-war-room-review-20261213-01/08.md">同案两份 4177 快照</a>已分别实点、刷新核对。在「War Room → 整案判断与来源」，人工版点「查看当时采用的判断 → 查看完整原始记录」核判定、理由、作者、时间及前版。人工版没有对应的单一模型来源轮次，「未核对」只指调查依据时效。原 AI 版点「查看采用来源的调查结果」核原轮、原答与交付缺口。</p>
+<p><strong>仍需实际新结果。</strong> <a href="../operations/evidence/investigation-war-room-review-20261213-01/05-project.md">独立库验证</a>用固定输入覆盖改判前后启动的调查，均未自动替换人工版。待同案有真实新 AI 结果，核顶部仍显示人工判断，旁边可比较判定、正文、材料范围和缺口。点「预览采用」检查可用性与范围。「保留当前判断」或退出不切换。合格且本人决定采用时，按需确认未完事项，填写理由后点「确认采用」。本批没有执行此写入。</p>
+<p><strong>验收用例。</strong> 复用已保存的原版回应和本次人工判断，核当前指针更新和前后版本可查。缺理由或原判断已换版时不能误写。核原 AI 结果、原回应和其他题答仍可按原位置读取。下一轮产生符合采用条件的新 AI 结果后，刷新核顶部仍为人工判断。查看差异、退出或选择保留都不改当前版。显式采用后核新来源和前后版。无可用结果要说明原因，不能无提示切换。</p>
+<h3 id="三-手动新题可以立即查也可以等周期">三 手动新题可以立即查，也可以等周期</h3>
+<p><strong>已定。</strong> 直接写问题、选择基础题或从原题追问，允许暂时没有对应材料。保存登记和分派。本人可以点「立即调查」，也可以等待原周期到点自动处理，即使没有新告警也应能核题。两种入口共用一次受理，先受理的一路执行，另一路读取已有状态。同题同版、材料未变、已查范围未变时，下一周期不能重复空跑。分析生成题级候选，复核人核实后才成为正式答复。</p>
+<p><strong>已有与缺口。</strong> 独立库已核无基础轮次但有成员材料的首查、到期处理追问、同题重复受理与后续新增材料。生成与外部查询为替身。常驻新题的真实办理和模型效果待验。无可用材料时只说明缺口，不编造依据。</p>
+<p><strong>验收用例。</strong> 在没有新告警的可核场景中，分别用可用新题验证「立即调查」和等待原周期，再对同一题核两种入口的防重。核登记时无调用、每题只对同一输入执行一次、原题可见进行中及候选或缺口。下一周期无变化不应再空跑。分别核清没有可用接口、还没查询、已查询但为空、查询失败、结果未知。每项交代已查范围、缺什么和下一步。查空不能当作安全证明，材料不足时保留未决或未核原因。</p>
+<h2 id="分析员同案验收脚本">分析员同案验收脚本</h2>
+<p><strong>下表是前批旧版入口的七笔办理记录，现场不重复提交。</strong> <a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md">02 浏览器实点</a>和<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-live.md">05 原库独立核对</a>沿同一案、同一原题和同一登录人逐笔对应。三次回应、一次提问、分派和清空各一次、确认一次，分别只有一条对应活动。刷新后读到的作者、时间、目标版本、正文和回执一致，同案任务、尝试、轮次及模型调用没有增加。步骤 1 的返回复验只查阅，另一个真实用户的办理和查阅未验。</p>
+<div class="table-wrap"><table aria-labelledby="分析员同案验收脚本" class="grid-6">
+<thead>
+<tr>
+<th scope="col">步骤</th>
+<th scope="col">分析员操作</th>
+<th scope="col">核实重点</th>
+<th scope="col">本机结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="步骤"><div>1</div></td>
+<td data-th="分析员操作"><div>案件列表 → 协作与跟进 → War Room → 查看判断原轮，再快速返回</div></td>
+<td data-th="核实重点"><div>已采用判断和最新结果区分。原案原版仍有权办理时，无须手动刷新即可看到入口</div></td>
+<td data-th="本机结果"><div>首查入口曾消失。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#%E4%BF%AE%E6%AD%A3%E7%89%88%E5%BF%AB%E9%80%9F%E8%BF%94%E5%9B%9E%E5%AE%9E%E7%82%B9%E9%80%9A%E8%BF%87">修正版实点</a>已核两种屏宽。返回即重读当前案、办理及回应，恢复获准入口。已确认候选没有重开</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>2</div></td>
+<td data-th="分析员操作"><div>在顶部判断旁点「人工回应」，输入说明，保存并刷新</div></td>
+<td data-th="核实重点"><div>原话、换行、作者、时间和所回应的判断版可查。整案判断不变</div></td>
+<td data-th="本机结果"><div>回应已保存，从最新进展可定位原条</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>3</div></td>
+<td data-th="分析员操作"><div>「提出问题」选另一可用目录题，填命题与下一步。打开新题，在无候选时保存题级回应</div></td>
+<td data-th="核实重点"><div>回到同一题干和范围，看到提出人、未答状态和该题回应。原题候选仍有效</div></td>
+<td data-th="本机结果"><div>提问和回应分别读回，新题未答</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>4</div></td>
+<td data-th="分析员操作"><div>在新题分派处理人，刷新。具备第二人时核改派，再清空</div></td>
+<td data-th="核实重点"><div>只更新分派版本和跟进人，题版与原回复不动</div></td>
+<td data-th="本机结果"><div>已分派给本人并清空。无第二位可选人，跨人改派未验</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>5</div></td>
+<td data-th="分析员操作"><div>回原题留一条回应，预览候选。到「案件资料」查原件，核版本、方向与缺口</div></td>
+<td data-th="核实重点"><div>预览后退出仍未答。确认对象与原命题一致，不能以案外历史或人工回应作直接依据</div></td>
+<td data-th="本机结果"><div>已保存原题回应，按实际原题逐项核过观察与反证方向</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>6</div></td>
+<td data-th="分析员操作"><div>本人认可才写确认理由，按要求核新增成员并点「确认为本题正式答复」</div></td>
+<td data-th="核实重点"><div>只改变原题正式答案。先前回应仍按旧题版可读，新题和整案判断不变</div></td>
+<td data-th="本机结果"><div>只确认一次。确认人、理由和原候选均可追，原候选不能再次确认。新题未答、未分派</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>7</div></td>
+<td data-th="分析员操作"><div>新案点「查依据」逐条点线。另在既有自然周期案只读对照两次答复，回看暂停，返回最新</div></td>
+<td data-th="核实重点"><div>首答不虚构前答，未答题不借用他题依据。旧案预览采用后退出</div></td>
+<td data-th="本机结果"><div><a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#%E5%8F%AA%E8%AF%BB%E6%9F%A5%E7%9C%8B%E5%92%8C%E7%AA%84%E5%B1%8F">桌面与窄屏</a>核过原件、方向、版本与角色，关系、变化、线索可达。旧案只做预览，未提交采用</div></td>
+</tr>
+<tr>
+<td data-th="步骤"><div>8</div></td>
+<td data-th="分析员操作"><div>窄屏重开表单、核正文及回执。另以独立同案用户刷新查阅</div></td>
+<td data-th="核实重点"><div>控件可操作，无横向遮挡，另一人看到原作者及版本</div></td>
+<td data-th="本机结果"><div>同一人桌面、窄屏通过。真实跨用户读取未验</div></td>
+</tr>
+</tbody>
+</table></div>
+<p>首次正式答复的前答提示曾被核验脚本误读。修正判断后仅重新登录查阅，没有再次确认。快速返回时另核切到自然周期旧案再切回，无串案，最后整页刷新结果一致，没有重复写入。现场未复现返回过程中并发换版。以上八步核办理版，三项新增需求须分别按<a href="#%E4%B8%89%E9%A1%B9%E4%B8%9A%E5%8A%A1%E8%A7%84%E5%88%99%E6%80%8E%E6%A0%B7%E9%AA%8C%E6%94%B6">已定场景</a>验证。</p>
+<p>页面提示对象已变时，返回最新核对原题及材料。若提交回执不明，先重读对应记录，避免重复提交。<strong>同案核对方法</strong>见<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-contract.md#%E5%9B%9E%E8%AF%BB%E4%B8%8E%E5%A4%B1%E8%B4%A5">原三项回读</a>和<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-replies.md#04-%E6%A1%A5%E6%8E%A5%E4%B8%8E-05-%E6%8C%81%E4%B9%85%E5%8C%96">回应持久化</a>。前三项核回执对应的案内变化以及最新状态，回应单独核所附目标及版本。只看到成功提示、HTTP 成功或浏览器本地变化都不够。</p>
+<h2 id="从一条答复查回当时的依据">从一条答复查回当时的依据</h2>
+<h3 id="要长期保留什么">要长期保留什么</h3>
+<div class="table-wrap"><table aria-labelledby="要长期保留什么" class="grid-7">
+<thead>
+<tr>
+<th scope="col">层次</th>
+<th scope="col">权威记录</th>
+<th scope="col">怎样回查或更新</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="层次"><div>原始材料</div></td>
+<td data-th="权威记录"><div>事件成员、观察、查询原件及版本、路径、时间、角色和用途</div></td>
+<td data-th="怎样回查或更新"><div>可稳定按版读取时留引用。原件会原地改写时先固定必要片段与指纹。旧版缺失须显示无法复验</div></td>
+</tr>
+<tr>
+<td data-th="层次"><div>案内题答</div></td>
+<td data-th="权威记录"><div>建案目标、题干、命题、范围、支持与反证、例外、核查理由、缺口、下一步和正式答复</div></td>
+<td data-th="怎样回查或更新"><div>变更追加到案内序列。按原题与前答位置重读当时的事实、有效期及暂停原因，禁止用新版倒填</div></td>
+</tr>
+<tr>
+<td data-th="层次"><div>人工协作</div></td>
+<td data-th="权威记录"><div>提出、分派、回应、反馈、确认各自的作者、时间和所对版本</div></td>
+<td data-th="怎样回查或更新"><div>分派单独计版。回应另存案件活动，不推进题答记忆序号。拟新增的人工整案判断独立保留前后版</div></td>
+</tr>
+<tr>
+<td data-th="层次"><div>运行与报告</div></td>
+<td data-th="权威记录"><div>原轮冻结输入及映射、计划、真实请求、原答、校验、覆盖、费用、候选、正式采用及各次草稿</div></td>
+<td data-th="怎样回查或更新"><div>从任务、尝试和轮次查到该题当时依据。旧候选及旧稿保留原状态。临时排序、缓存和可还原的拼接视图可重建</div></td>
+</tr>
+</tbody>
+</table></div>
+<p>前案的四个记忆位置依次是 <strong>登记 → 确认首答 → 暂停 → 同题复答</strong>。第三个位置没有有效当前答案，仍能沿原位置查第二个位置的原答。第四个位置可继续对照第二个位置。记忆序号、题版、答复位置、分派版、整案判断修订和执行轮次用途各异。另案还可能有分派等其他变化，按服务返回的位置取。见<a href="v2-case-design.html#一道题的四个记忆版本">四态图解</a>和<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/memory-contract.md">记忆合同</a>。</p>
+<p><strong>压缩只改本次综合输入。</strong> 仅对同一题版、未拆分且无待核变化的同类支持性直接观察，在整组字段路径、类型、原值、角色、用途和方向完全一致且确有节省时共享原值。保留每项独立的成员、时间、原批、字段引用、理由和方向。唯一反证、未知、例外、局部缺口、旧答和待核内容单列。按原综合步骤查 <code>shared_values / value_ref</code>，逐项展开并对照当轮原件。未采用共享时核原输入，不宣称验证了压缩。消息字节减少不能换算为费用或准确率。详见<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/summary-compression.md">综合输入与原件回溯</a>。</p>
+<h3 id="同一轮模型到底看到了什么">同一轮模型到底看到了什么</h3>
+<p>案件按任务、尝试和指定轮次对照。先读计划，再核真正发出和返回的请求。C1 冻结范围、题目和策略，C2 取背景，C3 初判，C4 按需补查，C5 建图，提交 <code>C4.routing</code> 后执行题级核查，最后由 C6 综合整案。登记、选题、建图、确认、生成阶段稿和回看都不增加生成调用。</p>
+<div class="table-wrap"><table aria-labelledby="同一轮模型到底看到了什么" class="grid-8">
+<thead>
+<tr>
+<th scope="col">判断目的</th>
+<th scope="col">选入的业务内容</th>
+<th scope="col">预期输出和去向</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="判断目的"><div>单条告警分诊</div></td>
+<td data-th="选入的业务内容"><div>观察对象、行为、时间、检测标签、实际查询结果</div></td>
+<td data-th="预期输出和去向"><div>判定、置信度、理由、证据引用及建议，交事件诊断</div></td>
+</tr>
+<tr>
+<td data-th="判断目的"><div>事件诊断</div></td>
+<td data-th="选入的业务内容"><div>各成员观察、匹配分诊、时序、反馈及真实查询结果</div></td>
+<td data-th="预期输出和去向"><div>诊断、逐成员差异、发现及未决问题，供升级和后续调查</div></td>
+</tr>
+<tr>
+<td data-th="判断目的"><div>C3 初判与必要的 C4 深入分析</div></td>
+<td data-th="选入的业务内容"><div>C3 看本案成员、问题、背景和变化。确有补查需要才按问题给 C4 缺口、允许查询和已有结果</div></td>
+<td data-th="预期输出和去向"><div>C3 给初判、冲突和补查建议。C4 给行动建议、理由或局部回答，由程序核可执行性</div></td>
+</tr>
+<tr>
+<td data-th="判断目的"><div>单包题答或分包局部</div></td>
+<td data-th="选入的业务内容"><div>本题、命题、证据要求、范围、旧答状态、逐项原始字段、用途和待核变化，按需选取历史参考</div></td>
+<td data-th="预期输出和去向"><div>按字段给方向和理由。单包形成候选或缺口，多包先留各包发现和缺口</div></td>
+</tr>
+<tr>
+<td data-th="判断目的"><div>同题综合</div></td>
+<td data-th="选入的业务内容"><div>同版原题、各包已核字段及理由、发现、反例和限制</div></td>
+<td data-th="预期输出和去向"><div>跨包关系、整题判断、变化原因、缺口和下一步，经检查后保存候选</div></td>
+</tr>
+<tr>
+<td data-th="判断目的"><div>C6 整案综合</div></td>
+<td data-th="选入的业务内容"><div>当轮成员材料、初判、实际补证、图及适用的历史采用依据。题级交接用量，候选正文不进入本轮 C6</div></td>
+<td data-th="预期输出和去向"><div>整案分析、结论、比较、影响、限制和建议。执行、交付、采用及题答确认分别读取</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>实际调用。</strong> <a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#%E8%B0%83%E6%9F%A5%E5%8E%9F%E8%BD%AE">新批原轮</a>有 C3、题级单包、C6 三次调查生成，另有四次工具调用。题级候选在 C6 结束前保存。原轮共用次数、令牌及绝对截止，为综合和 C6 预留。详情、历史列表、指定轮次卡片和执行账已核一致。模型、插件和工具分列。未见刷新插件调用，嵌入与向量检索没有逐笔用量账，未知费用不得记零。<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/implementation-plan.md#%E6%AF%8F%E8%BD%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%B0%83%E7%94%A8%E6%A8%A1%E5%9E%8B">完整调用合同</a>保留字段选择和输出用途。</p>
+<p><strong>质量与失败保留。</strong> <a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#%E4%B8%A5%E6%A0%BC%E6%A0%87%E8%AE%B0%E6%89%AB%E6%8F%8F">严格标记扫描</a>中，原生输入、分诊、诊断、C3 业务输入及题级请求与原答检查通过。C3 原答的 <code>findings[].alternatives[]</code> 命中，后续 C6 输入沿用该解释，C6 本身原答的 <code>analysis.findings[].alternatives[]</code> 也命中。保留未通过结论及原答，既不放宽扫描，也不由此推断历史参考或候选被当作证据。整案结果已保存仍为部分交付。准确率、模型文字质量和整体改善没有独立真值证明。</p>
+<h2 id="交接与证据归属">交接与证据归属</h2>
+<div class="table-wrap"><table aria-labelledby="交接与证据归属" class="grid-9">
+<thead>
+<tr>
+<th scope="col">会话</th>
+<th scope="col">负责什么，依赖谁</th>
+<th scope="col">可核的记录和边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-th="会话"><div>00 总协调</div></td>
+<td data-th="负责什么，依赖谁"><div>只对齐范围、接口、依赖和验收结论</div></td>
+<td data-th="可核的记录和边界"><div>汇总<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/product-alignment.md#%E4%BC%9A%E8%AF%9D%E4%B8%8E%E8%B4%A3%E4%BB%BB">原分工</a>与真实回执，决定意见和实证分别登记</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>01 重构与记忆设计</div></td>
+<td data-th="负责什么，依赖谁"><div>维护 R1–R7、规则、规格和总体进度</div></td>
+<td data-th="可核的记录和边界"><div><a href="v2-case-design.html">设计主稿</a>、<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/implementation-plan.md">原实施计划</a>、<a href="current-issues.md">缺口清单</a>。本稿供讨论</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>02 产品前端与图谱</div></td>
+<td data-th="负责什么，依赖谁"><div>依赖 04 合同、03 实装与 07 同案交接，核真实浏览器操作</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-ui.md#%E8%81%94%E5%90%88%E7%9B%B4%E6%8E%A5%E9%AA%8C%E8%AF%81">78 项与桌面、窄屏离线实点</a>通过。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md">本批单人实点</a>已核七笔和查依据。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#%E4%BF%AE%E6%AD%A3%E7%89%88%E5%BF%AB%E9%80%9F%E8%BF%94%E5%9B%9E%E5%AE%9E%E7%82%B9%E9%80%9A%E8%BF%87">修正版</a>核过桌面、窄屏和切案返回。另核<a href="../operations/evidence/investigation-war-room-review-20261213-01/02-ui.md#%E7%9B%B4%E6%8E%A5%E9%AA%8C%E8%AF%81">改判组件 94 项和四组离线实点</a>。<a href="../operations/evidence/investigation-war-room-review-20261213-01/02-live.md">本机桌面保存及窄屏查阅</a>通过</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>03 本机平台部署</div></td>
+<td data-th="负责什么，依赖谁"><div>对照 05 原生、04 桥接和 02 构建，核实际加载</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-war-room-actions-20261213-01/03-live.md#%E8%BF%90%E8%A1%8C%E6%A0%B8%E9%AA%8C">基础加载</a>已核两读四写、身份与静态资源。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/03-return.md#%E5%AE%9E%E9%99%85%E8%AF%BB%E5%9B%9E">后续定向更新 Web</a>已核。保留原全量就绪检查 503 的记录。<a href="../operations/evidence/investigation-war-room-review-20261213-01/03-prepare.md#%E5%AE%9E%E9%99%85%E6%A0%B8%E9%AA%8C">复核配置</a>与<a href="../operations/evidence/investigation-war-room-review-20261213-01/03-web.md#%E7%A6%BB%E7%BA%BF%E6%A0%B8%E9%AA%8C%E4%B8%8E%E5%AE%9E%E9%99%85%E8%BE%B9%E7%95%8C">候选镜像</a>离线通过。<a href="../operations/evidence/investigation-war-room-review-20261213-01/03-live.md">平台和 Web 实载</a>已核</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>04 平台转发</div></td>
+<td data-th="负责什么，依赖谁"><div>核真实会话到原生操作者的同租户映射、选项与回执</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-war-room-actions-20261213-01/04-bridge.md#%E6%9C%AC%E6%89%B9%E5%B9%B3%E5%8F%B0%E9%AA%8C%E6%94%B6">61 项</a>通过。<a href="../operations/evidence/investigation-war-room-review-20261213-01/04-bridge.md#%E5%AE%9A%E5%90%91%E6%A3%80%E6%9F%A5%E4%B8%8E%E6%9C%AA%E9%AA%8C%E8%8C%83%E5%9B%B4">改判与采用</a>定向 15 项，连同既有用例共 76 项通过。模拟身份未证明现场多人</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>05 原生 HTTP</div></td>
+<td data-th="负责什么，依赖谁"><div>接 06 用例，按最新案、题版和目标判断版核写入与读回</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-replies.md#%E5%8E%9F%E7%94%9F%E5%AE%9E%E6%96%BD%E4%B8%8E%E9%AA%8C%E6%94%B6">51 项定向检查</a>通过。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-deploy.md">原生已部署</a>，核健康、合同和同案只读。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-live.md">05 独立核原库</a>确认 02 的七笔操作。<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-project.md">人工版保护</a>回迁后独立库 6 项通过。<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-migration.md">常驻迁移</a>与<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-live.md">原生 HTTP 同案只读</a>已核。<a href="../operations/evidence/investigation-war-room-review-20261213-01/05-review.md">独立回查</a>确认本人仅追加一版</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>06 调查与记忆</div></td>
+<td data-th="负责什么，依赖谁"><div>核实际执行器、冻结依据、取材、来源、预算及按任务读回</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-v2-history-live-20261213-01/06-ready.md">69 项和断网装配</a>通过。仅回应不触发已核隔离实库。<a href="../operations/evidence/investigation-v2-reply-memory-20261213-01/06-project.md">项目复验 251 项</a>通过。保留独立密集材料综合超限。真实下轮待验</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>07 运行与回执</div></td>
+<td data-th="负责什么，依赖谁"><div>依赖 09 输入与 06 应用，核原轮保存、执行、调用与读回</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-deploy.md">运行装配</a>及<a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md">实际候选</a>可查。交接时未确认，后由 02 核实并确认。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md#L49">大案</a>在事件初诊输入阶段失败并留证。<a href="../operations/evidence/investigation-war-room-review-20261213-01/07-live.md">单 dispatcher</a>更新后已核加载、配置和轮询</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>08 运行记录查阅</div></td>
+<td data-th="负责什么，依赖谁"><div>依赖落库快照，核 4177 真实输入输出、当前态和前后版</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/08.md">自然周期旧批</a>已核。<a href="../operations/evidence/investigation-v2-history-live-20261213-01/08.md">跨案新批</a>已实点原轮工件、两题前后版及确认来源。<a href="../operations/evidence/investigation-war-room-review-20261213-01/08.md">改判前后</a>两版已分别实点，回应另核原库活动和归属记录。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/08.md">R4 独立事件</a>已核 40 个成员链接及一个成员分诊往返，无 Case</div></td>
+</tr>
+<tr>
+<td data-th="会话"><div>09 测试数据与场景</div></td>
+<td data-th="负责什么，依赖谁"><div>沿<a href="v2-scenario-design.md">场景设计</a>准备正常材料、来源和分波预期</div></td>
+<td data-th="可核的记录和边界"><div><a href="../operations/evidence/investigation-v2-history-live-20261213-01/09-input.md">新批输入交接</a>可核。已核容量下界与一种可逆表达，完整正文仍超限，原批不重派</div></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>保留的旧合同差异。</strong> <a href="../operations/evidence/investigation-war-room-actions-20261213-01/05-native.md#%E9%AA%8C%E8%AF%81">原生历史基线</a>仍有案件列表指标与人工任务创建、修改说明三处差异。<a href="../operations/evidence/investigation-war-room-actions-20261213-01/04-bridge.md#%E6%97%A2%E6%9C%89%E5%B7%AE%E5%BC%82">平台原路由断言</a>还涉及未注册的 <code>response-links</code>。本次增量检查与旧基线分别报告，不消除失败或变更告警合同。旧超时、未知执行、方向冲突、已有定向检查失败及后置模型质量问题见<a href="current-issues.md">问题清单</a>。</p>
+<p><strong>何时可以签收。</strong> 对照原要求逐项提供同一来源的输入、处理、保存及真实读回，分别说明已验、失败和未覆盖。仍缺真实下轮使用回应、新 AI 到来后的判断保护与显式采用、人工新题立即或到期调查、跨人协作、R4 真实综合及各项未覆盖范围。原后置项和整案质量保持原结论。讨论、离线通过、技术健康和生成工件都不能代替功能验收或项目结束审计。</p>
+
+<a class="top" href="#调查-v2记忆与-war-room-功能和验收讨论稿">返回开头 ↑</a>
+</main></div>
+<script>(()=>{
+  const one=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+  const toc=one('.nav details'), mq=matchMedia('(max-width:1060px)'), links=all('.nav a');
+  function sizeMenu(){toc.open=!mq.matches}
+  sizeMenu();mq.addEventListener('change',sizeMenu);
+  const sections=links.map(a=>document.getElementById(decodeURIComponent(a.hash.slice(1))));
+  let pending=false;
+  function highlight(){
+    pending=false;
+    const seen=sections.filter(h=>h.getBoundingClientRect().top<=Math.min(148,innerHeight*.23)).at(-1)||sections[0];
+    for(const [i,a] of links.entries()){
+      if(sections[i]===seen)a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    }
+  }
+  function track(){if(!pending){pending=true;requestAnimationFrame(highlight)}}
+  addEventListener('scroll',track,{passive:true});addEventListener('resize',track);addEventListener('load',track);
+  for(const a of links)a.addEventListener('click',()=>{if(mq.matches)toc.open=false});
+  highlight();
+})();</script>
+</body></html>

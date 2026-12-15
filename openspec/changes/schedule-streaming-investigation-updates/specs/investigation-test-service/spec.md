@@ -280,3 +280,14 @@ Case每轮 SHALL 固定选择实际Run，通过该Run输入manifest和C1工件�
 #### Scenario: Reports retain offline compatibility
 - **WHEN** 旧会话重新生成带展示配置的报告，或者没有提供展示配置
 - **THEN** 配置化链接仅由真实已存Run生成；无配置时明确无链接，两种路径均保留原件及原报告、不读取连接凭据、不产生网络调用
+
+### Requirement: The viewer forwards repeated query values defined by the upstream GET contract
+The read proxy SHALL forward query values for form-style exploded arrays in received order, including nullable arrays. It SHALL reject unknown query names and repeated single-value parameters before contacting the upstream service.
+
+#### Scenario: The user exports multiple selected subjects
+- **WHEN** a user requests a CSV export with two values for a query parameter declared as a repeated array
+- **THEN** the upstream GET receives both values in order and the viewer returns the upstream CSV bytes and download headers.
+
+#### Scenario: A single-value filter is supplied twice
+- **WHEN** a viewer request includes a repeated scalar parameter or an unknown query name
+- **THEN** the proxy returns HTTP 422 without issuing an upstream request.

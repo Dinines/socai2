@@ -89,18 +89,22 @@ class LakeDeliverySource:
                     "max_result_rows": limits["max_records"]+1, "max_result_bytes": limits["max_result_bytes"],
                     "result_overflow_mode": "throw"}
         base = f"FROM {policy.body['database']}.raw_events WHERE tenant_id=%(tenant_id)s AND source_namespace=%(source_namespace)s AND mapping_version=%(mapping_version)s"
-        count = self.client.execute("SELECT uniqExact(tuple(event_time,class_uid,event_id)) "+base, scope, settings=settings)[0][0]
-        if not 0 <= count <= limits["max_records"]:
-            raise ValueError("lake_delivery_scan_exceeds_limit")
         fields = ",".join(FIELDS)
-        values = self.client.execute(f"""SELECT {fields} FROM (
+        values = self.client.execute(f"""SELECT {fields}, count() OVER () AS scan_total FROM (
             SELECT {fields}, row_number() OVER (PARTITION BY tenant_id,event_time,class_uid,event_id
               ORDER BY ingest_time DESC,kafka_topic DESC,kafka_partition DESC,kafka_offset DESC) AS source_rank
             {base}) WHERE source_rank=1 ORDER BY event_time,class_uid,event_id LIMIT %(fetch_limit)s""",
             {**scope, "fetch_limit": limits["max_records"]+1}, settings=settings)
+        if not values:
+            return []
+        count = values[0][-1] if values[0] else None
+        if any(len(row) != len(FIELDS) + 1 or type(row[-1]) is not int or row[-1] != count for row in values):
+            raise ValueError("lake_delivery_scan_incomplete_or_changed")
+        if count > limits["max_records"]:
+            raise ValueError("lake_delivery_scan_exceeds_limit")
         if len(values) != count:
             raise ValueError("lake_delivery_scan_incomplete_or_changed")
-        return [dict(zip(FIELDS, row, strict=True)) for row in values]
+        return [dict(zip(FIELDS, row[:-1], strict=True)) for row in values]
 
     async def scan(self):
         task = asyncio.create_task(asyncio.to_thread(self._scan))

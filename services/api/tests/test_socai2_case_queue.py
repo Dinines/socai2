@@ -142,6 +142,13 @@ class QueueSQLTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selected.items[0].open_task_count, 2)
         self.assertEqual(selected.metrics.model_dump(), expected)
 
+    async def test_resolved_with_open_tasks_filters_before_pagination(self):
+        query = CaseQueueQuery(metric="resolved_with_open_tasks", limit=1)
+        count = reader.queue_open_tasks(TENANT).scalar_subquery()
+        selection = select(reader.C.c.id, count).where(*reader.queue_filters(TENANT, query))
+        rows = self.connection.execute(selection.order_by(reader.C.c.id.desc()).limit(query.limit)).all()
+        self.assertEqual(rows, [(UUID(int=3), 1)])
+
     async def test_seek_pagination_is_stable_for_equal_business_times(self):
         first = await self.reader.queue(CaseQueueQuery(limit=2))
         second = await self.reader.queue(CaseQueueQuery(limit=2, cursor=first.next_cursor))

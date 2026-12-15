@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from app.socai2.baseline_store import StoreError, digest
-from app.socai2.case_data import evidence_view, export_page_data, validate_sources
+from app.socai2.case_data import evidence_view, export_page_data, source_binding, validate_sources
 from app.socai2.case_data_contracts import EvidenceIndex
 from pydantic import ValidationError
 
@@ -89,11 +89,11 @@ def fixture():
         mid = UUID(int=100+i)
         threat = {"namespace":"test", "key":"shared" if i<2 else "clean-only", "label":"Same label"}
         rows[("alert_material",mid)] = {"id":mid,"tenant_id":TEN,"alert_id":aid,
-            "raw_json":{"record_kind":"synthetic_page_data","event":"recorded", "evidence":{"verdict":verdict,"threat":threat}},
+            "raw_json":{"ocsf_event": {"process": {"name": "fixture-process"}}, "evidence":{"verdict":verdict,"threat":threat}},
             "detection":{"rule_name":"Synthetic rule"}}
         ref=lambda path,role,mid=mid:{'type': "alert_material",'id': mid,'external': None,'source_path': path,'row_keys': [],'role': role}
         entries.append({'evidence_id': f"unit:{i}",'title': f"Item {i}",'type': "log",'alert_ids': [aid],'object_keys': [],
-            'source_refs': [ref("/raw_json/event","observation")],'verdict': verdict,
+            'source_refs': [ref("/raw_json/ocsf_event/process/name","observation")],'verdict': verdict,
             'verdict_sources': [] if verdict=="unknown" else [ref("/raw_json/evidence/verdict","source_label")],
             'threat': {**threat,"source_refs":[ref("/raw_json/evidence/threat","source_label")]} if i<3 else None,
             'remediation': None,'state': "active"})
@@ -183,6 +183,26 @@ class PageDataTest(unittest.IsolatedAsyncioTestCase):
             await validate_sources(EvidenceIndex.model_validate(self.payload),TEN,CASE,self.lookup,{})
         row['ocsf_json']['process']['cmd_line']={'label':'Not a scalar behavior'}
         await self.rejected(self.payload)
+
+    async def test_unregistered_material_event_has_same_role_with_and_without_old_marker(self):
+        ref = self.payload["entries"][0]["source_refs"][0]
+        ref["source_path"] = "/raw_json/event"
+        row = self.rows["alert_material", ref["id"]]
+        row["raw_json"]["event"] = "existing record"
+        source = EvidenceIndex.model_validate(self.payload).entries[0].source_refs[0]
+        for marked in (False, True):
+            with self.subTest(marked=marked):
+                if marked:
+                    row["raw_json"]["record_kind"] = "synthetic_page_data"
+                before = copy.deepcopy(row)
+                self.assertEqual(source_binding(source, row), ("source_label", {str(row["alert_id"])}))
+                with self.assertRaises(StoreError) as rejected:
+                    await validate_sources(EvidenceIndex.model_validate(self.payload), TEN, CASE, self.lookup, {})
+                self.assertEqual(rejected.exception.code, "evidence_source_scope_or_role_invalid")
+                view = await self.view()
+                self.assertEqual((view.state, view.evidence_count, view.threat_count), ("invalid_reference", None, None))
+                self.assertIn("evidence_source_scope_or_role_invalid", view.limitations)
+                self.assertEqual(row, before)
 
     async def test_frozen_context_roles_and_member_paths_are_enforced(self):
         ident=UUID(int=700); a,b=map(str,AIDS[:2])

@@ -1,0 +1,33 @@
+# Only for the local development API. The client uses its own loopback.
+services:
+  platform-search:
+    image: ${PLATFORM_SEARCH_IMAGE:?Set the verified local OpenSearch 2.15.0 image digest}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    network_mode: service:platform-api
+    cpus: 2
+    mem_limit: 1536m
+    environment:
+      cluster.name: investigation-v2-platform
+      discovery.type: single-node
+      network.host: "127.0.0.1"
+      http.host: "127.0.0.1"
+      http.port: "9200"
+      transport.host: "127.0.0.1"
+      transport.port: "9300"
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m -Djava.net.preferIPv4Stack=true"
+    volumes:
+      - platform-search-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "-o", "/dev/null", "http://127.0.0.1:9200/_cluster/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      start_interval: 4s
+      retries: 5
+volumes:
+  platform-search-data:

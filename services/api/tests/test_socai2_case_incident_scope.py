@@ -97,3 +97,130 @@ def test_cross_case_finding_scope_survives_c3_and_followup(sample):
         inherited = next(r for r in followup["followup_boundary"]["records"] if r["ref"] == row["ref"])
         assert inherited["alert_ids"] == [own]
         assert inherited["original_scope"]["alert_ids"] == selected
+
+
+def test_outside_event_finding_is_reopened_only_for_its_frozen_question(sample):
+    from app.socai2 import case_followup_input
+    from app.socai2.baseline_context import reference
+    from app.socai2.case_output_adapter import restore_current
+
+    iid, incident = next(iter(sample["context"]["incidents"].items()))
+    inside, outside = incident["member_ids"][0], str(uuid4())
+    incident["member_ids"].append(outside)
+    finding = incident["diagnosis"]["diagnosis"]["findings"][0]
+    marker = str(uuid4())
+    finding["scope"]["alert_ids"] = [outside]
+    finding["statement"] = marker
+    attach(incident, sample["context"]["alerts"], selected=[inside, outside])
+    context, base_view = base.prepared_sample(sample)
+
+    def text(view):
+        return "\n".join(m["content"] for m in view["messages"])
+
+    ref = reference("artifact", sample["context_id"], "prior_analysis",
+                    f"$.incidents.{iid}.diagnosis.diagnosis.findings.0")
+    assert marker not in text(base_view)
+    assert ref not in [s["ref"] for s in base_view["source_map"].values()]
+    assert any(o.get("ref") == ref and o["reason"] == "incident_analysis_outside_frozen_case"
+               for o in base_view["omissions"])
+    assert marker not in json.dumps(base_view["omissions"])
+    target, neighbor = [q.id for q in context.questions if q.id != "coverage"][:2]
+    # A previously accepted answer may still refer to a source offered by an older C3 view.
+    answer = base.answer_for(base_view, context)
+    next(q for q in answer["questions"] if q["id"] == target)["evidence_ids"] = ["archived"]
+    previous = {"analysis": json.loads(restore_current(json.dumps(answer), base_view["case_boundary"])),
+                "source_map": {**base_view["source_map"], "archived": {"ref": ref, "alert_ids": []}},
+                "validation": "structure_scope_sources_checked"}
+    artifacts = {sample["context_id"]: {"schema_version": context.schema_version,
+                                        "content_json": context.model_dump(mode="json")}}
+
+    def follow(key, originals):
+        view = case_followup_input.build("Deep", context, base_view, originals,
+            previous=previous, prior_id=uuid4(), question_id=key)
+        assert view["ready"]
+        return view
+
+    selected = follow(target, artifacts)
+    admitted, = (r for r in selected["source_map"].values() if r["ref"] == ref)
+    assert marker in text(selected) and admitted["alert_ids"] == []
+    assert admitted["original_scope"] == finding["scope"]
+    other = follow(neighbor, artifacts)
+    assert marker not in text(other) and all(r["ref"] != ref for r in other["source_map"].values())
+    missing = follow(target, {})
+    assert marker not in text(missing)
+    assert any(d["original_source"]["ref"] == ref and d["visible_id"] is None
+               for d in missing["followup_boundary"]["dependencies"] if d["original_source"])
+
+    changed = copy.deepcopy(artifacts)
+    revised = changed[sample["context_id"]]["content_json"]["incidents"][iid]["diagnosis"]["diagnosis"]["findings"][0]
+    revised["statement"] = str(uuid4())
+    drifted = follow(target, changed)
+    assert all(r["ref"] != ref for r in drifted["source_map"].values())
+    assert marker not in text(drifted) and revised["statement"] not in text(drifted)
+    previous["source_map"]["archived"]["ref"] = {**ref, "row_keys": ["another-row"]}
+    mismatched = follow(target, artifacts)
+    assert marker not in text(mismatched)
+    assert any(d["old_id"] == "archived" and d["visible_id"] is None
+               for d in mismatched["followup_boundary"]["dependencies"])
+    previous["source_map"]["archived"]["ref"] = ref
+
+    # The same scoped finding can also be named by the question itself.
+    raw_question = next(q for q in sample["context"]["questions"] if q["id"] == target)
+    raw_question["evidence_refs"] = [ref]
+    context, base_view = base.prepared_sample(sample)
+    assert marker in text(base_view)
+    assert marker in text(follow(target, artifacts)) and marker not in text(follow(neighbor, artifacts))
+    from app.socai2.case_c3_passages import select_passages
+
+    for target_state in ("unresolved", "answered"):
+        prior = {"questions": [{"id": target, "state": target_state}, {"id": neighbor, "state": "unresolved"}]}
+        messages, sources = select_passages(base_view, base_view["messages"], prior, ["followups"])
+        assert (marker in messages[0]["content"]) == (target_state == "unresolved")
+        assert any(r["ref"] == ref for r in sources.values()) == (target_state == "unresolved")
+    raw_question["evidence_refs"] = [{**ref, "role": "observation"}]
+    context, base_view = base.prepared_sample(sample)
+    assert marker not in text(base_view)
+    assert any(o.get("question_id") == target and o["reason"] == "question_incident_reference_unavailable"
+               for o in base_view["omissions"])
+
+
+@pytest.mark.parametrize("via", ["counterevidence", "human_statement"])
+def test_frozen_question_can_cite_an_intermediate_source_for_an_outside_finding(sample, via):
+    from app.socai2 import case_followup_input
+    from app.socai2.baseline_context import reference
+
+    raw = sample["context"]
+    iid, incident = next(iter(raw["incidents"].items()))
+    inside, outside = incident["member_ids"][0], str(uuid4())
+    incident["member_ids"].append(outside)
+    findings = incident["diagnosis"]["diagnosis"]["findings"]
+    findings[0].update(scope={**findings[0]["scope"], "alert_ids": [outside]}, statement=str(uuid4()))
+    path = f"$.incidents.{iid}.diagnosis.diagnosis.findings"
+    outside_ref = reference("artifact", sample["context_id"], "prior_analysis", path + ".0")
+    if via == "counterevidence":
+        related = {**copy.deepcopy(findings[0]), "id": "related-finding", "statement": str(uuid4()),
+                   "scope": {**findings[0]["scope"], "alert_ids": [inside]}, "counterevidence": [outside_ref]}
+        intermediate = reference("artifact", sample["context_id"], "prior_analysis", f"{path}.{len(findings)}")
+        findings.append(related)
+    else:
+        task_id = str(uuid4())
+        revision = {"id": str(uuid4()), "task_id": task_id, "revision": 1, "state": "completed",
+                    "result_text": str(uuid4()), "result_scope": {**raw["scope"], "alert_ids": [inside]},
+                    "result_source_refs": [outside_ref]}
+        raw["tasks"][task_id] = {"task_id": task_id, "revision": revision, "usable_feedback": True, "limitations": []}
+        intermediate = reference("artifact", sample["context_id"], "human_statement", f"$.tasks.{task_id}.revision")
+    attach(incident, raw["alerts"], selected=[inside, outside])
+    raw["citation_roles"][intermediate["source_path"]] = intermediate["role"]
+    owner, neighbor = [q for q in raw["questions"] if q["id"] != "coverage"][:2]
+    owner["evidence_refs"] = [intermediate]
+    context, prepared = base.prepared_sample(sample)
+    assert prepared["ready"]
+    assert findings[0]["statement"] in prepared["messages"][1]["content"]
+    for q in (owner, neighbor):
+        view = case_followup_input.build("Deep", context, prepared, {}, question_id=q["id"])
+        present = q["id"] == owner["id"]
+        assert view["ready"] and (findings[0]["statement"] in view["messages"][1]["content"]) == present
+        outside_sources = [r for r in view["source_map"].values() if r["ref"] == outside_ref]
+        assert len(outside_sources) == int(present)
+        if present:
+            assert outside_sources[0]["alert_ids"] == [] and outside_sources[0]["original_scope"]["alert_ids"] == [outside]

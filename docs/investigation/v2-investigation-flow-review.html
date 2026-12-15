@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>调查 V2 流程评审 · 从事件初诊到同案续查</title>
+<!-- v2-investigation-flow-review.md sha256=8da070ceb1ff44dfcb7c003d728f0627c7be0a52eaaa3232f5f9963bde132472 -->
+<style>:root{color-scheme:light;--ink:#162a34;--sub:#50646d;--teal:#00635c;--line:#dbe4e5;--mist:#f4f8f7;--paper:#fff;--gutter:clamp(22px,5vw,74px);font:17px/1.85 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--paper);scroll-padding-top:1.3rem;text-size-adjust:100%;-webkit-text-size-adjust:100%}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;cursor:pointer}a{color:var(--teal);text-decoration:underline;text-decoration-color:#9bbfbb;text-underline-offset:.22em;overflow-wrap:anywhere}a:hover{text-decoration-color:currentColor}a:focus-visible,button:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #1a7f86;outline-offset:4px;border-radius:3px}
+.wrap{display:grid;grid-template-columns:228px minmax(0,1fr);align-items:start;gap:var(--gutter);max-width:1440px;margin:auto;padding:clamp(26px,4.8vw,70px) var(--gutter) 72px}
+.nav{position:sticky;top:28px;align-self:start;font-size:.85rem;max-height:calc(100vh - 56px);overflow:auto;scrollbar-width:thin;padding:.25rem .65rem .5rem .3rem}
+.nav summary{cursor:pointer;line-height:1.5;color:var(--sub);font-weight:600;padding-bottom:1rem}
+.nav ol{margin:0;list-style:none;padding:0}.nav ol li{margin:0}.nav a{display:block;line-height:1.55;text-decoration:none;color:var(--sub);border-left:2px solid var(--line);padding:.47rem .5rem .47rem .85rem}
+.nav a[aria-current],.nav a:hover{color:var(--teal);border-left-color:var(--teal);background:var(--mist)}
+.nav .sub a{font-size:.94em;padding-left:1.7rem}
+#reading{min-width:0;padding-bottom:2rem;overflow-wrap:anywhere;line-break:strict}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .85rem;margin:0 0 1rem;font-size:.81rem;line-height:1.5;color:var(--sub);font-variant-numeric:tabular-nums}
+.meta strong{font-weight:650;letter-spacing:.06em;color:var(--teal)}.meta a{color:inherit}
+#reading>h1,#reading>h2,#reading>h3,#reading>h4{line-height:1.45;letter-spacing:-.015em;text-wrap:pretty;break-after:avoid;color:#102c36}
+#reading>h1{font-size:clamp(1.72rem,2.65vw,2.21rem);line-height:1.36;margin:0 0 1.1rem;font-weight:720;text-wrap:balance}
+#reading>h2{font-size:clamp(1.32rem,2.05vw,1.62rem);padding-top:1.9rem;margin:3.4rem 0 1.03rem;border-top:1px solid var(--line)}
+#reading>h3{font-size:1.19rem;margin:2rem 0 .7rem}
+#reading>p,#reading>ul,#reading>ol,#reading>blockquote{max-width:49rem}
+#reading>p{margin:0 0 1.1rem}
+#reading>h1+p{font-size:1.09rem;color:#334f59}
+#reading li+li{margin-top:.4rem}
+#reading>blockquote{padding:.7rem 1.1rem; margin:1.3rem 0 1.5rem;border-left:3px solid #218177;background:var(--mist);color:#2d4a50;font-size:.96rem;break-inside:avoid}
+blockquote p:first-child{margin-top:0}blockquote p:last-child{margin-bottom:0}
+#reading :not(pre)>code{background:#f1f5f5;padding:.06em .29em;font: .89em/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace;border-radius:4px;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.85em}hr{border:0;border-top:1px solid var(--line)}
+.table-wrap{margin:1.2rem 0 1.6rem;overflow:auto;scrollbar-width:thin}table{border-collapse:collapse;width:100%;font-size:.91rem;line-height:1.65;min-width:36rem}th,td{padding:.73rem .82rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}thead{background:var(--mist)}th{font-weight:650;color:#153e44}td:first-child{min-width:7em;font-weight:560}tr{break-inside:avoid}
+
+.skip{position:absolute;left:12px;top:-120px;z-index:4;background:white;padding:.6rem}.skip:focus{top:10px}
+.wrap{grid-template-columns:222px minmax(0,1fr);gap:clamp(30px,4.1vw,66px);max-width:1370px;padding-left:clamp(28px,4vw,64px);padding-right:clamp(28px,4vw,64px)}
+.nav ol{counter-reset:none}.nav a{padding:.64rem .25rem .64rem .84rem}.nav h2{color:var(--teal);letter-spacing:.08em;font-size:.93rem;margin:0 0 1.04rem .1rem;font-weight:650}
+.nav .return{border:none;color:var(--teal);font-size:.98em;margin-top:.72rem}
+.meta{margin-bottom:1.14rem;gap:.55rem 1rem}
+.meta strong{color:#00635c}.meta a{color:var(--teal)}
+#reading>h1+p{font-size:1rem;color:var(--sub)}
+#reading>h1{font-size:clamp(1.56rem,2.53vw,2.23rem)}
+#reading>h2{scroll-margin-top:.4em;line-height:1.47}
+#reading>p,#reading>ol,#reading>ul{max-width:100%}#reading>ul,#reading>ol{padding-left:1.42em}#reading>ol li::marker{color:var(--teal);font-weight:650}
+#reading>p.marked{padding:.85rem 1.05rem;margin:1.2rem 0;max-width:none;border-left:3px solid var(--rule);background:var(--bg)}
+.marked strong:first-child{color:var(--tone)}.current{--rule:#548190;--bg:#f3f7fa;--tone:#24566d}
+.proposal{--rule:#bd7d2d;--bg:#fff8ec;--tone:#86501a}
+.table-wrap{margin:1.2rem 0 1.75rem}table{min-width:0;table-layout:fixed;border-top:1px solid #c8dcda}
+tbody th{font-weight:610;color:var(--ink);min-width:auto}thead th{color:var(--teal);background:#eef6f4}tbody tr:nth-child(even){background:#f9fbfb}
+th,td{padding:.76rem .8rem;word-break:normal}table col:nth-child(1){width:21%}table col:nth-child(2){width:36%}table col:nth-child(3){width:43%}
+.table-1 col:nth-child(2){width:39%}.table-1 col:nth-child(3){width:40%}.table-2 col:nth-child(1){width:23%}.table-2 col:nth-child(2){width:37%}.table-2 col:nth-child(3){width:40%}
+.table-4 col:nth-child(1){width:21%}.table-4 col:nth-child(2){width:79%}
+#case-capacity{position:relative;top:-1rem;scroll-margin-top:1rem}.nav .sub a{padding:.28rem .2rem .42rem 1.5rem;font-size:.9em;line-height:1.52}
+.table-5 col:nth-child(1){width:16%}.table-5 col:nth-child(2){width:39%}.table-5 col:nth-child(3){width:45%}
+.diagram{margin:1.45rem auto 1.7rem;max-width:915px;min-width:0;break-inside:avoid;scroll-margin-top:1rem}
+.diagram figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:.7rem;margin:0 0 .65rem;font-size:.9rem;line-height:1.55;color:#30565b;font-weight:590}
+.seq{color:var(--teal);margin-right:.65em;font-weight:670}.fig-open{flex:none;font-size:.9em;font-weight:500}.view{display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:zoom-in;background:white}
+.view:focus-visible,.view:hover{border-color:#4f8784}.view svg{display:block;width:100%;height:auto;pointer-events:none}.diagram text,.large text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+.diagram details{margin-top:.38rem;font-size:.87rem;line-height:1.65}
+.diagram summary{cursor:pointer;color:var(--teal);padding:.35rem .1rem;width:fit-content}
+.diagram details ul{list-style:none;padding-left:0;margin:.45rem 0 1rem}.diagram details li{border-left:2px solid var(--line);padding:.24rem .8rem}.diagram details li span{color:#466067;font-size:.95em}
+.large{display:none}.large:target{display:grid;position:fixed;z-index:10;inset:0;background:#f5f8f8;grid-template-rows:auto minmax(0,1fr);scroll-margin:0}
+html:has(.large:target){overflow:hidden}
+.readerbar{display:flex;align-items:center;justify-content:space-between;gap:.85rem;padding:.86rem clamp(.95rem,3vw,2rem);font-size:.93rem;color:#254b53;background:white;line-height:1.55;border-bottom:1px solid #d2dddd}
+.readerbar a{flex:none;display:inline-block;padding:.38rem .82rem;border-radius:6px;background:#08655e;color:white;text-decoration:none}
+.pan{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
+.pan svg{display:block;width:1160px;height:auto;margin:0 auto;background:#fff}
+.back{margin:2.4rem 0 0;padding:1.1rem 0 0;border-top:1px solid var(--line);font-size:.87rem}
+@media screen and (max-width:1040px){
+ .wrap{grid-template-columns:minmax(0,1fr);gap:1.45rem;max-width:950px;padding:1.45rem clamp(20px,4vw,42px) 3.1rem}
+ .nav{position:static;max-height:none;padding:0;overflow:visible}
+ .nav h2{font-size:.86rem;margin-left:0;margin-bottom:.42rem}
+ .nav ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .82rem}.nav a{padding:.34rem .25rem .34rem .6rem;font-size:.94em}
+ .nav .return{display:none}
+}
+@media screen and (max-width:680px){
+ :root{font-size:16px;line-height:1.77}
+ .wrap{padding:1.05rem 17px 2rem;gap:1.2rem}
+ .nav ol{grid-template-columns:1fr;gap:0}.nav a{font-size:1em;padding:.22rem .28rem .22rem .66rem}
+ .meta{font-size:.8rem;gap:.36rem .85rem;margin-bottom:.76rem}
+ #reading>h1{font-size:1.6rem;line-height:1.39;margin-bottom:.9rem}
+ #reading>h2{font-size:1.28rem;padding-top:1.22rem;margin:2rem 0 .9rem}
+ #reading>p.marked{padding:.68rem .85rem}
+ .diagram{margin:1.2rem 0 1.45rem}.diagram figcaption{font-size:.88rem}.diagram details{font-size:.93rem}.readerbar{font-size:.87rem}
+ .table-wrap{overflow:visible;margin:1rem 0 1.45rem}table{display:block;font-size:.95rem}
+ table colgroup{display:none}thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}tbody,tr{display:block}
+ tbody th,tbody td{display:block;text-align:left;border-bottom:0;padding:.45rem .65rem .65rem}
+ tbody tr:nth-child(even){background:white}
+ tbody th{background:#edf5f4;color:#154c49;padding:.66rem;font-size:1.06em}
+ tbody td:last-child{padding-top:0;padding-bottom:.9rem}tbody td:before{content:attr(data-col);display:block;font-weight:610;font-size:.85em;color:#436263;margin-bottom:.16rem}
+}
+@page{size:A4 portrait;margin:13mm 15mm 14mm}
+@media print{
+ :root{color:#111;background:#fff;font-size:10.3pt;line-height:1.53;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .nav,.skip,.large,.large:target,.diagram details,.fig-open,.back{display:none!important}
+ html:has(.large:target){overflow:visible}.wrap,#reading{display:block;max-width:none;margin:0;padding:0;overflow:visible}
+ #reading>h1{font-size:19pt}#reading>h2{font-size:14.4pt;margin:1.15em 0 .55em;padding:.58em 0 0}
+ #reading>h2:nth-of-type(3),#reading>h2:has(#case-capacity){break-before:page;margin-top:0;border:0;padding-top:0}
+ #reading p{widows:2;orphans:2}#reading>p{margin:0 0 .72em}#reading>p.marked{margin:.85em 0;padding:.55rem .75rem;break-inside:avoid}
+ .meta{margin:0 0 .65em}a{text-decoration:none;color:#194d4a}
+ .diagram{width:100%;max-width:none;break-inside:avoid;margin:.6em auto .65em}
+ .diagram figcaption{font-size:10pt;margin-bottom:1.3mm;break-after:avoid}
+ .view{border:none;pointer-events:none}.view svg{width:100%;height:auto;max-height:248mm}
+ .table-wrap{overflow:visible;margin:.7rem 0 .85rem}table{width:100%;font-size:9.1pt;line-height:1.45}th,td{padding:.39em .55em}
+ thead{display:table-header-group}thead,tr,th,td{break-inside:avoid}thead{break-after:avoid}
+}
+#repeat-analysis{scroll-margin-top:4.6rem}
+.repeat-heading{break-after:avoid}#repeat-analysis col:nth-child(1){width:20%}#repeat-analysis col:nth-child(2){width:34%}#repeat-analysis col:nth-child(3){width:46%}
+#repeat-analysis:focus{outline:none}
+#repeat-analysis:focus-visible{outline:2px solid #4f8784;outline-offset:3px}
+@media screen and (max-width:680px){#repeat-analysis{scroll-margin-top:6.4rem}}
+
+@media print{
+ #reading>.repeat-heading{break-before:page}
+ #repeat-analysis{break-inside:avoid}
+ #reading>h2:nth-of-type(2){break-before:page;margin-top:0;padding-top:0;border:none}
+ #fig-2 .view svg{max-height:188mm}
+ #reading>.repeat-heading~p{margin-bottom:.42em}
+ #reading>p.marked{margin:.45em 0;padding:.38em .7em}
+ #reading li+li{margin-top:.12em}
+}
+.entry-note{display:block;padding-top:.55em;margin-top:.6em;border-top:1px solid #cfdee6;font-size:.91em;line-height:1.7;color:#244956}
+@media print{.entry-note{padding-top:.33em;margin-top:.34em}}
+
+.capacity-map .runline{display:grid;grid-template-columns:1fr 1.2fr 1.36fr 1.49fr;align-items:stretch;border-top:1px solid var(--line);line-height:1.55;font-size:.91rem;font-variant-numeric:tabular-nums}
+.capacity-map .runline:last-child{border-bottom:1px solid var(--line)}
+.runline>*{padding:.76rem .43rem;display:flex;flex-direction:column;justify-content:center;position:relative}
+.runline>:not(:first-child){padding-left:1.44rem}
+.runline>:not(:first-child)::before{content:'→';position:absolute;left:.05rem;color:var(--teal)}
+.runline small{display:block;color:var(--sub);font-size:.84rem;font-weight:400}
+.runline b{font-weight:620;color:var(--teal);background:var(--mist)}
+.run-incomplete b{color:#914810;background:#fff6e8}
+@media (max-width:800px){.capacity-map .runline{grid-template-columns:1fr 1fr;padding:.42rem 0}.runline strong{grid-column:1/-1;display:block;color:var(--teal)}.runline strong small{display:inline;margin-left:.7rem}.runline b{grid-column:1/-1}.runline>:not(:first-child){padding-left:1.36rem}.runline>:nth-child(2)::before,.runline b::before{content:'↓'}}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#reading">跳到正文</a>
+<div class="wrap">
+<nav class="nav" aria-labelledby="toc"><h2 id="toc">评审目录</h2><ol><li><a href="#一先看数据往哪里走">一、先看数据往哪里走</a></li><li class="sub"><a href="#repeat-analysis">同类告警还会不会反复分析？</a></li><li><a href="#二事件层怎样处理一次装不下的材料">二、事件层怎样处理一次装不下的材料</a></li><li><a href="#三进入-case-后什么变化值得再查">三、进入 Case 后，什么变化值得再查</a></li><li><a href="#四同一事件涌入大量同类告警case-超出上下文怎么办">四、同一事件涌入大量同类告警，Case 超出上下文怎么办</a></li><li class="sub"><a href="#四批材料分别走到了哪里">四批容量分流图</a></li><li class="sub"><a href="#建议让问题和关联决定分包">建议让问题和关联决定分包</a></li><li><a href="#五记忆怎么保留怎么压缩">五、记忆怎么保留，怎么压缩</a></li><li><a href="#六war-room-如何让人核对变化">六、War Room 如何让人核对变化</a></li></ol><a class="return" href="#top">返回页首 ↑</a></nav>
+<main id="reading">
+<div class="meta"><strong>调查 V2　设计评审</strong><a href="v2-investigation-flow-review.md">查看 Markdown 原稿</a></div>
+<h1 id="调查-v2-流程评审--从事件初诊到同案续查">调查 V2 流程评审 · 从事件初诊到同案续查</h1>
+<p><time datetime="2026-12-14">2026-12-14</time> · 本机现状与下一版提案 · <a href="v2-release-acceptance.md#按原要求核对调查流程">R1–R7 验收范围</a></p>
+<p><a href="#repeat-analysis"><strong>同类告警增加，分诊仍逐条登记，事件和调查可以合并等待。</strong></a> Fusion 按关联条件把告警归入事件。同身份同材料重送时，首次任务不会重复登记。显式启用活动策略后，在办调查到期可先接收新增成员，再判断是否值得重查。受影响的旧答可以先暂停，即使这一轮还没有调用模型。</p>
+<p><a href="../operations/evidence/investigation-v2-continuity-20261214-02/README.md">本机 25 条新案</a>全部分诊完成，事件与整案初判超时。核题未启动，收尾单包部分交付，未采用整案判断。</p>
+<p class="marked proposal"><strong>前批实跑 · 32 条告警，整案未通过。</strong> <a href="../operations/evidence/investigation-v2-closure-20261214-01/03.md">Kafka 入站</a>后，32 条分诊全部完成，归入 1 起事件。前 3 条由常驻调度领取，其余 29 条、事件及初始调查仅本批手动调度，原常驻已恢复。事件单次需 119,024 个令牌，分批至少要 3 次，超过事件每轮 2 次上限。人工带题升案，保留全部成员和 1 条结果例外，明确标记缺少事件诊断。</p>
+<p><strong>调查停在分组预检。</strong> C3 初判和 C6 收尾的综合预留分别为 77,922 和 75,255，均超过 65,536，局部和综合均未发。仅单包核题调用真实模型 1 次，留下 1 份候选、0 份正式答复。原轮 <code>failed / partial</code>，当前判断由系统标为不确定。<a href="http://127.0.0.1:4177/#20261214T095347129376Z">4177 原轮快照</a> · <a href="../operations/evidence/investigation-v2-closure-20261214-01/08.md">调查与记忆读回</a></p>
+<p class="marked current"><strong>修后复算通过，真实生成待验。</strong> <a href="../operations/evidence/investigation-v2-closure-20261214-01/03-incident.md">事件</a>与<a href="../operations/evidence/investigation-v2-closure-20261214-01/06.md">整案</a>复用核实相同的历史引用，逐项保留原位置。按冻结材料复算，事件 62,642、C3 59,708 均可单次发送。C6 单次仍需 73,487，按 31 条与 1 条分组后综合预留 61,326，可放下。<a href="../operations/evidence/investigation-v2-closure-20261214-01/07-capacity.md">常驻站已更新</a>，未重派原轮或新增生成。</p>
+<p><strong>何时补答？</strong> <a href="../operations/evidence/investigation-v2-closure-20261214-01/05.md">普通 C6 收尾</a>仅在首答明确终止、用量可靠、JSON 未闭合且有合格单元、无冲突却缺核心时，才可在原剩余额度和时限内补一次。合格后仍为部分交付。本次没有首答，未触发。</p>
+<p><strong>前一批 · 5 条网络告警。</strong> <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/03.md">上批入站记录</a>显示，5 条网络告警归入 1 起事件。人工升案后，事件和调查各识别 1 个活动。4 条结果相同，另 1 条单列。真实模型在 C3 初判、单包核题、C6 收尾各调用 1 次。核题只得 1 份未决候选，未发布。因缺历史检索主题，该轮未发跨案查询。</p>
+<p><strong>收尾停在第二条补查建议。</strong> <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/05.md#本机原轮的输出中断复核">原答</a>的 JSON 未闭合，C6 保留 8 个有效单元、记录 12 项缺口。调查执行 <code>failed</code>，交付 <code>partial</code>，没有当前整案判断。单句与父子状态约束已发出，未收到完整题答或结论供验证。中断原因未定。<a href="http://127.0.0.1:4177/#20261214T075913222321Z">4177 上批快照</a> · <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/08.md">同轮读回</a></p>
+<p><strong>隔离库按实际容量分组，生成受控。</strong> <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/06.md#先看实际容量">40 条</a>的 C6 压缩后只余 20 个令牌，仍可一次完成。<a href="../operations/evidence/investigation-v2-followthrough-20261214-01/06.md#不同结果的对照与原件读回">42 条</a>的 C3 仍只调一次，C6 自然超限，按 41 条和 1 条分别核查后综合。两种结果都可对照，C6 完整，整案仍为部分交付。条数不决定是否分组。</p>
+<p><strong>上批装配。</strong> 5 条实跑在分组改动合入之前。<a href="../operations/evidence/investigation-v2-followthrough-20261214-01/07.md#第二次装配与读回">第二次装配</a>核对 328 份源码，调度器和原生 HTTP 已加载同版 5 个分组模块。新旧两轮读回一致，未重派。真实模型的整案跨组综合和 R4 同题多包仍待各自验收。</p>
+<p><strong>更早的进程告警。</strong> <a href="http://127.0.0.1:4177/#20261214T063702609196Z">旧轮 4177</a>的 5 条进程告警缺协议名和状态，未归类。该案执行 <code>completed</code>、交付 <code>partial</code>，C6 保留 24 项，3 题未通过。系统采用有效整案判断，单题仍仅有候选。<a href="../operations/evidence/investigation-v2-groups-live-20261214-01/03.md">上轮投递</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/08.md">上轮读回</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/07.md">上轮装配</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/05.md">15 项定向检查</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/06.md">旧 40 条以受控计量触发 C3、C6 各两组及一次综合</a></p>
+<p><strong>前批验证。</strong> 事件超量筛选、整案重复字段压缩和续案交接已接入本机源码。250 项定向检查、9 项隔离 PostgreSQL 检查通过。模型生成和外部查询使用替身，该批未切换常驻站。隔离 Kafka 新批首轮 5 条。再来 2 条，原案收满 6 条、续案接收 1 条。过程与未验范围见<a href="../operations/evidence/investigation-v2-case-memory-20261214-01/README.md">联合验收记录</a>。</p>
+<p><strong>此前的周期验证。</strong> <a href="../operations/evidence/investigation-v2-activity-20261214-01/README.md#入口验证与范围">前批从 Kafka 开始</a>，已核对旧配置等待、新配置到期合并和例外优先三条路径。</p>
+<p><a href="#case-capacity"><strong>上下文超限怎么办，什么时候才续案？</strong></a> 先合并重复字段。活动策略已启用时，整案仍超限可按完整成员分组后综合。单题另按原题分包。只有名额用尽且还有新成员要分配，才按现有流程续案。</p>
+<p class="marked current"><strong>98 条 → 100 条 → 续案接收 1 条。</strong> 以在办案上限 100 条为例。已有 98 条，再收 2 条，仍在原案。更正其中一条，仍是 100 条，唯一反证要保留。再来第 101 条符合条件的新告警，才由续案接收。原案保留 100 条，续案独立首轮。前案的未结事项和判断按交接时点冻结，仅供新案参考。这个例子用仓内名额，隔离库用 1 或 2 个名额验证。<a href="v2-event-case-compression.md">查看压缩和续案设计</a></p>
+<p><strong>为什么评审。</strong> <a href="../operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md">最初 40 条告警</a>全部完成分诊，已归入同一事件。初诊的单条业务消息在转义前就超过字符上限，事件模型调用为零。没有发布诊断，没有升案，也没有验证到调查的同题多包综合。</p>
+<p><strong>事件初诊超过上限怎么办？</strong> 现在可以按完整成员分批，再综合一次。对原 40 条冻结材料的<a href="../operations/evidence/investigation-v2-incident-batches-20261214-01/README.md">离线复验</a>中，两种输入模板都用了两次局部核查和一次综合，均覆盖 40 条入选成员。计量用了本地真实分词器，回答来自替身。原失败保留，该批未切换常驻站。</p>
+<h2 id="一先看数据往哪里走">一、先看数据往哪里走</h2>
+<p>图中「新版」指<a href="../../deploy/local-investigation/analysis-aic-executors.activity.example.json#L6">显式配置活动策略的示例</a>。<a href="../../deploy/local-investigation/analysis-aic-executors.example.json">原示例</a>未选该项，在办案仍等匹配当前输入的事件终态回执。虚线标出原 R4 的停止位置，「目标」标出后续设计。</p>
+<figure class="diagram" id="fig-1" tabindex="-1">
+<figcaption><span><span class="seq">图 1</span>前后端分层与数据方向 · 新版路径需显式选择活动策略</span><a href="#zoom-1" class="fig-open" aria-label="放大图 1">放大查看</a></figcaption>
+<a class="view" href="#zoom-1" aria-label="放大查看图 1，前后端分层与数据方向 · 新版路径需显式选择活动策略"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1636" width="1080" height="1636" role="img" aria-label="前后端分层与数据方向 · 新版路径需显式选择活动策略"><title>前后端分层与数据方向 · 新版路径需显式选择活动策略</title>
+<defs>
+<marker id="tip1-blue" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#527b94"/></marker>
+<marker id="tip1-teal" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#317b74"/></marker>
+<marker id="tip1-purple" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#646392"/></marker>
+<marker id="tip1-amber" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#aa672d"/></marker>
+</defs>
+<g id="plan-1"><rect width="1080" height="1636" fill="#fff"/>
+<g data-lane="upstream"><rect x="16" y="16" width="1048" height="586" rx="18" fill="#f4f8fc" stroke="#c9dce9" stroke-width="1.4"/>
+<rect x="40" y="38" width="5" height="21" rx="2.5" fill="#527b94"/>
+<text x="57" y="54.27" text-anchor="start" fill="#285b78" font-size="19" font-weight="690">后端 · 告警与事件</text></g>
+<g data-lane="core"><rect x="16" y="618" width="1048" height="682" rx="18" fill="#f3f9f7" stroke="#c3dfda" stroke-width="1.4"/>
+<rect x="40" y="646" width="5" height="21" rx="2.5" fill="#317b74"/>
+<text x="57" y="662.27" text-anchor="start" fill="#0d635b" font-size="19" font-weight="690">后端 · 调查与记忆</text></g>
+<g data-lane="ui"><rect x="16" y="1341" width="1048" height="279" rx="18" fill="#f8f8fd" stroke="#d7d8eb" stroke-width="1.4"/>
+<rect x="84" y="1360" width="5" height="21" rx="2.5" fill="#646392"/>
+<text x="101" y="1376.27" text-anchor="start" fill="#494878" font-size="19" font-weight="690">前端 · War Room</text></g>
+<g data-from="A" data-to="B"><path d="M252 106H418" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-blue)"/>
+<text x="336" y="91.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">原观察和归属</text>
+</g>
+<g data-from="B" data-to="C"><path d="M565 137V210" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-blue)"/>
+<text x="628" y="168.34" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">新告警</text><text x="628" y="193.87" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">逐条登记</text>
+</g>
+<g data-from="B" data-to="D"><path d="M452 137V180Q452 194 438 194H250Q236 194 236 208V362" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-blue)"/>
+<text x="343" y="179.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">新事件登记初诊</text>
+</g>
+<g data-from="B" data-to="P"><path d="M690 137V166Q690 180 704 180H839Q853 180 853 194V362" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="784" y="165.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">新版 · 完整成员</text>
+</g>
+<g data-from="C" data-to="P"><path d="M628 270V302Q628 316 642 316H753Q767 316 767 330V362" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="739" y="300.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">新版 · 有效分诊及反馈</text>
+</g>
+<g data-from="P" data-to="D"><path d="M668 402H405" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="536" y="386.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">变化需重查或累计到期</text>
+</g>
+<g data-from="P" data-to="V"><path d="M823 440V514" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="893" y="484.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">仅同类积累</text>
+</g>
+<g data-from="C" data-to="D"><path d="M500 270V302Q500 316 486 316H325Q311 316 311 330V362" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-blue)"/>
+<text x="402" y="301.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">对应版本的分诊意见</text>
+</g>
+<g data-from="D" data-to="X"><path d="M346 440V471Q346 485 360 485H544Q558 485 558 499V514" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-amber)" stroke-dasharray="8 6"/>
+<text x="452" y="470.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">原 R4 发送前超限</text>
+</g>
+<g data-from="D" data-to="E"><path d="M211 440V514" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-blue)"/>
+<text x="126" y="483.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">整事件校验通过</text>
+</g>
+<g data-from="E" data-to="F"><path d="M248 586V722" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="367" y="696.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">首次由人升级并选目标</text>
+</g>
+<g data-from="F" data-to="G"><path d="M380 757H503" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+</g>
+<g data-from="B" data-to="G"><path d="M710 106H1005Q1019 106 1019 120V682Q1019 696 1005 696H776Q762 696 762 710V722" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="833" y="662.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">新版 · 在办案到期先收成员</text>
+</g>
+<g data-from="E" data-to="G"><path d="M343 586V640Q343 654 357 654H566Q580 654 580 668V722" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="471" y="642.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">仅提供适用的合格诊断</text>
+</g>
+<g data-from="G" data-to="Q"><path d="M536 790V823Q536 837 522 837H399Q385 837 385 851V868" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="381" y="823.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">新版 · 本案实际成员</text>
+</g>
+<g data-from="Q" data-to="H"><path d="M385 934V968Q385 982 399 982H541Q555 982 555 996V1031" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="491" y="966.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">变化需重查或累计到期</text>
+</g>
+<g data-from="Q" data-to="T"><path d="M233 902H179Q165 902 165 916V948" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="160" y="887.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">仅同类积累</text>
+</g>
+<g data-from="G" data-to="H"><path d="M655 790V1031" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="752" y="910.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">首轮或人工发起</text>
+</g>
+<g data-from="H" data-to="I"><path d="M532 1097V1132Q532 1146 518 1146H244Q230 1146 230 1160V1191" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="390" y="1131.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">逐题核查 · 需要时分包</text>
+</g>
+<g data-from="H" data-to="J"><path d="M624 1097V1191" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="733" y="1146.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">整案单次或分组综合</text>
+</g>
+<g data-from="K" data-to="H"><path d="M840 1179V1079Q840 1065 826 1065H749" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="923" y="1122.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">下一轮按原版取用</text>
+</g>
+<g data-from="R" data-to="H"><path d="M292 1065H497" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="395" y="1049.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">仅供下次有效调查参考</text>
+</g>
+<g data-from="W" data-to="U"><path d="M418 1465V1501" fill="none" stroke="#646392" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-purple)"/>
+</g>
+<g data-from="I" data-to="W"><path d="M267 1261V1395" fill="none" stroke="#646392" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-purple)"/>
+<text x="317" y="1326.11" text-anchor="middle" fill="#494878" font-size="18.5" font-weight="540">按题读</text>
+</g>
+<g data-from="J" data-to="W"><path d="M538 1261V1395" fill="none" stroke="#646392" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-purple)"/>
+<text x="591" y="1326.11" text-anchor="middle" fill="#494878" font-size="18.5" font-weight="540">按轮读</text>
+</g>
+<g data-from="K" data-to="W"><path d="M812 1279V1417Q812 1431 798 1431H704" fill="none" stroke="#646392" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-purple)"/>
+<text x="759" y="1415.11" text-anchor="middle" fill="#494878" font-size="18.5" font-weight="540">按版读</text>
+</g>
+<g data-from="U" data-to="G"><path d="M576 1561H1006Q1020 1561 1020 1547V771Q1020 757 1006 757H807" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="791" y="1595.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">登记新题 · 目标为立即调查或到期受理</text>
+</g>
+<g data-from="U" data-to="R"><path d="M260 1540H72Q58 1540 58 1526V1079Q58 1065 72 1065H80" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="158" y="1523.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">只存回应 · 不触发调查</text>
+</g>
+<g data-from="U" data-to="K"><path d="M576 1525H900Q914 1525 914 1511V1281" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip1-teal)"/>
+<text x="744" y="1507.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">经业务接口确认题答或另存整案判断</text>
+</g>
+<g data-node="A">
+<rect x="54" y="75" width="198" height="62" rx="12" fill="#ffffff" stroke="#527b94" stroke-width="1.9"/>
+<text x="153" y="112.765" text-anchor="middle" fill="#285b78" font-size="20.5" font-weight="580">Kafka 入站</text>
+</g>
+<g data-node="B">
+<rect x="420" y="75" width="290" height="62" rx="12" fill="#ffffff" stroke="#527b94" stroke-width="1.9"/>
+<text x="565" y="112.765" text-anchor="middle" fill="#285b78" font-size="20.5" font-weight="580">告警原件与事件成员</text>
+</g>
+<g data-node="C">
+<rect x="456" y="212" width="218" height="58" rx="12" fill="#ffffff" stroke="#527b94" stroke-width="1.9"/>
+<text x="565" y="247.765" text-anchor="middle" fill="#285b78" font-size="20.5" font-weight="580">单警分诊</text>
+</g>
+<g data-node="D">
+<rect x="63" y="364" width="340" height="76" rx="12" fill="#dfedf7" stroke="#527b94" stroke-width="1.9"/>
+<text x="233" y="408.93" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">事件诊断 · 超量按策略选材</text>
+</g>
+<g data-node="P">
+<rect x="668" y="364" width="310" height="76" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="823" y="408.93" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">事件活动记忆 · 到期比较</text>
+</g>
+<g data-node="V">
+<rect x="731" y="516" width="258" height="70" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="860" y="557.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">按事件首次积累确定期限</text>
+</g>
+<g data-node="X">
+<rect x="413" y="516" width="290" height="70" rx="12" fill="#fff1dd" stroke="#aa672d" stroke-width="1.9"/>
+<text x="558" y="557.93" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">保留失败记录 · 无新诊断</text>
+</g>
+<g data-node="E">
+<rect x="77" y="516" width="302" height="70" rx="12" fill="#dfedf7" stroke="#527b94" stroke-width="1.9"/>
+<text x="228" y="557.93" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">事件诊断与覆盖范围</text>
+</g>
+<g data-node="F">
+<rect x="116" y="724" width="264" height="66" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="248" y="763.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">建立 Case</text>
+</g>
+<g data-node="G">
+<rect x="505" y="724" width="300" height="66" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="655" y="763.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">案内题目 · 续案附参考</text>
+</g>
+<g data-node="Q">
+<rect x="233" y="870" width="304" height="64" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="385" y="908.93" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">案内活动记忆 · 独立判变</text>
+</g>
+<g data-node="H">
+<rect x="499" y="1033" width="248" height="64" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="623" y="1071.93" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">本案冻结 · 按策略压缩</text>
+</g>
+<g data-node="T">
+<rect x="39" y="950" width="280" height="64" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="179" y="988.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">保留待核和首次确定的期限</text>
+</g>
+<g data-node="I">
+<rect x="100" y="1193" width="260" height="68" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="230" y="1233.77" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">候选或未核原因</text>
+</g>
+<g data-node="J">
+<rect x="392" y="1193" width="294" height="68" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="539" y="1233.77" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">本轮结果和交付缺口</text>
+</g>
+<g data-node="K">
+<rect x="711" y="1179" width="258" height="100" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="840" y="1221.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">正式题答与当前</text><text x="840" y="1250.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">整案判断 · 分别留版</text>
+</g>
+<g data-node="R">
+<rect x="82" y="1033" width="210" height="64" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="187" y="1071.77" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">原版人工回应</text>
+</g>
+<g data-node="W">
+<rect x="138" y="1397" width="564" height="68" rx="12" fill="#eae9f9" stroke="#646392" stroke-width="1.9"/>
+<text x="420" y="1437.93" text-anchor="middle" fill="#494878" font-size="21" font-weight="650">整案进展、主要疑点与下一步</text>
+</g>
+<g data-node="U">
+<rect x="260" y="1503" width="316" height="74" rx="12" fill="#ffffff" stroke="#646392" stroke-width="1.9"/>
+<text x="418" y="1546.77" text-anchor="middle" fill="#494878" font-size="20.5" font-weight="580">分析员核原件并选择操作</text>
+</g>
+</g>
+</svg></a>
+<details><summary>逐条读图中的流向</summary><ul><li>Kafka 入站 <span>→ 原观察和归属 → </span>告警原件与事件成员</li><li>告警原件与事件成员 <span>→ 新告警逐条登记 → </span>单警分诊</li><li>告警原件与事件成员 <span>→ 新事件登记初诊 → </span>事件诊断 · 超量按策略选材</li><li>告警原件与事件成员 <span>→ 新版 · 完整成员 → </span>事件活动记忆 · 到期比较</li><li>单警分诊 <span>→ 新版 · 有效分诊及反馈 → </span>事件活动记忆 · 到期比较</li><li>事件活动记忆 · 到期比较 <span>→ 变化需重查或累计到期 → </span>事件诊断 · 超量按策略选材</li><li>事件活动记忆 · 到期比较 <span>→ 仅同类积累 → </span>按事件首次积累确定期限</li><li>单警分诊 <span>→ 对应版本的分诊意见 → </span>事件诊断 · 超量按策略选材</li><li>事件诊断 · 超量按策略选材 <span>→ 原 R4 发送前超限 → </span>保留失败记录 · 无新诊断</li><li>事件诊断 · 超量按策略选材 <span>→ 整事件校验通过 → </span>事件诊断与覆盖范围</li><li>事件诊断与覆盖范围 <span>→ 首次由人升级并选目标 → </span>建立 Case</li><li>建立 Case <span>→ </span>案内题目 · 续案附参考</li><li>告警原件与事件成员 <span>→ 新版 · 在办案到期先收成员 → </span>案内题目 · 续案附参考</li><li>事件诊断与覆盖范围 <span>→ 仅提供适用的合格诊断 → </span>案内题目 · 续案附参考</li><li>案内题目 · 续案附参考 <span>→ 新版 · 本案实际成员 → </span>案内活动记忆 · 独立判变</li><li>案内活动记忆 · 独立判变 <span>→ 变化需重查或累计到期 → </span>本案冻结 · 按策略压缩</li><li>案内活动记忆 · 独立判变 <span>→ 仅同类积累 → </span>保留待核和首次确定的期限</li><li>案内题目 · 续案附参考 <span>→ 首轮或人工发起 → </span>本案冻结 · 按策略压缩</li><li>本案冻结 · 按策略压缩 <span>→ 逐题核查 → </span>候选或未核原因</li><li>本案冻结 · 按策略压缩 <span>→ 整案综合 → </span>本轮结果和交付缺口</li><li>正式题答与当前整案判断 · 分别留版 <span>→ 下一轮按原版取用 → </span>本案冻结 · 按策略压缩</li><li>原版人工回应 <span>→ 仅供下次有效调查参考 → </span>本案冻结 · 按策略压缩</li><li>整案进展、主要疑点与下一步 <span>→ </span>分析员核原件并选择操作</li><li>候选或未核原因 <span>→ 按题读 → </span>整案进展、主要疑点与下一步</li><li>本轮结果和交付缺口 <span>→ 按轮读 → </span>整案进展、主要疑点与下一步</li><li>正式题答与当前整案判断 · 分别留版 <span>→ 按版读 → </span>整案进展、主要疑点与下一步</li><li>分析员核原件并选择操作 <span>→ 登记新题 · 目标为立即调查或到期受理 → </span>案内题目 · 续案附参考</li><li>分析员核原件并选择操作 <span>→ 只存回应 · 不触发调查 → </span>原版人工回应</li><li>分析员核原件并选择操作 <span>→ 经业务接口确认题答或另存整案判断 → </span>正式题答与当前整案判断 · 分别留版</li></ul></details>
+</figure>
+<p class="repeat-heading"><strong>同类告警还会不会反复分析？</strong> 下面的数量和间隔来自仓内默认值与示例。两种配置共用原调度器，间隔表示何时检查，登记了任务才进入执行前复核。</p>
+<div class="table-wrap repeat-table" id="repeat-analysis" tabindex="-1"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">发生什么</th>
+<th scope="col">未选活动策略</th>
+<th scope="col">新版显式选择 <code>incident.activity</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">同一告警再次送达</th>
+<td data-col="未选活动策略"><a href="../../services/fusion/app/services/socai2_sink.py#L131">按身份与材料判重</a>。同版跳过，换版留原件，两者都不重登首次分诊和事件初诊</td>
+<td data-col="新版显式选择 incident.activity">保留原规则。更正只计该成员的当前贡献，前版仍可追溯。Fusion 更正时间按材料版本核对，时间不明时单列</td>
+</tr>
+<tr>
+<th scope="row">同类告警有新身份</th>
+<td data-col="未选活动策略"><a href="../../services/fusion/app/services/correlator.py#L41">Fusion</a>按关联键、时间窗和<a href="../../services/fusion/app/core/config.py#L87">成员上限 500 条</a>判断能否归入原事件</td>
+<td data-col="新版显式选择 incident.activity">归属不变。<a href="../../services/fusion/app/services/socai2_sink.py#L176">新警逐条登记首次分诊 A</a>，只有新事件登记初诊 I。活动归组不会替新警复制旧判断</td>
+</tr>
+<tr>
+<th scope="row">事件 I 到期，<a href="../../deploy/local-investigation/analysis-tasks.json#L5">示例每 4 小时</a></th>
+<td data-col="未选活动策略">比较<a href="../../services/api/app/socai2/incident_inputs.py#L80">近期入选成员、可用分诊与反馈</a>，目录<a href="../../deploy/local-investigation/analysis-aic-executors.example.json#L4">最多 100 条</a></td>
+<td data-col="新版显式选择 incident.activity">按<a href="../../services/api/app/socai2/analysis_incident_executor.py#L74">事件全部成员</a>核变化。超出目录时<a href="../../services/api/app/socai2/incident_priority.py#L66">优先保留</a>唯一异值、已有反证、更正及人工反馈等，再看新范围、关系两端和等级。目录外标为本轮未核</td>
+</tr>
+<tr>
+<th scope="row">在办调查 C 到期，<a href="../../deploy/local-investigation/analysis-tasks.json#L6">示例每 6 小时</a></th>
+<td data-col="未选活动策略">自动入案须等<a href="../../services/api/app/socai2/case_relations.py#L141">当前事件终态回执</a>，诊断可以失败。再核事件材料和有效任务反馈</td>
+<td data-col="新版显式选择 incident.activity"><a href="../../services/api/app/socai2/case_update_scanner.py#L39">先按接收资格分配</a>，单案容量<a href="../../deploy/local-investigation/case-allocation.json#L2">另计 100 条</a>。再按本案实际活动、适用的事件结果和人工任务反馈决定续查。仅单警分诊迟到不直接启动调查</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>何时会启动下一轮？</strong> 新版在事件和调查两层<a href="../../services/api/app/socai2/investigation_activity_trigger.py#L63">分别判断</a>。首次升级仍由人选择目标。只有已关联且具备接收资格的在办案可以先收，迟到的诊断仍须核对当前输入和覆盖范围。</p>
+<ol>
+<li><strong>没有业务变化就跳过。</strong> 同版重送、单独回应或分派不会触发分析。原任务仍在执行时不重复登记。</li>
+<li><strong>只有同类观察增多就合并等待。</strong> 已有可比基准、同窗口同范围同结果，且没有其他触发条件时，按各成员的材料版记录首次待核时间。<a href="../../services/api/app/socai2/investigation_activity_trigger.py#L181">剩余成员中最早的期限</a>决定何时合并受理。后来新增不会推迟前一批，执行中到达的成员也不会被算进已经完成的范围。</li>
+<li><strong>首次没有可比基准或出现实质变化时优先检查。</strong> 新组或范围、新结果、达到计数判据、材料更正或无法可靠归组时，无需等累计期限。原有停止条件仍适用，执行前再核一次。登记、实际调用和最终覆盖分别查验。</li>
+</ol>
+<p><strong>为什么到期后有时会再查一次？</strong> 隔离联验中，调查先到期时可以先核已入案原件。随后事件重诊给出适用的新内容，调查才有理由补查。若事件先完成，调查在执行前就能取用新诊断。例外在下一次合资格检查时优先处理，告警到达不会直接唤起周期任务。</p>
+<p><strong>同一告警更正后，旧诊断还能用吗？</strong> 新版核对诊断<a href="../../services/api/app/socai2/case_incident_material.py#L18">实际选用的材料版本</a>。入选原件换版，即使告警身份和分诊意见没变，旧诊断也只供回看。未入选成员换版不会单独使原诊断失效。调查按 <a href="../../services/api/app/socai2/investigation_activity_store.py#L51">C1 冻结的成员和原件</a>记录处理范围，后到的换版、补材和新成员留给下轮。</p>
+<p>这些更正场景<a href="../operations/evidence/investigation-v2-activity-20261214-01/README.md#复查与修正">直接在独立 PostgreSQL 验证</a>，没有经 Kafka 重投。发生时间按材料版读取。更正后跨窗就换组，补齐后按新时间归组，撤销后列为时间未知。原时点仍可按版回查，当前只计同一成员一次。</p>
+<p><strong>旧接口怎样读？</strong> 旧版<a href="../../services/api/app/socai2/stage_reader.py#L112">对外接口</a>只能表示最近优先，故优先轮的 <code>input_selection</code> 留空，<code>analysis_coverage</code> 保留实际覆盖和限制。后台可查<a href="../../services/api/app/socai2/incident_priority.py#L211">原轮入选原因</a>。 单警合批和按阈值自动升案仍不在本批范围。</p>
+<p><strong>前后端怎样交接。</strong> 事件尚未升案时，在事件详情查失败原因。已有 Case 时，两个方向都以同案同版为准。</p>
+<ul>
+<li><strong>读取</strong>　原件与版本记录 → 调查服务 → 平台 → War Room。后端给出材料是否入案、哪些题受影响、哪一轮实际使用过。缺少本轮引用时，页面不能只凭时间推断材料已核。</li>
+<li><strong>办理</strong>　分析员在页面选对象、填内容 → 平台传递登录身份 → 调查服务核版本并保存 → 页面按回执重新读取。提问、回应、分派、确认题答和改判各有归属。页面不直调模型。</li>
+</ul>
+<h2 id="二事件层怎样处理一次装不下的材料">二、事件层怎样处理一次装不下的材料</h2>
+<p class="marked current"><strong>先看卡在哪一层。</strong> 原 40 条都已归入同一事件。事件初诊的单条消息超过 60,000 字符，尚未调用模型。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/09-diagnosis.md">仅看原文长度</a>会低估开销。<a href="../operations/evidence/investigation-v2-batches-live-20261213-01/09-projection.md">早期可逆表达</a>加上归属和引用后仍然超限。单独提高调用次数上限解决不了消息超长。</p>
+<p><strong>仓内示例与本批实配。</strong> 下表按仓内示例列预算。<a href="../operations/evidence/investigation-v2-closure-20261214-01/07-capacity.md#冻结材料复核">本次实际配置</a>的事件每轮最多 2 次、调查最多 6 次。两组加一次综合已超过事件 2 次上限。32 条原轮因此未发事件诊断。此前 5、40、42 条的事件诊断均为单次，42 条的分组发生在调查收尾。</p>
+<div class="table-wrap budget"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">环节</th>
+<th scope="col">仓内每轮预算</th>
+<th scope="col">一次请求的输出上限与用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row"><a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L21">告警分诊 A</a></th>
+<td data-col="仓内每轮预算">每条告警最多 2 次，131,072 令牌，300 秒</td>
+<td data-col="一次请求的输出上限与用途">8,192 令牌。逐条判断，不复制同组告警的结果</td>
+</tr>
+<tr>
+<th scope="row"><a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L29">事件诊断 I</a></th>
+<td data-col="仓内每轮预算">每个事件每轮最多 8 次，131,072 令牌，300 秒</td>
+<td data-col="一次请求的输出上限与用途">12,288 令牌。能一次完成就沿用原路径。分批时所有局部核查和最后一次综合共用预算</td>
+</tr>
+<tr>
+<th scope="row"><a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L14">案件调查 Case</a></th>
+<td data-col="仓内每轮预算">每轮最多 6 次，393,216 令牌，1,500 秒</td>
+<td data-col="一次请求的输出上限与用途">C3 初判和 C6 综合各次最多 16,384 令牌。逐题核查与整案分析共用本轮预算，并为 C6 留足额度</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>一次能放多少？</strong> <a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L48">单次上下文</a>为 65,536 令牌。事件请求先留 12,288 个输出令牌和 1,024 个安全余量，在整轮余量充足时，输入最多 52,224 令牌，含指令、模板与封装。还要通过<a href="../../services/api/app/_vendor/llm_contract_rules.py#L81">消息字符保护</a>和准备字节检查。60,000 字符和 65,536 令牌是两道独立限制，先达到哪一项就受哪一项约束。</p>
+<p><strong>仓内示例的 8 次能分成 7 批吗？</strong> <a href="../../services/api/app/socai2/incident_batch_plan.py#L305">计划器</a>在首发前为 N 次局部和 1 次综合一起预留。若要用满 8 次，输出和安全余量就占 106,496 令牌，整轮只剩 24,576 令牌供全部输入。还得计入局部结果汇入综合的保守上界。任一完整成员放不下、综合超限或整轮余量不足，首批就不发。每次发送前重新计量，所有步骤共用 300 秒时限。</p>
+<p><strong>先对齐三个范围。</strong> 事件总成员按事件版本计。冻结入选成员按本轮目录与截止时点计，未入选部分须列出范围和原因。实际已核只计已判断和已核未决。<strong>已判断、已核未决、未覆盖</strong>三类互斥，合起来恰好是冻结入选成员。即便入选成员全部核完，目录未选全也不能声称整个事件已覆盖。</p>
+<p class="marked current"><strong>何时分批？</strong> <a href="../../services/api/app/socai2/incident_diagnosis_executor.py#L163">执行器</a>先按原合同准备完整单次请求。只有消息过长、准备字节超限或实测上下文放不下时，才评估分批。来源无效、其他保护拒绝或原因不明均停止。分批不扩大本轮入选范围。</p>
+<p><strong>怎么压缩？</strong> <a href="../../services/api/app/socai2/incident_batch_plan.py#L26">程序合并重复表达</a>。字段、来源角色、值的类型、内容和显示文本相同，且历史依据一致，才可共用一行。每条告警仍留有自己的成员顺序、原字段位置、版本和引用。相同成员的重复观察保留次数，唯一差异单列。<a href="../operations/evidence/investigation-v2-incident-batches-20261214-01/README.md#为什么能从四批降到两批">首次方案</a>仅切成四批，整轮预算仍不够。合并重复表达后，原材料可装进两批，再做一次综合。原始观察、检测标签、人工陈述和历史判断分开呈现。</p>
+<p><strong>关联被分到两批怎么办？</strong> 先在全部入选成员中<a href="../../services/api/app/socai2/incident_batch_contract.py#L63">找出待核关系</a>，尽量把强关联放在一起。跨批时把两端原字段、各自引用和核对编号交给综合。只凭同名或共享地址不能下定论，缺少其他观察时保留未决。漏掉应核关系、局部反证或例外成员会被<a href="../../services/api/app/socai2/incident_batch_synthesis.py#L190">综合校验</a>拦下。</p>
+<figure class="diagram" id="fig-2" tabindex="-1">
+<figcaption><span><span class="seq">图 2</span>事件层的容量判断、分批核查与整事件综合</span><a href="#zoom-2" class="fig-open" aria-label="放大图 2">放大查看</a></figcaption>
+<a class="view" href="#zoom-2" aria-label="放大查看图 2，事件层的容量判断、分批核查与整事件综合"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1344" width="1000" height="1344" role="img" aria-label="事件层的容量判断、分批核查与整事件综合"><title>事件层的容量判断、分批核查与整事件综合</title>
+<defs>
+<marker id="tip2-blue" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#527b94"/></marker>
+<marker id="tip2-teal" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#317b74"/></marker>
+<marker id="tip2-purple" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#646392"/></marker>
+<marker id="tip2-amber" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#aa672d"/></marker>
+</defs>
+<g id="plan-2"><rect width="1000" height="1344" fill="#fff"/>
+<g data-from="A" data-to="B"><path d="M220 104H145Q131 104 131 118V232" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-blue)"/>
+<text x="168" y="172.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="A" data-to="C"><path d="M460 188V241" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+<text x="537" y="221.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">仅容量超限</text>
+</g>
+<g data-from="A" data-to="Z"><path d="M700 104H847Q861 104 861 118V230" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-amber)"/>
+<text x="795" y="86.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">来源无效或其他拦截</text>
+</g>
+<g data-from="C" data-to="D"><path d="M460 321V353" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+</g>
+<g data-from="D" data-to="X"><path d="M684 440H847Q861 440 861 454V498" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-amber)"/>
+<text x="790" y="424.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">否或无法确认</text>
+</g>
+<g data-from="D" data-to="E"><path d="M460 525V564" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+<text x="488" y="551.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="E" data-to="F"><path d="M460 644V688" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+</g>
+<g data-from="F" data-to="Y"><path d="M695 780H847Q861 780 861 794V888" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-amber)"/>
+<text x="763" y="763.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">否</text>
+</g>
+<g data-from="F" data-to="G"><path d="M460 870V901" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+<text x="488" y="893.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="B" data-to="H"><path d="M131 330V1096Q131 1110 145 1110H225" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-blue)"/>
+</g>
+<g data-from="G" data-to="H"><path d="M460 983V1025" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+</g>
+<g data-from="H" data-to="Y"><path d="M693 1110H847Q861 1110 861 1096V1000" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-amber)"/>
+<text x="768" y="1094.11" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">否</text>
+</g>
+<g data-from="H" data-to="I"><path d="M460 1193V1243" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip2-teal)"/>
+<text x="488" y="1224.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-node="A">
+<path d="M460 20L700 104L460 188L220 104Z" fill="#dfedf7" stroke="#527b94" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="460" y="96.44" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">完整单次输入合规</text><text x="460" y="125.42" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">且可执行？</text>
+</g>
+<g data-node="B">
+<rect x="22" y="234" width="218" height="96" rx="12" fill="#dfedf7" stroke="#527b94" stroke-width="1.9"/>
+<text x="131" y="274.44" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">原路径 · 一次</text><text x="131" y="303.42" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">整事件诊断</text>
+</g>
+<g data-node="C">
+<rect x="262" y="243" width="396" height="78" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="460" y="288.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">按成员分 N 批 · 合并同值，预留综合</text>
+</g>
+<g data-node="Z">
+<rect x="745" y="232" width="232" height="100" rx="12" fill="#fff1dd" stroke="#aa672d" stroke-width="1.9"/>
+<text x="861" y="274.44" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">按原规则停止 ·</text><text x="861" y="303.42" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">记录原因</text>
+</g>
+<g data-node="D">
+<path d="M460 355L684 440L460 525L236 440Z" fill="#daeee9" stroke="#317b74" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="460" y="432.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">每次都装得下且</text><text x="460" y="461.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">整轮额度足够？</text>
+</g>
+<g data-node="X">
+<rect x="745" y="500" width="232" height="100" rx="12" fill="#fff1dd" stroke="#aa672d" stroke-width="1.9"/>
+<text x="861" y="542.44" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">不发局部 · 说明</text><text x="861" y="571.42" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">限制和未核范围</text>
+</g>
+<g data-node="E">
+<rect x="263" y="566" width="394" height="78" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="460" y="611.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">逐批核查 · 只存局部记录</text>
+</g>
+<g data-node="F">
+<path d="M460 690L695 780L460 870L225 780Z" fill="#daeee9" stroke="#317b74" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="460" y="772.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">各批齐全、原件可回查、</text><text x="460" y="801.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">综合仍可执行？</text>
+</g>
+<g data-node="Y">
+<rect x="745" y="890" width="232" height="108" rx="12" fill="#fff1dd" stroke="#aa672d" stroke-width="1.9"/>
+<text x="861" y="936.44" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">保留已有记录 ·</text><text x="861" y="965.42" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">不发布新诊断</text>
+</g>
+<g data-node="G">
+<rect x="247" y="903" width="426" height="80" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="460" y="949.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">回取跨批原字段和反证 · 综合一次</text>
+</g>
+<g data-node="H">
+<path d="M460 1027L693 1110L460 1193L227 1110Z" fill="#dfedf7" stroke="#527b94" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="460" y="1102.44" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">整事件范围、依据</text><text x="460" y="1131.42" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">和时效合格？</text>
+</g>
+<g data-node="I">
+<rect x="230" y="1245" width="460" height="74" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="460" y="1288.93" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">按原规则保存诊断、覆盖与缺口</text>
+</g>
+</g>
+</svg></a>
+<details><summary>逐条读图中的流向</summary><ul><li>完整单次输入合规且可执行？ <span>→ 是 → </span>原路径 · 一次整事件诊断</li><li>完整单次输入合规且可执行？ <span>→ 仅容量超限 → </span>按成员分 N 批 · 合并同值，预留综合</li><li>完整单次输入合规且可执行？ <span>→ 来源无效或其他拦截 → </span>按原规则停止 · 记录原因</li><li>按成员分 N 批 · 合并同值，预留综合 <span>→ </span>每次都装得下且整轮额度足够？</li><li>每次都装得下且整轮额度足够？ <span>→ 否或无法确认 → </span>不发局部 · 说明限制和未核范围</li><li>每次都装得下且整轮额度足够？ <span>→ 是 → </span>逐批核查 · 只存局部记录</li><li>逐批核查 · 只存局部记录 <span>→ </span>各批齐全、原件可回查、综合仍可执行？</li><li>各批齐全、原件可回查、综合仍可执行？ <span>→ 否 → </span>保留已有记录 · 不发布新诊断</li><li>各批齐全、原件可回查、综合仍可执行？ <span>→ 是 → </span>回取跨批原字段和反证 · 综合一次</li><li>原路径 · 一次整事件诊断 <span>→ </span>整事件范围、依据和时效合格？</li><li>回取跨批原字段和反证 · 综合一次 <span>→ </span>整事件范围、依据和时效合格？</li><li>整事件范围、依据和时效合格？ <span>→ 否 → </span>保留已有记录 · 不发布新诊断</li><li>整事件范围、依据和时效合格？ <span>→ 是 → </span>按原规则保存诊断、覆盖与缺口</li></ul></details>
+</figure>
+<div class="table-wrap table-1"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">谁做、要回答什么</th>
+<th scope="col">必须看到什么</th>
+<th scope="col">输出和验收</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">程序预检，整轮做得完吗</th>
+<td data-col="必须看到什么">每名冻结入选成员完整归入一个主批，关联上下文可共用。逐次核正文、转义后编码、来源、准备字节、模板、输入及输出预留。综合按局部输出和必要原字段的保守上界预留</td>
+<td data-col="输出和验收">列明每次目的、范围、预计消耗及去向。扣除已用后，余量须覆盖 N+1 次调用、令牌和绝对截止时间。单个完整成员或综合超限即停，不硬拆、不删反证</td>
+</tr>
+<tr>
+<th scope="row">局部模型，本批有哪些事实和例外</th>
+<td data-col="必须看到什么">本批完整成员的原观察、时间、对象和行为。检测标签、有效分诊、人工陈述和查询结果按角色对照</td>
+<td data-col="输出和验收">逐成员返回判断、核查状态、支持与反证引用、例外标记、缺口和跨批待核方向。只交综合，不发布局部诊断</td>
+</tr>
+<tr>
+<th scope="row">综合模型，共同解释能覆盖谁</th>
+<td data-col="必须看到什么">各批原判断及覆盖表。程序按原版取回跨批关系两端、关键支持、反证与例外，发送前再核实际容量和余量</td>
+<td data-col="输出和验收">说明关系、影响范围、分歧及未决项。核三类覆盖、引用和时效。分批路径缺批、入选成员有未覆盖或综合未通过时，只保留记录，不发布新诊断</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>两次超限的原因不同。</strong> 原 40 条触发消息字符保护，<a href="../operations/evidence/investigation-v2-incident-batches-20261214-01/README.md#入口复验">此前事件分批验收的 Kafka 入口</a>触发单次上下文限制。两次验收的事件模型均使用回答替身，后一次的告警分诊和外部查询也使用替身。</p>
+<div class="table-wrap table-2"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">验证范围</th>
+<th scope="col">做了什么</th>
+<th scope="col">能确认什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">前次事件分批，40 条从 Kafka 到 C1</th>
+<td data-col="做了什么">Fusion 将同一事件的 40 条成员写入 PostgreSQL。40 个首次分诊任务完成后，真实分词器测得事件单次请求超过上下文</td>
+<td data-col="能确认什么">2 次局部核查和 1 次综合覆盖 40 条。人工升级后调查的材料冻结阶段 C1 读到同一事件诊断、40 条成员范围与证据，未继续执行 Case 分析</td>
+</tr>
+<tr>
+<th scope="row">原 40 条冻结成员告警</th>
+<td data-col="做了什么">分别使用冻结时和当前的输入模板，以本地真实分词器计量。两种模板都按仓内 8 次预算规划</td>
+<td data-col="能确认什么">均完成 2 次局部核查和 1 次综合，两批覆盖全部 40 条。批数由材料和预算决定，不能按 40 条固定对半切</td>
+</tr>
+<tr>
+<th scope="row">独立 PostgreSQL，3 条成员告警</th>
+<td data-col="做了什么">用受控计量器和模型替身验证诊断保存与 C1 读取。另用旧上限 2 次做对照</td>
+<td data-col="能确认什么">合格综合可以进入 C1。旧额度不足以完成两批加一次综合，首批就不发</td>
+</tr>
+<tr>
+<th scope="row">局部失败或执行中更正</th>
+<td data-col="做了什么">在独立库分别检查局部失败、同身份材料在执行中换版</td>
+<td data-col="能确认什么">局部失败不发布新诊断。材料更正后，旧轮结果不能作为新版的当前依据</td>
+</tr>
+</tbody>
+</table></div>
+<p class="marked current"><strong>验证边界。</strong> <a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L29">仓内策略调整</a>只把事件的 <code>max_model_calls</code> 从 2 调至 8，<a href="../operations/evidence/investigation-v2-event-budget-20261214-01/07-policy.md">旧冻结仍为 2</a>。原失败轮未重派。上述复验说明事件分批和调查材料读取可用，本批 32 条在事件和整案分组预检均未通过。事件分批、整案分组及同题多包的真实生成仍需各自核验。</p>
+<p><a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/03-incidents.md#p1-事件容量的实施与接口">事件分批接口</a> · <a href="v2-event-case-compression.md">事件、在办调查与续案的压缩方案</a></p>
+<h2 id="三进入-case-后什么变化值得再查">三、进入 Case 后，什么变化值得再查</h2>
+<p>以下是独立场景。<strong>首次升级</strong>由人选择事件和调查目标，服务保存提出人和命题，首轮输入成功绑定时登记原题。<strong>已有在办案</strong>按实际接收的变化选回原题。接收案满额后的续案另见第四节。</p>
+<div class="table-wrap table-3"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">场景与起点</th>
+<th scope="col">谁触发、读什么</th>
+<th scope="col">前后变化与直接验收</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">新告警进入已有事件，原题已有正式答复</th>
+<td data-col="谁触发、读什么"><a href="../operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md">旧配置自然周期实测</a>先重诊、再入案。新版<a href="../operations/evidence/investigation-v2-activity-20261214-01/README.md#分层核验">隔离库已核</a>当前诊断未完成时先收成员，随后独立判断是否分析</td>
+<td data-col="前后变化与直接验收">仅归入事件时旧答仍限原范围。实际入案且影响原题时暂停旧答，等候期间可读历史版。有效调查产生候选后，须人确认才形成新答。无受影响题不额外核题</td>
+</tr>
+<tr>
+<th scope="row">没有新告警，分析员新增一道待查题</th>
+<td data-col="谁触发、读什么">从目录选题，写具体问题或方向。现有登记还需填下一步。下一版可省，保存只登记。可点「立即调查」或等原周期到点，二者共用一次受理</td>
+<td data-col="前后变化与直接验收">从未答到已受理，再到待确认候选或明确缺口。核同案、同题版、材料与已查范围，同一输入只受理一次。已查位置不变不循环空跑。原登记已验，无新警双入口待实现和实测</td>
+</tr>
+<tr>
+<th scope="row">没有新告警，只对旧题或整案写回应</th>
+<td data-col="谁触发、读什么">服务保存原话、作者、时间和所回应的版本。只有回应时，保存及到期均不启动模型</td>
+<td data-col="前后变化与直接验收">正式判断和题答不变。下一次因新材料、新问题或人工发起调查时才自动参考相关回应。保存已验，到期零调用仅在隔离库核过，真实下轮取材待验</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>同一轮如何用固定问题。</strong> 以“共同解释能否覆盖全案”为例，下轮仍核原命题，先查上次覆盖到哪里，再用新旧原件检验新增例外。旧答只解释当时的判断。人选定有效原题时优先沿用，否则按冻结的待核清单选题。选不到题不退回首题，也不额外生成。</p>
+<ol>
+<li><strong>准备与初判。</strong> C1 固定成员、材料版、原题、相关回应和用量计划，留足 C6。C2 补背景，C3 用本轮材料提出整案解释与疑点。C4 按需补查，C5 建图，随后提交 <code>C4.routing</code>。</li>
+<li><strong>逐题核查。</strong> 取本题必要观察、旧答、变化及反证。单包能容纳就核一次，放不下才按题分包并综合。按任务保存候选或未核原因。<strong>事件分批判断共同活动，题级分包回答案内命题</strong>，两者须分别取得实证。</li>
+<li><strong>整案收尾。</strong> C6 读取整案材料、初判及实际补证。题级交给 C6 的是已用额度，候选正文不进入 C6。原轮统一计入实际生成次数、令牌和时限，插件单独计量。题级候选、整案交付、正式答复与采用分别查回。</li>
+</ol>
+<h2 id="四同一事件涌入大量同类告警case-超出上下文怎么办"><span id="case-capacity"></span>四、同一事件涌入大量同类告警，Case 超出上下文怎么办</h2>
+<p><strong>先区分材料放在哪里、模型能看多少。</strong> 同一事件可以关联多宗前后相接的 Case，一宗 Case 也可能需要多次模型调用。这三个限制各管一件事。</p>
+<div class="table-wrap table-4"><table><colgroup><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">层次</th>
+<th scope="col">现在装不下时怎样处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">事件诊断目录</th>
+<td data-col="现在装不下时怎样处理">事件配置了活动策略且超过名额时优先选例外，其余情况按最近关联顺序。调查独立读取本案成员，不拿事件入选名单裁剪本案</td>
+</tr>
+<tr>
+<th scope="row">Case 接收容量</th>
+<td data-col="现在装不下时怎样处理"><a href="../../deploy/local-investigation/case-allocation.json#L2">仓内本机配置</a>为每案 100 条。在办案接收新增告警时跳过已有和排除的成员，超出名额的由<a href="../../services/api/app/socai2/case_allocation.py#L174">续案</a>承接。前案答复不能直接覆盖续案。<a href="../../services/api/app/socai2/case_opening_goal.py#L68">带目标首次升案</a>要求只建一案，超限需拆案时会拒绝本次创建</td>
+</tr>
+<tr>
+<th scope="row">单次模型上下文</th>
+<td data-col="现在装不下时怎样处理"><a href="../../deploy/local-investigation/investigation-policy-case-v1.toml#L48">仓内策略</a>默认 65,536 个令牌，<a href="../operations/evidence/investigation-v2-continuity-20261214-03/README.md">本机新调查</a>单次为 81,920，还要容纳指令、输出和安全余量。同案即使不到 100 条也可能超限。单次装不下不会因此建立续案</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>整案怎么压缩？</strong> C1 按本案实际成员冻结版本。显式启用活动策略后，C3 初判和 C6 综合分别按各自选入的字段<a href="../../services/api/app/socai2/case_activity_projection.py#L153">合并重复表达</a>。同来源、时窗、范围、动作和结果下，角色、字段路径、类型、值和文字均一致，且字符数与编码字节都能减少时才共用一行。每个成员保留独立引用，例外、反证、人工陈述和无法可靠归类的材料分列。旧轮和未配置策略的调查沿用原视图。</p>
+<p><strong>续案能看到什么？</strong> 同批先填满原案并暂停受影响的旧答，再为新续案<a href="../../services/api/app/socai2/case_successor_handoff.py#L173">冻结前案参考</a>。C1 按交接时点读取。题答、已采用的判断与理由、人工回应、未结事项及可用活动趋势只供参考，不产生本案证据引用，不继承分派、已核范围或结论。旧续案没有快照就留空。前案后续变化不回写本次快照。<a href="../../services/api/app/socai2/case_allocation.py#L223">原案标记待核后再交接</a>，交接本身不依赖活动策略。</p>
+<p><strong>整案仍然放不下怎么办？</strong> C3 初判和 C6 收尾各自计量。先用本案必查材料，前案参考按余量选入。原请求能发就只调一次。已启用活动策略、发送前仍超限时，按本案冻结的活动和完整成员分组。所有局部核查通过后，再调用一次综合。</p>
+<p><strong>分开后如何核对联系？</strong> 每组带回成员的关键观察、反向依据和未决项。程序取回本阶段必要材料和每条候选两端的原字段，模型逐条说明能否支持、理由和缺口。弱联系或范围不明须保留待核。少一组、少一端或漏反向依据，均不能作为本阶段完整判断。</p>
+<p><strong>预算不足会怎样？</strong> 先为所有组、综合和必要收尾留足额度。两组加综合需要三次，若收尾只剩两次就停止并记录缺口。分组原答随轮次可回查，不能直接成为正式题答。单题分包和续案仍分别按原题容量和成员名额处理。</p>
+<p><strong>综合请求怎样省空间？</strong> <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/05-sources.md">引用编号集合</a>完全相同时共用定义，严格包含时用较小集合加差集。直接观察、一般依据、全部可见来源仍各受原限制。分组前后不增加可引用编号。</p>
+<p><strong>怎样保留不同结果？</strong> <a href="../operations/evidence/investigation-v2-followthrough-20261214-01/06.md#不同结果的对照与原件读回">同一活动的不同结果</a>按冻结版本和角色分别选代表。综合时带原字段、值、编号和角色，完整成员索引留在原轮。代表仅供对照，来源标签不能充当支持或反向依据。无法核对时记缺口。</p>
+<h3 id="四批材料分别走到了哪里"><span id="三批材料分别走到了哪里">四批材料分别走到了哪里</span></h3>
+<p>下图的数字是单次准入所需令牌，包含输出和安全预留。图中均为旧窗口 65,536 的记录。5 条的 C6 收到实配模型返回。32 条的 C6 未发，另列修后复算。容量分组中单列的成员与结果例外是两条不同的告警。40 条和 42 条均为受控生成。</p>
+<figure id="case-group-runs" class="diagram capacity-map" aria-labelledby="capacity-caption">
+<figcaption id="capacity-caption">按 C6 实际所需容量选择路径 · 窗口 65,536 令牌</figcaption>
+<div class="runline run-incomplete"><strong>本机 5 条<small>实配生成</small></strong><span>单次 C6<small>需要 31,742</small></span><span>原答未闭合<small>8 项有效，12 项缺口</small></span><b>整案执行失败<small>无当前判断</small></b></div>
+<div class="runline run-incomplete"><strong>本机 32 条<small>原轮</small></strong><span>整包需 102,306<small>改走分组预检</small></span><span>综合预留 75,255<small>超限，局部与综合未发</small></span><b>整案执行失败<small>系统不确定判断</small></b></div>
+<div class="runline"><strong>同批 32 条<small>修后仅复算</small></strong><span>整包需 73,487<small>仍须分组</small></span><span>分 31 条与 1 条<small>综合预留 61,326</small></span><b>容量足够<small>未发起新生成</small></b></div>
+<div class="runline"><strong>隔离 40 条<small>受控生成</small></strong><span>共享前需 67,508<small>超过单次窗口</small></span><span>共享后需 65,516<small>余 20</small></span><b>单次完成<small>未触发分组</small></b></div>
+<div class="runline"><strong>隔离 42 条<small>受控生成</small></strong><span>整包需 68,038<small>超限，未发原包</small></span><span>分 41 条与 1 条<small>先为综合预留 64,770</small></span><b>综合需 38,370<small>两种结果仅作对照<br>C6 完整，整案部分交付</small></b></div>
+</figure>
+<p><a href="../operations/evidence/investigation-v2-followthrough-20261214-01/06.md#不同结果的对照与原件读回">42 条最终受控轮</a>共用 5 次调查调用，分别是 C3、单包核题、两次局部和一次综合。程序核到 2 条跨组联系的两端原观察，保留 1 条待核例外。整案判断获采用，背景等缺口仍在。</p>
+<p><a href="v2-event-case-compression.md#共享字段后整案仍超限">整案分组流程</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/05.md">两端原件与反向依据核查</a> · <a href="../operations/evidence/investigation-v2-groups-live-20261214-01/README.md">上批执行记录</a></p>
+<p><strong>连续扫描举例。</strong> <a href="../operations/evidence/investigation-v2-case-memory-20261214-01/README.md">120 选 100 的离线检查</a>中，最早一条低危告警更正后出现唯一不同结果，优先保留，20 条在目录外。隔离数据库另用 4 选 2 验目录、用 5 条成员验整案压缩。两阶段消息均缩短，唯一例外与各成员的原件引用仍可查。不能由此推算准确率或费用。</p>
+<p><strong>单题现状。</strong> <a href="../../deploy/local-investigation/investigation-memory-context.json#L2">取材包</a>按 32 KiB 的编码字节规划。先试一包，超限后按题、材料顺序和剩余容量装包。单个成员仍放不下才沿字段边界拆。必查字段本身放不下就记缺口，不发本题分析。每次发送仍须检查消息长度、令牌、时间和本轮剩余额度。</p>
+<p><strong>六次额度怎样用。</strong> 假设 C3 已用 1 次，按仓内策略给 C6 预留 2 次，题级最多剩 3 次，可规划两包各核一次、再综合一次。若另一次深入分析已用掉 1 次，剩下 2 次做不完整题，首包就不发。预留量与实际调用量分别记录。</p>
+<p><strong>关联告警拆开会有影响。</strong> 目前同题多包会综合，<a href="../../services/api/app/socai2/investigation_batch_projection.py#L456">校验</a>要求每条关系引用至少两包，合起来覆盖所有包。但首包与中间包、中间包与末包都比较过，仍可能漏掉最关键的首包与末包。题级综合另有压缩规则，见第五节。</p>
+<h3 id="建议让问题和关联决定分包">建议让问题和关联决定分包</h3>
+<p>以下为下一版提议。第一步只共享可逆的重复表达。相似告警本身不能证明同一行为。例外、未知和反证始终单列。</p>
+<figure class="diagram" id="fig-3" tabindex="-1">
+<figcaption><span><span class="seq">图 3</span>提案 · Case 大量同类告警的按题核查与关联分包</span><a href="#zoom-3" class="fig-open" aria-label="放大图 3">放大查看</a></figcaption>
+<a class="view" href="#zoom-3" aria-label="放大查看图 3，提案 · Case 大量同类告警的按题核查与关联分包"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1506" width="1120" height="1506" role="img" aria-label="提案 · Case 大量同类告警的按题核查与关联分包"><title>提案 · Case 大量同类告警的按题核查与关联分包</title>
+<defs>
+<marker id="tip3-blue" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#527b94"/></marker>
+<marker id="tip3-teal" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#317b74"/></marker>
+<marker id="tip3-purple" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#646392"/></marker>
+<marker id="tip3-amber" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="11" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L12 6L0 12L2.6 6Z" fill="#aa672d"/></marker>
+</defs>
+<g id="plan-3"><rect width="1120" height="1506" fill="#fff"/>
+<g data-from="A" data-to="B"><path d="M492 84V119" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-blue)"/>
+</g>
+<g data-from="B" data-to="C"><path d="M492 187V220" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-blue)"/>
+</g>
+<g data-from="C" data-to="D"><path d="M492 288V318" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-blue)"/>
+</g>
+<g data-from="D" data-to="E"><path d="M260 397H153Q139 397 139 411V507" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-blue)"/>
+<text x="175" y="462.105" text-anchor="middle" fill="#285b78" font-size="18.5" font-weight="540">能</text>
+</g>
+<g data-from="D" data-to="F"><path d="M492 474V518" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+<text x="533" y="503.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">不能</text>
+</g>
+<g data-from="F" data-to="G"><path d="M492 590V625" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+</g>
+<g data-from="G" data-to="H"><path d="M492 777V817" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+<text x="522" y="804.105" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="H" data-to="I"><path d="M492 887V922" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+</g>
+<g data-from="I" data-to="S"><path d="M492 1084V1121" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+<text x="522" y="1109.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="S" data-to="J"><path d="M492 1191V1222" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+</g>
+<g data-from="E" data-to="J"><path d="M139 601V1284Q139 1298 153 1298H270" fill="none" stroke="#527b94" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-blue)"/>
+</g>
+<g data-from="J" data-to="K"><path d="M492 1372V1412" fill="none" stroke="#317b74" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-teal)"/>
+<text x="522" y="1399.11" text-anchor="middle" fill="#0d635b" font-size="18.5" font-weight="540">是</text>
+</g>
+<g data-from="G" data-to="L"><path d="M717 702H952Q966 702 966 716V938" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-amber)"/>
+<text x="805" y="687.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">否</text>
+</g>
+<g data-from="I" data-to="L"><path d="M730 1004H838" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-amber)"/>
+<text x="784" y="988.105" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">缺项或超限</text>
+</g>
+<g data-from="J" data-to="L"><path d="M712 1298H952Q966 1298 966 1284V1070" fill="none" stroke="#aa672d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#tip3-amber)"/>
+<text x="805" y="1282.11" text-anchor="middle" fill="#8c5019" font-size="18.5" font-weight="540">否</text>
+</g>
+<g data-node="A">
+<rect x="262" y="20" width="460" height="64" rx="12" fill="#dfedf7" stroke="#527b94" stroke-width="1.9"/>
+<text x="492" y="58.93" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">固定本题、适用范围和原件版本</text>
+</g>
+<g data-node="B">
+<rect x="213" y="121" width="558" height="66" rx="12" fill="#ffffff" stroke="#527b94" stroke-width="1.9"/>
+<text x="492" y="160.765" text-anchor="middle" fill="#285b78" font-size="20.5" font-weight="580">归并重复观察 · 保留每个对象、时间和原引用</text>
+</g>
+<g data-node="C">
+<rect x="217" y="222" width="550" height="66" rx="12" fill="#ffffff" stroke="#527b94" stroke-width="1.9"/>
+<text x="492" y="261.765" text-anchor="middle" fill="#285b78" font-size="20.5" font-weight="580">单列例外与反证 · 列出需核对的关系两端</text>
+</g>
+<g data-node="D">
+<path d="M492 320L724 397L492 474L260 397Z" fill="#dfedf7" stroke="#527b94" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="492" y="389.44" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">本题必要材料能</text><text x="492" y="418.42" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">放进一包吗？</text>
+</g>
+<g data-node="E">
+<rect x="31" y="509" width="216" height="92" rx="12" fill="#dfedf7" stroke="#527b94" stroke-width="1.9"/>
+<text x="139" y="547.44" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">一次核查本题</text><text x="139" y="576.42" text-anchor="middle" fill="#285b78" font-size="21" font-weight="650">及每条关系</text>
+</g>
+<g data-node="F">
+<rect x="285" y="520" width="414" height="70" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="492" y="561.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">按题和关联分包 · 相关成员优先同包</text>
+</g>
+<g data-node="G">
+<path d="M492 627L717 702L492 777L267 702Z" fill="#daeee9" stroke="#317b74" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="492" y="694.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">局部和综合均有</text><text x="492" y="723.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">容量与额度？</text>
+</g>
+<g data-node="H">
+<rect x="285" y="819" width="414" height="68" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="492" y="859.765" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">逐包核查 · 保存依据、分歧和缺口</text>
+</g>
+<g data-node="I">
+<path d="M492 924L730 1004L492 1084L254 1004Z" fill="#daeee9" stroke="#317b74" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="492" y="996.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">两端原字段与反证已取回</text><text x="492" y="1025.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">且综合仍装得下？</text>
+</g>
+<g data-node="S">
+<rect x="267" y="1123" width="450" height="68" rx="12" fill="#ffffff" stroke="#317b74" stroke-width="1.9"/>
+<text x="492" y="1163.77" text-anchor="middle" fill="#0d635b" font-size="20.5" font-weight="580">同题综合 · 逐项说明联系、例外和分歧</text>
+</g>
+<g data-node="J">
+<path d="M492 1224L712 1298L492 1372L272 1298Z" fill="#daeee9" stroke="#317b74" stroke-width="1.9" stroke-linejoin="round"/>
+<text x="492" y="1290.44" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">已逐条核对</text><text x="492" y="1319.42" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">且可追溯？</text>
+</g>
+<g data-node="K">
+<rect x="270" y="1414" width="444" height="72" rx="12" fill="#daeee9" stroke="#317b74" stroke-width="1.9"/>
+<text x="492" y="1456.93" text-anchor="middle" fill="#0d635b" font-size="21" font-weight="650">保存候选 · 可为未决 · 人工确认</text>
+</g>
+<g data-node="L">
+<rect x="840" y="940" width="252" height="128" rx="12" fill="#fff1dd" stroke="#aa672d" stroke-width="1.9"/>
+<text x="966" y="996.44" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">列明未核的关系与原因 ·</text><text x="966" y="1025.42" text-anchor="middle" fill="#8c5019" font-size="21" font-weight="650">保留已有记录</text>
+</g>
+</g>
+</svg></a>
+<details><summary>逐条读图中的流向</summary><ul><li>固定本题、适用范围和原件版本 <span>→ </span>归并重复观察 · 保留每个对象、时间和原引用</li><li>归并重复观察 · 保留每个对象、时间和原引用 <span>→ </span>单列例外与反证 · 列出需核对的关系两端</li><li>单列例外与反证 · 列出需核对的关系两端 <span>→ </span>本题必要材料能放进一包吗？</li><li>本题必要材料能放进一包吗？ <span>→ 能 → </span>一次核查本题及每条关系</li><li>本题必要材料能放进一包吗？ <span>→ 不能 → </span>按题和关联分包 · 相关成员优先同包</li><li>按题和关联分包 · 相关成员优先同包 <span>→ </span>局部和综合均有容量与额度？</li><li>局部和综合均有容量与额度？ <span>→ 是 → </span>逐包核查 · 保存依据、分歧和缺口</li><li>逐包核查 · 保存依据、分歧和缺口 <span>→ </span>两端原字段与反证已取回且综合仍装得下？</li><li>两端原字段与反证已取回且综合仍装得下？ <span>→ 是 → </span>同题综合 · 逐项说明联系、例外和分歧</li><li>同题综合 · 逐项说明联系、例外和分歧 <span>→ </span>已逐条核对且可追溯？</li><li>一次核查本题及每条关系 <span>→ </span>已逐条核对且可追溯？</li><li>已逐条核对且可追溯？ <span>→ 是 → </span>保存候选 · 可为未决 · 人工确认</li><li>局部和综合均有容量与额度？ <span>→ 否 → </span>列明未核的关系与原因 · 保留已有记录</li><li>两端原字段与反证已取回且综合仍装得下？ <span>→ 缺项或超限 → </span>列明未核的关系与原因 · 保留已有记录</li><li>已逐条核对且可追溯？ <span>→ 否 → </span>列明未核的关系与原因 · 保留已有记录</li></ul></details>
+</figure>
+<p><strong>用同一场扫描看三次变化。</strong> 以下是设计示意，原题始终是“这些观察能否由同一次扫描解释”。</p>
+<ol>
+<li><strong>重复观察增多。</strong> 多个对象出现同样的扫描特征。相同字段只展示一次，各自对象、时间、次数依据和原件仍可逐条展开。缺少次数依据时保留未知。</li>
+<li><strong>末包出现例外。</strong> 一条观察的时间或行为与前面的解释冲突。综合必须调回首包和末包的对应字段，逐条判断关联成立、只覆盖部分对象或仍未决。缺任一端、漏掉反证或综合仍超限时，列出未核项和下一步，不能用多数意见作答。</li>
+<li><strong>后来更正例外。</strong> 沿旧题依赖找出受影响的关系，保留前答、旧版原件和当时的判断理由。新一轮用更正后的字段复查，重新综合并提交候选，待人确认。能回看每一版，才可解释为什么改答。</li>
+</ol>
+<p>详细分工见<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/05-cases.md#L54">整案选材和压缩，第 4 节</a>与<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/batch-analysis.md#case-分层与跨批关联">题级跨包关联</a>。</p>
+<h2 id="五记忆怎么保留怎么压缩">五、记忆怎么保留，怎么压缩</h2>
+<ul>
+<li><strong>区分三种进度。</strong> 已接收看实际归属与<a href="../../services/api/app/socai2/investigation_activity_store.py#L111">活动快照</a>，已处理看<a href="../../services/api/app/socai2/investigation_activity_trigger_store.py#L84">上一次完成尝试冻结的输入</a>，实际已核看原轮证据、交付缺口与题答版本。活动记录可按成员和材料版展开，告警数与去重对象数都不能推成独立行为次数。失败或未知不会推进上次完成位置。</li>
+<li><strong>保留原版。</strong> 原件和材料路径、来源角色、题号与适用范围、正式答复、正反依据、缺口、确认人及前后版本均可回查。登记 → 首答 → 暂停 → 复答是同一题的四个时点。候选与回应单独保留，不推进正式题答。原件不可取时明确无法复验。</li>
+<li><strong>只压缩本轮表达。</strong> 目前题级综合可省去无依赖、未被引用且非新增待核的一般背景原值，保留定位。未拆分、非新增待核的成员，只有同题同版、整组支持性观察的路径、类型、原值、角色、用途和方向全同，且确实节省空间，才共享原值。各成员、时间、理由和原引用仍分别保留。反证、例外、未知与新变化独列。</li>
+<li><strong>回查关系。</strong> 现有工件可按分析号和步骤号查计划、局部答复、综合实际引用和候选或原因，再按原包、成员、材料版及字段路径展开。仍缺逐条核清的关系清单。下一版拟把两端、唯一反证、核查结果和未核原因随题版保存。临时排序缓存可重建，原件和前版判断保留。</li>
+<li><strong>按来源取用。</strong> 整案回应供相关 C3、C6 参考，题目回应只给对应题及相关整案分析。保留当时归属，标明人工陈述。跨案检索按配置启用，排除本案成员，回同租户原库核版本和适用性。两者均不占本案直接证据。<a href="../operations/evidence/investigation-v2-history-live-20261213-01/07-run.md">另一案已核历史参考进入实际请求</a>，检索有截断，整案部分交付。</li>
+</ul>
+<h2 id="六war-room-如何让人核对变化">六、War Room 如何让人核对变化</h2>
+<p>从「协作与跟进 → War Room → 整案进展」进入。后台保存后，页面重读同一案件，历史回看按原轮或记忆序号定位。 本轮沿用原有入案、题答和版本入口。活动快照、等待期限和跳过原因保留在后台，本步没有新增页面字段。</p>
+<div class="table-wrap table-5"><table><colgroup><col/><col/><col/></colgroup>
+<thead>
+<tr>
+<th scope="col">首屏</th>
+<th scope="col">自动读回</th>
+<th scope="col">人要做的事</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">当前判断</th>
+<td data-col="自动读回">按已生效版本显示来源。已有人工判断时，后续 AI 结果及差异另列</td>
+<td data-col="人要做的事">点「复核判断」，可仅作回应，或填判定、正文与修改理由另存人工版。从人工版切到合格的新 AI 结果须明确采用</td>
+</tr>
+<tr>
+<th scope="row">最新进展</th>
+<td data-col="自动读回">看已入案变化、最近调查的结果与交付缺口</td>
+<td data-col="人要做的事">回原轮核实际使用的材料。只有执行记录时不补造发现</td>
+</tr>
+<tr>
+<th scope="row">主要疑点</th>
+<td data-col="自动读回">区分未答、旧答暂停和待确认候选。已确认的未决答复仍有跟进事项</td>
+<td data-col="人要做的事">点原题看前后对比和依据，明确确认才产生正式答复。确认单题不改整案判断</td>
+</tr>
+<tr>
+<th scope="row">下一步</th>
+<td data-col="自动读回">题目建议与实际任务、分派、反馈分列。逐题调查还应显示已查范围与缺口</td>
+<td data-col="人要做的事">可分派、改派、清空或回应。无查询入口、未查、查空、失败、结果未知分列，均不能据此排除风险</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>核到哪里。</strong> <a href="../operations/evidence/investigation-war-room-review-20261213-01/02-live.md">本人保存人工判断</a>及<a href="../operations/evidence/investigation-war-room-review-20261213-01/08.md">前后版回看</a>已验。后续真实 AI 到来时能否保护人工版、对照和显式采用，跨人协作及无新警查题仍待现场验证。真实模型的事件分批、整案分组和 R4 题级多包也各自待验，原失败保留。</p>
+<p>相关分层设计见<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/task-memory.md#人工回应和待查新题如何进入原轮">任务与记忆</a>、<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/war-room-product.md#本版已定的人工研判与主动调查">War Room 办理</a>。实际进度以<a href="../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/implementation-plan.md">原实施计划</a>及<a href="../../openspec/changes/complete-socai2-investigation-chain/tasks.md#当前范围与顺序">原任务表</a>为准。</p>
+
+<footer class="back"><a href="#top">返回目录 ↑</a></footer>
+</main>
+</div>
+<div class="large" id="zoom-1" role="region" tabindex="-1" aria-label="图 1 放大视图">
+<div class="readerbar"><strong>图 1　前后端分层与数据方向 · 新版路径需显式选择活动策略</strong><a href="#fig-1">返回原图</a></div>
+<div class="pan" tabindex="0" aria-label="可横向和纵向滚动查看"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1636" width="1080" height="1636" role="img" aria-label="前后端分层与数据方向 · 新版路径需显式选择活动策略"><use href="#plan-1"/></svg></div>
+</div><div class="large" id="zoom-2" role="region" tabindex="-1" aria-label="图 2 放大视图">
+<div class="readerbar"><strong>图 2　事件层的容量判断、分批核查与整事件综合</strong><a href="#fig-2">返回原图</a></div>
+<div class="pan" tabindex="0" aria-label="可横向和纵向滚动查看"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1344" width="1000" height="1344" role="img" aria-label="事件层的容量判断、分批核查与整事件综合"><use href="#plan-2"/></svg></div>
+</div><div class="large" id="zoom-3" role="region" tabindex="-1" aria-label="图 3 放大视图">
+<div class="readerbar"><strong>图 3　提案 · Case 大量同类告警的按题核查与关联分包</strong><a href="#fig-3">返回原图</a></div>
+<div class="pan" tabindex="0" aria-label="可横向和纵向滚动查看"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1506" width="1120" height="1506" role="img" aria-label="提案 · Case 大量同类告警的按题核查与关联分包"><use href="#plan-3"/></svg></div>
+</div>
+</body>
+</html>

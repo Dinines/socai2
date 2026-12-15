@@ -7,6 +7,11 @@ from app.core.airgap import enforce_airgap_for_url
 from app.services import llm_health
 from app.services.llm_safety import LLMInputContract
 
+from .stage_delivery_source import (  # noqa: F401 -- public protocol readers
+    response_choices,
+    response_content_path,
+)
+
 DEEPSEEK_PROTOCOL = "deepseek_responses"
 DEEPSEEK_BASE = "https://api.deepseek.com"
 SCHEMA_PROFILES = {"standard", "vllm_grammar_v1"}
@@ -137,35 +142,3 @@ async def complete_deepseek(config, body, timeout):
         raise
     llm_health.record_success()
     return result  # Keep the original provider object, including usage and status.
-
-
-def response_choices(payload):
-    """Parser view only; never replace/mutate the raw response artifact."""
-    if payload.get("object") != "response":
-        return payload.get("choices")
-    output = payload.get("output")
-    if not isinstance(output, list) or any(not isinstance(item, dict) for item in output):
-        return []
-    if any(item.get("type") not in {"message", "reasoning"} for item in output):
-        return []  # No provider-side tools or hidden source retrieval are authorized.
-    messages = [item for item in output if item.get("type") == "message"]
-    if len(messages) != 1 or messages[0].get("role") != "assistant":
-        return []
-    message = messages[0]
-    content = message.get("content")
-    if not isinstance(content, list) or len(content) != 1 or not isinstance(content[0], dict):
-        return []
-    part = content[0]
-    if part.get("type") != "output_text" or not isinstance(part.get("text"), str):
-        return []
-    complete = payload.get("status") == "completed" and message.get("status") == "completed"
-    return [{"finish_reason": "stop" if complete else "incomplete",
-        "message": {"content": part["text"], "refusal": payload.get("error")}}]
-
-
-def response_content_path(payload):
-    """Original location of the already validated single text message."""
-    if payload.get("object") == "response":
-        index = next(i for i, item in enumerate(payload["output"]) if item.get("type") == "message")
-        return f"$.raw.output[{index}].content[0].text"
-    return "$.raw.choices[0].message.content"

@@ -103,6 +103,20 @@ class AnalysisTaskService(BaselineService):
             return {"task_id": row["id"], "subject_type": row["subject_type"],
                     "subject_id": row["subject_id"], "status": "accepted"}
 
+    async def investigate_question(
+        self, tenant_id, case_id, question_id, *, operation_key, expected_version, actor_id
+    ):
+        from .investigation_question_work import accept_question_work
+
+        async with self.transaction(tenant_id) as store:
+            case = await store.subject("case", case_id, lock=True)
+            task_id = await accept_question_work(
+                store, case, operation_key=operation_key, actor_id=actor_id,
+                question_id=question_id, expected_version=expected_version,
+            )
+            return {"task_id": task_id, "subject_type": "case",
+                    "subject_id": case_id, "status": "accepted"}
+
     async def read_task(self, tenant_id, subject_type, subject_id, task_id):
         async with self.transaction(tenant_id, readonly=True) as store:
             await store.subject(subject_type, subject_id)

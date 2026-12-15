@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from app.socai2 import baseline_analysis_contract as contract
+from app.socai2 import case_c3_completion
 from app.socai2.baseline_context import Context
 from app.socai2.baseline_execution_schema import (
     compact_definitions,
@@ -43,6 +44,46 @@ def expanded(schema):
             return {k: visit(v) for k, v in node.items() if k != "$defs"}
         return [visit(v) for v in node] if isinstance(node, list) else node
     return visit(schema)
+
+
+@pytest.mark.parametrize("protocol", ["chat_completions", "deepseek_responses"])
+@pytest.mark.parametrize("missing", [["conflicts"], ["followups"], ["conflicts", "followups"]])
+def test_supplement_omits_unused_definitions_without_changing_constraints(protocol, missing):
+    _, _, value, bindings, fmt, _, _ = fixture()
+    full = execution_format(fmt, bindings)
+    retained = {"path": "$.followups[0]", "kind": "item", "value": value["followups"][0]}
+    supplement = case_c3_completion.unit_format(full, {"retained_units": [retained]}, missing)
+    body = {"model": "fixture", "messages": [{"role": "user", "content": "frozen input"}],
+            "temperature": 0, "max_tokens": 3000, "response_format": supplement}
+    wire = prepare_request(SimpleNamespace(provider=protocol, schema_profile="standard"), body)
+    before = copy.deepcopy(wire)
+    compact = compact_execution_wire(wire, reachable_only=True)
+    def schema(request):
+        return (request["response_format"]["json_schema"] if "response_format" in request else request["text"]["format"])["schema"]
+    original, trimmed = schema(wire), schema(compact)
+    assert wire == before and expanded(original) == expanded(trimmed)
+    assert len(json.dumps(trimmed)) < len(json.dumps(schema(compact_execution_wire(wire))))
+    assert trimmed["required"] == missing
+    reply = {key: value[key][1:] if key == "followups" else value[key] for key in missing}
+    validator = Draft202012Validator(trimmed)
+    validator.validate(reply)
+    assert not validator.is_valid({**reply, "summary": "replacement"})
+    if "followups" in missing:
+        assert expanded(trimmed)["properties"]["followups"]["maxItems"] == expanded(full["json_schema"]["schema"])["properties"]["followups"]["maxItems"] - 1
+        bad_query = {**value["followups"][0], "binding_id": "outside-frozen-bindings"}
+        assert not validator.is_valid({**reply, "followups": [bad_query]})
+
+
+def test_supplement_uses_counts_from_reachable_definitions_only():
+    schema = {"properties": {"answer": {"$ref": "#/$defs/used"}},
+              "$defs": {"discard": {"$ref": "#/$defs/used"}, "used": {"type": "string"}}}
+    assert compact_definitions(schema, reachable_only=True) == {"properties": {"answer": {"type": "string"}}}
+    # A sibling constraint on a live reference still needs the definition.
+    schema["properties"]["answer"]["maxLength"] = 3
+    compact = compact_definitions(schema, reachable_only=True)
+    assert len(compact["$defs"]) == 1
+    assert Draft202012Validator(compact).is_valid({"answer": "yes"})
+    assert not Draft202012Validator(compact).is_valid({"answer": "long"})
 
 
 @pytest.mark.parametrize("protocol", ["chat_completions", "deepseek_responses"])

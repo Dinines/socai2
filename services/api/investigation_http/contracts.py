@@ -12,6 +12,8 @@ from app.socai2.baseline_store import (
 )
 from app.socai2.case_adoption_contracts import (
     AssessmentHistory,
+    HumanAssessmentReceipt,
+    HumanAssessmentRequest,
     ResultAdoptionPreview,
     ResultAdoptionReceipt,
     ResultAdoptionRequest,
@@ -108,6 +110,21 @@ from app.socai2.human_task_contracts import (
     TaskRevisionView,
     TaskView,
 )
+from app.socai2.investigation_reply_contracts import Reply, ReplyBody, ReplyPage
+from app.socai2.investigation_stage_report import StageReportPage
+from app.socai2.investigation_war_room import WarRoom
+from app.socai2.investigation_war_room_contracts import (
+    ActionReceipt,
+    AssignBody,
+    ConfirmBody,
+    OpenBody,
+    OpenReceipt,
+    WarRoomActions,
+)
+from app.socai2.investigation_war_room_direction_contracts import (
+    DirectionReviewBody,
+    DirectionReviewPage,
+)
 from app.socai2.list_query_contracts import (
     AlertExportQuery,
     AlertListQuery,
@@ -159,6 +176,7 @@ from app.socai2.subject_management_contracts import (
 
 __all__ = [
     "AIUnavailable",
+    "ActionReceipt",
     "Actor",
     "AlertFeedback",
     "AlertFeedbackBatch",
@@ -172,6 +190,7 @@ __all__ = [
     "ArtifactKind",
     "AskCaseAI",
     "AssessmentHistory",
+    "AssignBody",
     "AssignmentState",
     "AssociationReceipt",
     "AssociationRequest",
@@ -193,6 +212,7 @@ __all__ = [
     "CaseQueueQuery",
     "CaseSort",
     "Classification",
+    "ConfirmBody",
     "ContentView",
     "Contract",
     "CoreCaseAllocation",
@@ -203,11 +223,15 @@ __all__ = [
     "CoreRelatedCaseItem",
     "CoreRelatedCasePage",
     "Delivery",
+    "DirectionReviewBody",
+    "DirectionReviewPage",
     "DirectoryRunKind",
     "EvidencePublish",
     "ExplorationPage",
     "ExplorationQuery",
     "HistoryPage",
+    "HumanAssessmentReceipt",
+    "HumanAssessmentRequest",
     "IncidentAnalysisCoverage",
     "IncidentDetailView",
     "IncidentInputSelection",
@@ -225,8 +249,13 @@ __all__ = [
     "MoveMembers",
     "MoveReceipt",
     "MutationReceipt",
+    "OpenBody",
+    "OpenReceipt",
     "RecordPage",
     "RelatedStoryQuery",
+    "Reply",
+    "ReplyBody",
+    "ReplyPage",
     "ResultAdoptionPreview",
     "ResultAdoptionReceipt",
     "ResultAdoptionRequest",
@@ -242,6 +271,7 @@ __all__ = [
     "SortOrder",
     "StageEntry",
     "StagePage",
+    "StageReportPage",
     "StepKind",
     "StepState",
     "StoreError",
@@ -263,6 +293,8 @@ __all__ = [
     "TaskRevisionView",
     "TaskView",
     "TraceView",
+    "WarRoom",
+    "WarRoomActions",
     "WorkStatus",
 ]
 
@@ -298,8 +330,9 @@ from app.socai2.alert_review_contracts import AlertReviewPage, AlertReviewQuery
 __all__ += ["AlertReviewPage", "AlertReviewQuery"]
 
 from app.socai2.alert_host_contracts import AlertHostPage
+from app.socai2.case_question_continuation import QuestionSelection
 
-__all__ += ["AlertHostPage"]
+__all__ += ["AlertHostPage", "QuestionSelection"]
 
 from app.socai2.lake_query_contracts import (
     LakeEventView,

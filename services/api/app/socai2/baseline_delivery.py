@@ -1,6 +1,7 @@
 """C6 final synthesis and atomic report/result publication on the claimed Run."""
 import asyncio
 import hashlib
+from dataclasses import dataclass
 from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import insert, null, select, update
@@ -12,20 +13,57 @@ from . import baseline_graph_projection as graph_contract
 from .baseline_analysis import domain_block
 from .baseline_analysis_model import TenantChatGateway
 from .baseline_capacity import CAPACITY_FAILURES, capacity_failure
-from .baseline_context import reference
+from .baseline_context import Context, reference
 from .baseline_contracts import FULL_EXECUTOR_VERSIONS, Scope
-from .baseline_delivery_projection import make_publication, markdown
+from .baseline_delivery_projection import execution_gaps, make_publication, markdown
 from .baseline_enrichment import S, error
 from .baseline_followup_projection import delivery_followups
 from .baseline_model_view import blocked, field_limit
-from .baseline_reanalysis import BaselineReanalysis
 from .baseline_reasoning import ModelSteps
 from .baseline_store import RES, RM, F, R, StoreError, digest, encoded
+from .case_comparison import report_basis
+
+
+@dataclass(frozen=True)
+class FinalInputs:
+    context: Context
+    capacity_reason: str | None
+    previous: dict | None
+    prior_id: UUID | None
+    bases: list
+    graph: dict
+    comparison: dict
+    dispatch: dict | None
+    dispatch_id: UUID | None
+    execution: dict | None
+    lead: list
+
+
+def closing_error(reason, now, stage_id, model_id, model_steps):
+    if not reason:
+        return null()
+    detail = error(reason, now)
+    if model_id is not None:
+        for step in model_steps:
+            if (step["id"] == model_id and step["parent_step_id"] == stage_id
+                    and step["stage_code"] == "C6" and step["state"] == "failed"):
+                failure = step["error"] or {}
+                detail["retryable"] = (failure.get("code") == reason and failure.get("request_dispatched") is False
+                                       and failure.get("retryable") is True)
+                break
+    return detail
 
 
 class BaselineDelivery(ModelSteps):
     def __init__(self, service):
         super().__init__(service, contract.SCHEMA)
+
+    async def model_usage(self, store, case_id, run_id, model_steps):
+        calls = [*model_steps, *await self.question_charges(store, case_id, run_id)]
+        reported = all((s["usage"] or {}).get("usage_state") == "reported" for s in calls)
+        return {"model_calls": len(calls),
+                "total_tokens": sum(s["usage"]["total_tokens"] for s in calls) if reported else None,
+                "usage_state": "reported" if reported else "unknown"}
 
     async def bases(self, store, run_id):
         rows = (await store.db.execute(select(F).where(*store.where(F, F.c.run_id == run_id,
@@ -43,19 +81,13 @@ class BaselineDelivery(ModelSteps):
         return {**(latest or {}), "state": state, "graph_artifact_id": None, "delivery_state": "none"}
 
     async def comparison(self, store, run, context):
-        rid = str(run["comparison_result_id"]) if run["comparison_result_id"] else None
-        selection = (context.update_context or {}).get("comparison_context")
-        history = await store.one(select(RES.c.id).where(*store.where(RES, RES.c.case_id == run["case_id"])).limit(1))
-        # C1 only freezes selected/adopted results. A failed, unadopted prior
-        # Result still means this is not the first recorded investigation.
-        meta = {"result_id": rid, "state": "not_selected" if history else "initial",
-            "prior_scope": None, "added_alert_ids": [], "removed_alert_ids": [], "shared_alert_ids": [],
-            "limitations": ["comparison_is_between_recorded_judgments_not_independent_evidence"]}
-        if selection is not None:
-            meta["state"] = selection["state"]
-            if selection["reason_code"]:
-                meta["limitations"].append(selection["reason_code"])
+        meta, selection = report_basis(run, context)
+        rid = meta["result_id"]
         if not rid:
+            if selection is None:
+                # Older manual Runs did not freeze a predecessor decision.
+                history = await store.one(select(RES.c.id).where(*store.where(RES, RES.c.case_id == run["case_id"])).limit(1))
+                meta["state"] = "not_selected" if history else "initial"
             return meta, []
         meta["state"] = "unavailable"
         prior = context.prior_results.get(rid)
@@ -85,6 +117,57 @@ class BaselineDelivery(ModelSteps):
             "source": {"ref": ref, "alert_ids": sorted(current & old)}}
         return meta, [candidate]
 
+    async def final_inputs(self, store, run):
+        """Read the same closed C4 routing and actual C3 output for both paths."""
+        case_id, run_id = run["case_id"], run["id"]
+        context = await store.read_context(case_id, run_id)
+        from .case_model_boundary import selected_profile
+        selected_profile(context)
+        steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)))).mappings().all()
+        capacity_reason = capacity_failure(steps) if context.query_preparation is not None else None
+        dispatch_step = next((s for s in steps if s["stage_code"] == "C4.routing" and s["state"] == "completed"), None)
+        if run["executor_version"] in FULL_EXECUTOR_VERSIONS and not dispatch_step:
+            raise StoreError("full_executor_followups_not_settled")
+        dispatch = await self.read_artifact(store, run_id, dispatch_step["output_artifact_id"]) if dispatch_step else None
+        initial_plan = await self.read_artifact(store, run_id, UUID(dispatch["initial_analysis_artifact_id"])) if dispatch else None
+        execution, planned = delivery_followups(dispatch, initial_plan)
+        if not any(s["stage_code"] == "C2" and s["state"] == "completed" for s in steps) or not any(
+                s["stage_code"] == "C3" and s["kind"] == "stage" for s in steps):
+            raise StoreError("final_delivery_prerequisites_missing")
+        successful = [s for s in steps if s["kind"] == "stage" and s["stage_code"] in {"C3", "C3.reanalysis"}
+            and s["state"] == "completed"]
+        previous_step = max(successful, key=lambda s: s["seq"]) if successful else None
+        previous = await self.read_artifact(store, run_id, previous_step["output_artifact_id"]) if previous_step else None
+        bases = await self.bases(store, run_id)
+        graph = self.current_graph(bases)
+        if graph["graph_artifact_id"]:
+            await self.read_artifact(store, run_id, UUID(graph["graph_artifact_id"]))
+        comparison, lead = await self.comparison(store, run, context)
+        return FinalInputs(context, capacity_reason, previous, previous_step["output_artifact_id"] if previous_step else None,
+                           bases, graph, comparison, dispatch, dispatch_step["output_artifact_id"] if dispatch_step else None,
+                           execution, [*lead, *planned])
+
+    async def final_view(self, tenant, case_id, run_id, inputs, *, frozen_only=False):
+        from .case_followup_loader import final
+        from .case_history_references import project_history
+        from .citation_quality import new_review
+
+        extra = {"round": "final_delivery", "comparison": inputs.comparison}
+        if inputs.previous is None:
+            extra["preliminary_analysis"] = {"state": "unavailable", "reason": "no_accepted_main_analysis"}
+        extra["followup_execution"] = inputs.execution
+        prepared = await final(self, tenant, case_id, run_id, inputs.previous, inputs.prior_id,
+                               inputs.bases, extra, inputs.lead, frozen_only=frozen_only)
+        if inputs.dispatch_id:
+            prepared["input_artifact_ids"] = list(dict.fromkeys([*prepared["input_artifact_ids"],
+                inputs.dispatch["initial_analysis_artifact_id"], str(inputs.dispatch_id)]))
+        prepared["followup_dispatch"] = inputs.dispatch
+        prepared["citation_review"] = new_review()
+        project_history("C6", prepared, inputs.context)
+        from .case_history_view import prepare_reference
+        prepare_reference("C6", prepared, inputs.context)
+        return prepared
+
     async def execute(self, tenant_id, case_id, run_id, gateway=None):
         gateway = gateway or TenantChatGateway()
         # C5 is optional and already settled by the full executor. Do not retry
@@ -100,70 +183,45 @@ class BaselineDelivery(ModelSteps):
             if run["state"] != "running":
                 raise StoreError("baseline_not_running")
             await self.idle(store, run_id)
-            context = await store.read_context(case_id, run_id)
-            from .case_model_boundary import selected_profile
-            selected_profile(context)
-            steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)))).mappings().all()
-            capacity_reason = capacity_failure(steps) if context.query_preparation is not None else None
-            dispatch_step = next((s for s in steps if s["stage_code"] == "C4.routing" and s["state"] == "completed"), None)
-            if run["executor_version"] in FULL_EXECUTOR_VERSIONS and not dispatch_step:
-                raise StoreError("full_executor_followups_not_settled")
-            dispatch = await self.read_artifact(store, run_id, dispatch_step["output_artifact_id"]) if dispatch_step else None
-            initial_plan = await self.read_artifact(store, run_id, UUID(dispatch["initial_analysis_artifact_id"])) if dispatch else None
-            execution, planned = delivery_followups(dispatch, initial_plan)
-            if not any(s["stage_code"] == "C2" and s["state"] == "completed" for s in steps) or not any(
-                    s["stage_code"] == "C3" and s["kind"] == "stage" for s in steps):
-                raise StoreError("final_delivery_prerequisites_missing")
-            successful = [s for s in steps if s["kind"] == "stage" and s["stage_code"] in {"C3", "C3.reanalysis"}
-                and s["state"] == "completed"]
-            previous_step = max(successful, key=lambda s: s["seq"]) if successful else None
-            previous = await self.read_artifact(store, run_id, previous_step["output_artifact_id"]) if previous_step else None
-            bases = await self.bases(store, run_id)
-            graph = self.current_graph(bases)
-            if graph["graph_artifact_id"]:
-                await self.read_artifact(store, run_id, UUID(graph["graph_artifact_id"]))
-            comparison, lead = await self.comparison(store, run, context)
+            inputs = await self.final_inputs(store, run)
+            context, bases, graph = inputs.context, inputs.bases, inputs.graph
+            comparison, capacity_reason = inputs.comparison, inputs.capacity_reason
             key, stage_id = digest([str(r["id"]) for r in bases]), uuid4()
             await store.db.execute(insert(S).values(id=stage_id, tenant_id=tenant_id, run_id=run_id,
                 seq=await self.seq(store, run_id), kind="stage", stage_code="C6", name="final_delivery",
                 state="running", implementation_version=contract.SCHEMA, started_at=await store.now(),
                 input_artifact_id=run["input_artifact_id"]))
         try:
-            prepared = await BaselineReanalysis(self.service).input(tenant_id, case_id, run_id, context,
-                previous, previous_step["output_artifact_id"] if previous_step else None, bases,
-                instruction=contract.PROMPT,
-                extra_data={"round": "final_delivery", "comparison": comparison,
-                    **({"preliminary_analysis": {"state": "unavailable", "reason": "no_accepted_main_analysis"}}
-                       if previous is None else {}),
-                    "followup_execution": execution}, lead_candidates=[*lead, *planned],
-                executed_plan_id=dispatch["initial_analysis_artifact_id"] if dispatch else None)
-            if dispatch_step:
-                prepared["input_artifact_ids"] = list(dict.fromkeys([*prepared["input_artifact_ids"],
-                    dispatch["initial_analysis_artifact_id"], str(dispatch_step["output_artifact_id"])]))
-            prepared["followup_dispatch"] = dispatch
-            from .citation_quality import new_review
-            prepared["citation_review"] = new_review()
             from . import case_c6_delivery
             from .case_followup_output import final_format
+            prepared = await self.final_view(tenant_id, case_id, run_id, inputs)
             parser = case_c6_delivery.parser(prepared, context, comparison)
+            def receive_prefix(text, original_id):
+                return case_c6_delivery.receive(text, prepared, context, comparison, original_id,
+                    finish_reason=None, original_content_path="$.payload.received_text")
             output_format = final_format(prepared, context, comparison)
             if capacity_reason:
                 value, reason, model_id, response_id = None, capacity_reason, None, None
             else:
-                value, reason, model_id, response_id = await self.call(tenant_id, case_id, run_id,
+                from .case_group_execution import run_stage
+                value, reason, model_id, response_id = await run_stage(self, tenant_id, case_id, run_id,
                     stage_id, "C6", prepared, gateway, parser,
-                    allow_correction=False,
-                    output_format=output_format)
+                    receive_prefix=receive_prefix, output_format=output_format,
+                    output_for=lambda sources: final_format({**prepared, "source_map": sources}, context, comparison))
             prepared["stage_delivery"] = await case_c6_delivery.save_receipt(self, tenant_id, case_id, run_id,
                 prepared, context, comparison, model_id, response_id, reason)
+            if value is not None and not prepared.get("case_group_result") and prepared.get("c6_delivery", {}).get("full_delivery") is None:
+                from .case_c6_completion import complete_core
+                value = await complete_core(self, tenant_id, case_id, run_id, stage_id, prepared, context,
+                    comparison, gateway, output_format, value, model_id, response_id)
             return await self.finish(tenant_id, case_id, run_id, stage_id, context, bases, key, graph,
-                comparison, prepared, value, reason, model_id, response_id)
+                comparison, prepared, value, reason, model_id, response_id, initial=inputs.previous)
         except (Exception, asyncio.CancelledError) as exc:
             await self.uncertain(tenant_id, case_id, run_id, stage_id, exc)
             raise
 
     async def finish(self, tenant_id, case_id, run_id, stage_id, context, bases, key, graph,
-                     comparison, prepared, value, reason, model_id, response_id):
+                     comparison, prepared, value, reason, model_id, response_id, *, initial=None):
         async with self.service.transaction(tenant_id) as store:
             run = await self.locked(store, case_id, run_id)
             if run["state"] != "running":
@@ -176,8 +234,10 @@ class BaselineDelivery(ModelSteps):
                 await self.read_artifact(store, run_id, UUID(graph["graph_artifact_id"]))
             rows = (await store.db.execute(select(RM).where(*store.where(RM, RM.c.run_id == run_id)))).mappings().all()
             members = {r["alert_id"]: r for r in rows}
+            steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)).order_by(S.c.seq))).mappings().all()
+            gaps = tuple(execution_gaps(initial, prepared, graph, steps))
             pub, limits = make_publication(value, context, members, prepared, comparison, graph,
-                uuid5(run_id, "socai2-C6-publication-v1"), reason)
+                uuid5(run_id, "socai2-C6-publication-v1"), reason, gaps=gaps)
             if context.query_preparation is not None and reason in CAPACITY_FAILURES:
                 pub = pub.model_copy(update={"terminal_state": "failed", "stop_reason": "capacity_exceeded",
                                             "stop_detail": reason})
@@ -192,8 +252,15 @@ class BaselineDelivery(ModelSteps):
                 refs.append(reference("artifact", response_id, "execution_receipt"))
             if prepared.get("stage_delivery"):
                 refs.append(reference("artifact", prepared["stage_delivery"]["artifact_id"], "execution_receipt"))
+            supplement = prepared.get("c6_core_completion")
+            if supplement:
+                refs.extend(reference("artifact", supplement[k], "execution_receipt") for k in
+                    ("initial_receipt_id", "plan_artifact_id", "response_artifact_id", "receipt_id") if supplement.get(k))
             if prepared.get("followup_dispatch"):
                 refs.append(reference("artifact", prepared["input_artifact_ids"][-1], "execution_receipt"))
+            if group := prepared.get("case_group_result"):
+                refs.extend(reference("artifact", identity, "execution_receipt") for identity in
+                            [group["plan_artifact_id"], *group["part_response_ids"]])
             domains = {}
             from .baseline_analysis_contract import Analysis
             retained = (prepared.get("validation_review") or {}).get("retained_analysis")
@@ -207,14 +274,10 @@ class BaselineDelivery(ModelSteps):
                     block["limitations"] = [d.reason, *d.limitations,
                         "shared_final_analysis_not_independent_expert_vote", "structure_scope_checked_citations_recorded_not_truth_proven"]
                     domains[d.name] = str(await self.save(store, run, stage_id, block, "domain_analysis", refs))
-            steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)).order_by(S.c.seq))).mappings().all()
             uncertain = any(s["state"] == "unknown" for s in steps)
             model_steps = [s for s in steps if s["kind"] == "model" and s["state"] not in {"planned", "skipped"}]
-            known_usage = all((s["usage"] or {}).get("usage_state") == "reported" for s in model_steps)
-            totals = sum(s["usage"]["total_tokens"] for s in model_steps) if known_usage else None
-            execution = {"model_calls": len(model_steps), "total_tokens": totals,
+            execution = {**await self.model_usage(store, case_id, run_id, model_steps),
                 "followup_dispatch": prepared.get("followup_dispatch"),
-                "usage_state": "reported" if known_usage else "unknown",
                 "tool_calls": sum(s["kind"] == "tool" and s["state"] not in {"planned", "skipped"} for s in steps),
                 "steps": [{"id": str(s["id"]), "parent_step_id": str(s["parent_step_id"]) if s["parent_step_id"] else None,
                     "kind": s["kind"], "stage_code": s["stage_code"], "question_id": s["question_id"],
@@ -237,6 +300,8 @@ class BaselineDelivery(ModelSteps):
                 "result": report_result,
                 "delivery": value.model_dump(mode="json") if isinstance(value, contract.Delivery) else None,
                 "retained_output": (prepared.get("c6_delivery") or {}).get("retained_output"),
+                **({"case_group_result": group} if group else {}),
+                **({"c6_core_completion": supplement} if supplement else {}),
                 "stage_delivery": prepared.get("stage_delivery"),
                 "source_map": prepared.get("source_map", {}), "comparison": comparison,
                 "validation_review": prepared.get("validation_review"), "correction_result": prepared.get("correction_result"),
@@ -261,7 +326,7 @@ class BaselineDelivery(ModelSteps):
             summary_id = uuid4()
             await store.db.execute(update(S).where(*store.where(S, S.c.id == stage_id)).values(
                 state=stage_state, ended_at=now, output_artifact_id=summary_id,
-                error=error(reason, now) if reason else null()))
+                error=closing_error(reason, now, stage_id, model_id, model_steps)))
             # Result, members, current judgment, reports and the C6 terminal
             # step commit together. Failure cannot publish a different report.
             outcome = ({"run_id": str(run_id), "result_id": None,

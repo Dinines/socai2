@@ -1,0 +1,886 @@
+{
+  "components": {
+    "schemas": {
+      "AnswerChange": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "enum": [
+              "first",
+              "same_verdict",
+              "changed_verdict"
+            ],
+            "title": "Comparison",
+            "type": "string"
+          },
+          "previous_answer_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Answer Sequence"
+          },
+          "previous_verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "supported",
+                  "refuted",
+                  "unresolved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Verdict"
+          },
+          "verdict": {
+            "enum": [
+              "supported",
+              "refuted",
+              "unresolved"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous_answer_sequence",
+          "previous_verdict",
+          "verdict",
+          "comparison"
+        ],
+        "title": "AnswerChange",
+        "type": "object"
+      },
+      "BoundField": {
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "format": "uuid",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 2000,
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "observation",
+              "source_label"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "path",
+          "alert_id",
+          "revision",
+          "role"
+        ],
+        "title": "BoundField",
+        "type": "object"
+      },
+      "RecordError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RecordErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RecordError",
+        "type": "object"
+      },
+      "RecordErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "RecordErrorDetail",
+        "type": "object"
+      },
+      "RecordValidationError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RecordValidationError",
+        "type": "object"
+      },
+      "RoomChange": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "added_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added Count"
+          },
+          "affected_question_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Question Ids",
+            "type": "array"
+          },
+          "answer_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          },
+          "kind": {
+            "enum": [
+              "opened",
+              "answered",
+              "assigned",
+              "incident_inflow",
+              "corrected",
+              "material_revision"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "service_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Name"
+          }
+        },
+        "required": [
+          "sequence",
+          "kind",
+          "recorded_at",
+          "actor_id",
+          "service_name",
+          "affected_question_ids",
+          "incident_id",
+          "added_count",
+          "assignee_id",
+          "reason",
+          "answer_change"
+        ],
+        "title": "RoomChange",
+        "type": "object"
+      },
+      "RoomCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "action_required": {
+            "minimum": 0.0,
+            "title": "Action Required",
+            "type": "integer"
+          },
+          "added_alerts": {
+            "minimum": 0.0,
+            "title": "Added Alerts",
+            "type": "integer"
+          },
+          "needs_review": {
+            "minimum": 0.0,
+            "title": "Needs Review",
+            "type": "integer"
+          },
+          "refuted": {
+            "minimum": 0.0,
+            "title": "Refuted",
+            "type": "integer"
+          },
+          "supported": {
+            "minimum": 0.0,
+            "title": "Supported",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "unanswered": {
+            "minimum": 0.0,
+            "title": "Unanswered",
+            "type": "integer"
+          },
+          "unassigned": {
+            "minimum": 0.0,
+            "title": "Unassigned",
+            "type": "integer"
+          },
+          "unresolved": {
+            "minimum": 0.0,
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "supported",
+          "refuted",
+          "unresolved",
+          "needs_review",
+          "unanswered",
+          "action_required",
+          "unassigned",
+          "added_alerts"
+        ],
+        "title": "RoomCounts",
+        "type": "object"
+      },
+      "RoomHandover": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_question_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Question Ids",
+            "type": "array"
+          },
+          "assignment_sequences": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "title": "Assignment Sequences",
+            "type": "array"
+          },
+          "followup_question_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Followup Question Ids",
+            "type": "array"
+          },
+          "progress_sequences": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "title": "Progress Sequences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "progress_sequences",
+          "assignment_sequences",
+          "affected_question_ids",
+          "followup_question_ids"
+        ],
+        "title": "RoomHandover",
+        "type": "object"
+      },
+      "RoomQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "action_required": {
+            "title": "Action Required",
+            "type": "boolean"
+          },
+          "alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoomState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason"
+          },
+          "change_sequences": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "title": "Change Sequences",
+            "type": "array"
+          },
+          "counter": {
+            "items": {
+              "$ref": "#/components/schemas/BoundField"
+            },
+            "title": "Counter",
+            "type": "array"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RoomState"
+          },
+          "disputed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disputed",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "opened_by": {
+            "format": "uuid",
+            "title": "Opened By",
+            "type": "string"
+          },
+          "origin_option_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Option Id"
+          },
+          "origin_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Run Id"
+          },
+          "origin_sequence": {
+            "minimum": 1.0,
+            "title": "Origin Sequence",
+            "type": "integer"
+          },
+          "parent_question_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Question Id"
+          },
+          "parent_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Version"
+          },
+          "pending_inflow_sequences": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "title": "Pending Inflow Sequences",
+            "type": "array"
+          },
+          "pending_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Reasons",
+            "type": "array"
+          },
+          "pending_revision_sequences": {
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "title": "Pending Revision Sequences",
+            "type": "array"
+          },
+          "previous_answer_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Answer Sequence"
+          },
+          "proposition": {
+            "title": "Proposition",
+            "type": "string"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "manual",
+              "catalog",
+              "followup"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "support": {
+            "items": {
+              "$ref": "#/components/schemas/BoundField"
+            },
+            "title": "Support",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "text",
+          "proposition",
+          "origin_sequence",
+          "source_kind",
+          "parent_question_id",
+          "parent_version",
+          "origin_run_id",
+          "origin_option_id",
+          "opened_by",
+          "opened_at",
+          "before",
+          "current",
+          "previous_answer_sequence",
+          "change_sequences",
+          "action_required",
+          "support",
+          "counter",
+          "alternatives",
+          "limits",
+          "disputed",
+          "change_reason",
+          "pending_reasons",
+          "next_step",
+          "pending_inflow_sequences",
+          "pending_revision_sequences"
+        ],
+        "title": "RoomQuestion",
+        "type": "object"
+      },
+      "RoomState": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answer_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Sequence"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "assignment_version": {
+            "minimum": 0.0,
+            "title": "Assignment Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "unanswered",
+              "needs_review",
+              "unresolved",
+              "supported",
+              "refuted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "assignment_version",
+          "assignee_id",
+          "answer_sequence",
+          "answer"
+        ],
+        "title": "RoomState",
+        "type": "object"
+      },
+      "WarRoom": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "format": "uuid",
+            "title": "Case Id",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RoomCounts"
+          },
+          "handover": {
+            "$ref": "#/components/schemas/RoomHandover"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/RoomQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "sequence": {
+            "minimum": 0.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "since_sequence": {
+            "minimum": 0.0,
+            "title": "Since Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "sequence",
+          "since_sequence",
+          "counts",
+          "questions",
+          "changes",
+          "handover"
+        ],
+        "title": "WarRoom",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "socai2 Independent Investigation API",
+    "version": "2.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/socai2/cases/{case_id}/war-room": {
+      "get": {
+        "operationId": "case_war_room_api_v1_socai2_cases__case_id__war_room_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "截止的案内记忆序号，省略时读取最新位置",
+            "in": "query",
+            "name": "sequence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "截止的案内记忆序号，省略时读取最新位置",
+              "title": "Sequence"
+            }
+          },
+          {
+            "description": "不含起点，0 表示从头查看，省略时按最近正式回答确定",
+            "in": "query",
+            "name": "since_sequence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "不含起点，0 表示从头查看，省略时按最近正式回答确定",
+              "title": "Since Sequence"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarRoom"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "案件或指定记忆位置不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "案内记忆未通过核对"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Case War Room Api V1 Socai2 Cases  Case Id  War Room Get"
+                }
+              }
+            },
+            "description": "查询参数或比较区间无效"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "调查记忆读取服务不可用"
+          }
+        },
+        "summary": "读取本案 War Room 的判断、变化与待跟进问题",
+        "tags": [
+          "socai2-cases"
+        ]
+      }
+    }
+  }
+}

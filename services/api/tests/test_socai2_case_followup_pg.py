@@ -59,8 +59,9 @@ class Gateway:
                 assert request["followup_boundary"]["query_facts"][0]["observed_rows_in_bounded_fetch"] == 1
                 sid = next(s for s, row in request["source_map"].items() if row.get("membership_basis") == "query_binding_only")
                 answer = {"action": "answer", "binding_id": None, "reason": "Synthetic bounded answer.",
-                    "answer": {"state": "unresolved", "text": "Synthetic query returned data; authorization still unknown.",
-                        "support_ids": [sid], "counter_ids": [], "alternatives": [], "limitations": ["Synthetic only."]}}
+                    "answer": {"state": "unresolved", "statements": [
+                        {"text": "Synthetic query returned data; authorization still unknown.", "support_ids": [sid], "counter_ids": []}],
+                        "alternatives": [], "limitations": ["Synthetic only."]}}
         else:
             self.final_calls += 1
             comparison = request["followup_boundary"]["program_metadata"]["comparison"]
@@ -71,18 +72,20 @@ class Gateway:
                 expected_questions = {q.id for q in context.questions if q.id != "coverage"}
                 assert any(r["block"] == "C3" and {q["id"] for q in r["value"]["questions"]} == expected_questions
                            for r in rows)
-                assert any(r["block"] == "Deep" and r["value"]["support_ids"] for r in rows)
+                assert any(r["block"] == "Deep" and (r["value"].get("support_ids") or
+                    any(s["support_ids"] for s in r["value"].get("statements", []))) for r in rows)
                 assert any(r["block"] == "plan" and r["value"]["followup"]["source_ids"] for r in rows)
                 assert all(d["visible_id"] for d in request["followup_boundary"]["dependencies"])
             answer = final_answer(request, context, comparison)
+            conclusion = answer["conclusion"]["statements"][0]
             if self.mode == "human_followup":
                 human_id = next(row["id"] for row in request["followup_boundary"]["records"]
                                 if row.get("context_kind") == "human_feedback")
                 baseline_id = next(sid for sid, src in request["source_map"].items()
                                    if src["ref"]["type"] == "result" and src["ref"]["id"] == comparison["result_id"])
-                answer["conclusion"]["text"] = (
+                conclusion["text"] = (
                     "Synthetic uncertainty retained after H review; process start does not establish completion or authorization.")
-                answer["conclusion"]["support_ids"].append(human_id)
+                conclusion["support_ids"].append(human_id)
                 answer["recommendations"][0]["source_ids"].append(human_id)
                 answer["comparison"] = {"kind": "unchanged",
                     "summary": "Synthetic review retains uncertainty; H feedback is not proof of authorization.",
@@ -97,7 +100,7 @@ class Gateway:
             if self.mode == "scope_recovery" and self.final_calls == 1:
                 answer["analysis"]["domains"][0]["finding_ids"] = ["F99"]
                 answer["impact"].update(alert_ids=list(answer["conclusion"]["alert_ids"]),
-                                        support_ids=answer["conclusion"]["support_ids"][:1])
+                                        support_ids=conclusion["support_ids"][:1])
             if self.mode == "scope_recovery" and self.final_calls == 2:
                 feedback = json.loads(body["messages"][-1]["content"])
                 assert any(e.get("code") == "unknown_local_finding" for e in feedback["errors"])

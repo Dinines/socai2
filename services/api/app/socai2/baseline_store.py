@@ -8,6 +8,7 @@ import hashlib
 import json
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import delete, func, insert, null, select, text, update
 
 from app.models import socai2 as models
@@ -214,11 +215,19 @@ class BaselineStore:
 
     async def claim(self, case_id: UUID, run_id: UUID, request: Start, *,
                     actor: Actor, executor_version: str, limits: Limits, attempt_id: UUID | None = None,
-                    query_policy=None, update_context=None, incident_policy=None) -> Claim:
+                    query_policy=None, update_context=None, question_selection=None, incident_policy=None,
+                    continue_pending=False, first_check=None) -> Claim:
         cas = await self.case(case_id)
         run = await self.run(case_id, run_id)
-        intent = digest({"case_id": str(case_id), "actor": str(actor.user_id),
-                         "request": request.model_dump(mode="json")})
+        intent_fields = {"case_id": str(case_id), "actor": str(actor.user_id),
+                         "request": request.model_dump(mode="json")}
+        if question_selection is not None:
+            intent_fields["question_continuation"] = question_selection.model_dump(mode="json")
+        if first_check is not None:
+            if question_selection is not None or attempt_id is None:
+                raise StoreError("memory_recheck_link")
+            intent_fields["first_check"] = first_check.model_dump(mode="json")
+        intent = digest(intent_fields)
         if run["state"] != "pending_update":
             if run["operation_key"] != str(request.operation_key) or run["request_hash"] != intent:
                 raise StoreError("baseline_already_claimed")
@@ -268,6 +277,27 @@ class BaselineStore:
                 **update_context, "business_view": business_view(context)}})
             context = await freeze(self, case_id, run_id, context,
                                    update_context["comparison_context"], actor.user_id)
+        if question_selection is not None:
+            from .case_question_continuation import question_at, resolve_source
+            origin = await resolve_source(self, case_id, question_selection)
+            target_path, _ = question_at(context.questions, question_selection.target_question_id)
+            context = context.model_copy(update={"update_context": {**(context.update_context or {}),
+                "question_continuation": {**origin, "target_question_path": target_path}}})
+        elif first_check is not None:
+            from .investigation_first_check import freeze_first_check
+            context = await freeze_first_check(self, context, first_check, attempt_id, run_id)
+        elif continue_pending:
+            from .investigation_continuations import freeze_pending
+            context = await freeze_pending(self, case_id, context)
+        from .investigation_reply_context import freeze_replies
+        from .investigation_task_feedback import freeze_task_feedback
+        context = await freeze_replies(self, context)
+        context = await freeze_task_feedback(self, context)
+        if cas.get("previous_case_id"):
+            from .case_successor_handoff import freeze_handoff
+            context = await freeze_handoff(self, context)
+        from . import case_history_memory
+        context = await case_history_memory.freeze(self, context)
         payload = context.model_dump(mode="json")
         rows = [{key: UUID(a.alert[key]) if a.alert[key] else None
                  for key in ["id", "latest_material_id", "latest_triage_id", "latest_feedback_id"]}
@@ -277,6 +307,9 @@ class BaselineStore:
         refs = c1.selected_refs(context)
         await self.save_input_artifact(case_id, run_id, context_id, payload, kind="source_snapshot",
             schema=c1.SCHEMA, captured_at=now, refs=refs, actor_id=actor.user_id)
+        if first_check is not None:
+            from .investigation_first_check import save_manual_scopes
+            await save_manual_scopes(self, context, context_id, actor)
         context_ref = c1.reference("artifact", context_id, "execution_receipt")
         from .runtime_policy import active_policy
         policy_id = uuid4()
@@ -317,27 +350,47 @@ class BaselineStore:
             state="running", newly_claimed=True, input_artifact_id=artifact_id, started_at=now)
 
     async def read_context(self, case_id, run_id):
+        _, context = await self.read_context_record(case_id, run_id)
+        return context
+
+    async def read_context_record(self, case_id, run_id):
         await self.case(case_id, lock=False)
         run = await self.one(select(R.c.input_artifact_id).where(*self.where(R,
             R.c.case_id == case_id, R.c.id == run_id, R.c.kind == "baseline")))
         if run is None:
             raise StoreError("baseline_not_found", 404)
-        manifest = await self.one(select(F.c.content_json).where(*self.where(F,
-            F.c.id == run["input_artifact_id"], F.c.run_id == run_id, F.c.kind == "input_snapshot")))
-        if not manifest or manifest["content_json"].get("projection_version") != c1.PROJECTION:
+        manifest = await self.one(select(F.c.content_json, F.c.sha256).where(*self.where(F,
+            F.c.id == run["input_artifact_id"], F.c.case_id == case_id, F.c.run_id == run_id,
+            F.c.kind == "input_snapshot", F.c.material_state == "complete", F.c.blob_ref.is_(None))))
+        if (not manifest or not isinstance(manifest["content_json"], dict)
+                or manifest["content_json"].get("projection_version") != c1.PROJECTION
+                or digest(manifest["content_json"]) != manifest["sha256"]):
             raise StoreError("frozen_c1_context_not_available")
-        refs = [UUID(r["id"]) for r in manifest["content_json"]["source_materials"] if r["type"] == "artifact"]
-        context = await self.one(select(F).where(*self.where(F, F.c.id.in_(refs), F.c.case_id == case_id,
-            F.c.run_id == run_id, F.c.kind == "source_snapshot", F.c.schema_version == c1.SCHEMA)))
-        if context is None or digest(context["content_json"]) != context["sha256"]:
+        try:
+            refs = [UUID(str(r["id"])) for r in manifest["content_json"]["source_materials"] if r["type"] == "artifact"]
+        except (KeyError, TypeError, ValueError):
+            raise StoreError("frozen_c1_context_invalid") from None
+        query = select(F).where(*self.where(F, F.c.id.in_(refs), F.c.case_id == case_id,
+            F.c.run_id == run_id, F.c.kind == "source_snapshot", F.c.schema_version == c1.SCHEMA)).limit(2)
+        rows = (await self.db.execute(query)).mappings().all()
+        if len(rows) != 1:
             raise StoreError("frozen_c1_context_invalid")
-        value = c1.Context.model_validate(context["content_json"])
+        context = rows[0]
+        if (context["material_state"] != "complete" or context["blob_ref"] is not None
+                or not isinstance(context["content_json"], dict)
+                or digest(context["content_json"]) != context["sha256"]
+                or context["content_json"].get("case_id") != str(case_id)):
+            raise StoreError("frozen_c1_context_invalid")
+        try:
+            value = c1.Context.model_validate(context["content_json"])
+        except ValidationError:
+            raise StoreError("frozen_c1_context_invalid") from None
         from .case_query_snapshot import roles, source
         source(value.model_dump(mode="json"))
         if value.query_receipts_version is not None and any(
                 value.citation_roles.get(path) != role for path, role in roles(value.model_dump(mode="json")).items()):
             raise StoreError("case_query_citation_roles_invalid", 422)
-        return value
+        return context["id"], value
 
     async def input_freshness(self, run_id):
         from .case_query_snapshot import input_freshness
@@ -549,12 +602,13 @@ class BaselineStore:
             evidence.append((artifact["id"], payload, c2.citation_roles(payload)))
             states.append({"source": source["source"], "outcome": source["outcome"],
                 "truncated": source["truncated"], "reason": source["reason"],
+                **({"query_scope_complete": False} if source.get("query_scope_complete") is False else {}),
                 "captured_at": payload["captured_at"], "limitations": source["limitations"]})
         materials = {aid: await self.read_material(case_id, run_id, UUID(alert.material["id"]))
                      for aid, alert in context.alerts.items() if alert.material}
         payload = builder.build(context, c1_row["id"], evidence, states, materials,
             execution_time=run["started_at"], run_id=run["id"])
-        if payload["ready"]:
+        if payload["ready"] or (case_boundary and payload.get("case_group_trigger")):
             from .model_input_view import frozen_items
             if case_boundary:
                 refs = [item["ref"] for item in payload["source_map"].values()]

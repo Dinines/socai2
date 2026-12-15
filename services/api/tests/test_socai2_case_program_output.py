@@ -33,7 +33,7 @@ def test_observed_statement_is_original_fields_and_model_cannot_supply_it(sample
     finding = {"id": "F1", "state": "observed", "alert_ids": [member["alert_id"]],
         "support_ids": member["evidence_ids"], "counter_ids": [], "alternatives": [], "limitations": []}
     analysis["findings"] = [finding]
-    answer = analysis if stage == "C3" else {**followup.final_answer(prepared, context, comparison), "analysis": analysis}
+    answer = analysis if stage == "C3" else followup.final_answer(prepared, context, comparison, analysis=analysis)
     fmt = initial.output_format(prepared, context, {}) if stage == "C3" else final.final_format(prepared, context, comparison)
 
     def receive(value):

@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 
 import httpx
 import pytest
@@ -114,6 +115,51 @@ def test_preserves_pages_queries_errors_and_does_not_forward_caller_identity(con
         assert missing.status_code == 404 and missing.content == error
         assert missing.headers["x-investigation-environment"] == upstream.environment_label
     assert len(calls) == 3 and calls[1].url.params["cursor"] == "a+/="
+
+
+def test_export_query_follows_get_serialization_and_preserves_order(config, upstream, tmp_path):
+    path = "/api/v1/socai2/export"
+    array = {"type": "array", "items": {"type": "string"}}
+    scalar = {"type": "string"}
+
+    def query(name, schema, **serialization):
+        return {"in": "query", "name": name, "schema": schema, **serialization}
+
+    contract = {"paths": {path: {
+        "parameters": [query("selected", scalar), query("view", array), query("group", array)],
+        "get": {"parameters": [
+            query("selected", {"anyOf": [array, {"type": "null"}]}, style="form", explode=True),
+            query("view", scalar),
+            query("compact", array, explode=False),
+            query("separated", array, style="pipeDelimited", explode=True),
+            query("mixed", {"anyOf": [array, scalar]}),
+        ]},
+    }}}
+    data = json.dumps(contract).encode()
+    contract_file = tmp_path / "openapi.json"
+    contract_file.write_bytes(data)
+    upstream = upstream.model_copy(update={
+        "openapi_file": str(contract_file), "openapi_sha256": hashlib.sha256(data).hexdigest(),
+    })
+    seen = []
+    body = b"column\r\none\r\ntwo\r\n"
+    disposition = 'attachment; filename="export.csv"'
+
+    def download(request):
+        seen.append(parse_qsl(request.url.query.decode(), keep_blank_values=True))
+        return httpx.Response(200, headers={"Content-Type": "text/csv", "Content-Disposition": disposition},
+                              stream=httpx.ByteStream(body))
+
+    ordered = [("selected", "a + b"), ("group", "one"), ("view", "brief"), ("selected", "c&d"), ("group", "two")]
+    with TestClient(create_app(config, upstream, transport=httpx.MockTransport(download))) as client:
+        with client.stream("GET", path + "?" + urlencode(ordered)) as result:
+            assert result.status_code == 200
+            assert result.headers["content-type"] == "text/csv"
+            assert result.headers["content-disposition"] == disposition
+            assert b"".join(result.iter_bytes()) == body
+        for name in ("view", "compact", "separated", "mixed", "unknown"):
+            assert client.get(path, params=[(name, "first"), (name, "second")]).status_code == 422
+    assert seen == [ordered]
 
 
 def test_large_original_stream_is_complete_and_response_closed(config, upstream):

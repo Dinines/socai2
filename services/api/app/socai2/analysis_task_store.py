@@ -2,16 +2,25 @@
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.models import socai2 as m
 
+from .baseline_context import QUESTIONS
 from .baseline_store import BaselineStore, StoreError, digest
+from .case_question_continuation import QuestionSelection, resolve_source
 
 T, A, S, R = (x.__table__ for x in (m.AnalysisTasks, m.AnalysisAttempts, m.AnalysisSubjectState, m.Runs))
 SUBJECTS = {"alert": m.Alerts.__table__, "incident": m.Incidents.__table__, "case": m.Cases.__table__}
 KINDS = {"alert_triage": "alert", "incident_diagnosis": "incident", "case_investigation": "case"}
+
+
+def request_fingerprint(kind, subject_type, subject_id, intent, source, submitted_by, payload):
+    return digest({"kind": kind, "subject_type": subject_type, "subject_id": str(subject_id),
+        "intent": intent, "source": source, "submitted_by": str(submitted_by) if submitted_by else None,
+        "request_payload": payload})
 
 
 async def active_case_work(store, case_id, *, excluding_attempt_id=None):
@@ -56,26 +65,46 @@ class AnalysisTaskStore(BaselineStore):
 
     async def accept(self, *, kind, subject_id, intent, source, operation_key,
                      submitted_by=None, request_payload=None, observed_input_digest=None):
+        row, _ = await self._accept(kind=kind, subject_id=subject_id, intent=intent,
+            source=source, operation_key=operation_key, submitted_by=submitted_by,
+            request_payload=request_payload, observed_input_digest=observed_input_digest)
+        return row
+
+    async def _accept(self, *, kind, subject_id, intent, source, operation_key,
+                      submitted_by=None, request_payload=None, observed_input_digest=None):
+        """Only INSERT RETURNING proves this transaction created the task."""
         # Dedicated and knowledge flows are wired in later bounded steps.
         if kind not in KINDS or intent not in {"initial", "check", "rerun"}:
             raise StoreError("analysis_intent_not_implemented", 501)
         if (source not in {"ingress", "case_create", "periodic", "user"}
-                or not isinstance(operation_key, UUID) or not isinstance(subject_id, UUID)
-                or request_payload not in (None, {})):
+                or not isinstance(operation_key, UUID) or not isinstance(subject_id, UUID)):
             raise StoreError("invalid_input", 422)
+        selection = None
+        payload = {} if request_payload is None else request_payload
+        if payload != {}:
+            if (not isinstance(payload, dict) or set(payload) != {"question_continuation"}
+                    or (kind, intent, source) != ("case_investigation", "rerun", "user")):
+                raise StoreError("invalid_input", 422)
+            try:
+                selection = QuestionSelection.model_validate(payload["question_continuation"])
+            except ValidationError:
+                raise StoreError("invalid_input", 422) from None
+            if selection.target_question_id not in {key for key, _, _ in QUESTIONS}:
+                raise StoreError("case_question_target_invalid", 422)
+            payload = {"question_continuation": selection.model_dump(mode="json")}
         subject_type = KINDS[kind]
-        fingerprint = digest({"kind": kind, "subject_type": subject_type, "subject_id": str(subject_id),
-            "intent": intent, "source": source, "submitted_by": str(submitted_by) if submitted_by else None,
-            "request_payload": {}})
+        fingerprint = request_fingerprint(kind, subject_type, subject_id, intent, source, submitted_by, payload)
         prior = await self.one(select(T).where(*self.where(T,
             T.c.kind == kind, T.c.operation_key == operation_key)))
         if prior:
             if prior["request_hash"] != fingerprint:
                 raise StoreError("operation_key_conflict")
-            return dict(prior)
+            return dict(prior), False
         subject = await self.subject(subject_type, subject_id, lock=True)
         if subject["handling_status"] in {"resolved", "completed"}:
             raise StoreError("subject_closed")
+        if selection is not None:
+            await resolve_source(self, subject_id, selection)
         if subject_type in {"case", "incident"}:
             members = m.CaseAlerts.__table__ if subject_type == "case" else m.IncidentAlerts.__table__
             if not await self.one(select(members.c.alert_id).where(*self.where(members,
@@ -84,17 +113,18 @@ class AnalysisTaskStore(BaselineStore):
         now = await self.now()
         values = {"tenant_id": self.tenant_id, "id": uuid4(), "kind": kind, "subject_type": subject_type,
             "subject_id": subject_id, "intent": intent, "source": source, "operation_key": operation_key,
-            "request_hash": fingerprint, "request_payload": {}, "submitted_at": now, "submitted_by": submitted_by,
+            "request_hash": fingerprint, "request_payload": payload, "submitted_at": now, "submitted_by": submitted_by,
             "state": "accepted", "retry_limit": self.policy.retry_limit,
             "retry_delay_seconds": self.policy.retry_delay_seconds, "observed_input_digest": observed_input_digest}
         row = await self.one(insert(T).values(**values).on_conflict_do_nothing(
             constraint="analysis_tasks_operation_once").returning(T))
+        created = row is not None
         if row is None:
             row = await self.one(select(T).where(*self.where(T, T.c.kind == kind, T.c.operation_key == operation_key)))
             if row["request_hash"] != fingerprint:
                 raise StoreError("operation_key_conflict")
         await self.register(subject_type, subject_id, now)
-        return dict(row)
+        return dict(row), created
 
     async def automatic_status(self, subject_type, subject_id, *, observed_at=None):
         subject = await self.subject(subject_type, subject_id)

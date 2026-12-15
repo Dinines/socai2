@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from .baseline_context import reference
+from .baseline_context import SCHEMA as CONTEXT_SCHEMA
+from .baseline_context import STATEMENT_SUPPORT_KEY, reference
 from .baseline_store import F, StoreError, digest, encoded
 from .stage_delivery import validate_sources
 
@@ -41,14 +42,31 @@ class Sources:
                                   for k in ("id", "sha256", "kind", "schema_version")}
         return value
 
-    def receipt(self, identity):
+    def receipt(self, identity, *, final=None):
         body = self.read(identity)
         originals = {o["artifact_id"]: self.read(o["artifact_id"]) for o in body["originals"]}
         receipt = validate_sources(body, originals).model_dump(mode="json")
         self.read(receipt["input_artifact_id"])
         if receipt["run_id"] != self.owner[2]:
             raise ValueError("previous_analysis_receipt_run_mismatch")
+        if receipt["stage"] == "C6":
+            from .case_c6_delivery import verify_signed_statements
+            if final is not None:
+                verify_signed_statements(receipt, originals, *final)
+            else:
+                key = STATEMENT_SUPPORT_KEY
+                contexts = [str(row["id"]) for row in self.rows.values() if row.get("schema_version") == CONTEXT_SCHEMA]
+                if (any(key in (self.rows[k].get("content_json") or {}) for k in contexts)
+                        or any(key in (v.get("payload") or {}).get("case_boundary", {}) for v in originals.values())):
+                    context_id, = contexts
+                    _, report = self._delivery_report(identity)
+                    verify_signed_statements(receipt, originals, self.read(context_id), report)
         return receipt
+
+    def _delivery_report(self, receipt_id):
+        report, = self.bodies(lambda c: c.get("type") == "delivery_report"
+                             and (c.get("stage_delivery") or {}).get("artifact_id") == str(receipt_id))
+        return report
 
     def bodies(self, predicate):
         # These are program-owned published summaries, not arbitrary originals.

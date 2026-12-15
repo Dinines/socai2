@@ -100,13 +100,35 @@ function block(title, value, parent = inspectorContent) {
     return true;
 }
 function empty(text) { inspectorContent.append(element('p', text, 'inspector-empty')); }
-function sourceLink(el) {
+function sourceLink(el, label = '定位到完整原件 ↗') {
     if (!el) return;
-    const a = element('a', '定位到完整原件 ↗'); a.href = '#' + el.id;
+    const a = element('a', label); a.href = '#' + el.id;
     inspectorContent.append(a);
 }
 function linkedArtifact(id) { return savedRecord(artifactElements.get(id)); }
 function bodyOf(artifact) { return artifact?.content_json ?? artifact?.content_text; }
+function knowledgeTextLink(artifactId, index, hit, alias, parent = inspectorContent) {
+    if (hit.purpose === 'historical_case_reference' || typeof hit.record?.content !== 'string') return;
+    const link = element('a', (alias ? '[' + alias + '] ' : '') + '打开冻结原文 · ' + (hit.record.title || '知识片段'));
+    link.href = '#knowledge-' + artifactId + '-' + index;
+    parent.append(link);
+}
+function knowledgeTextTarget(id) {
+    const match = /^knowledge-([0-9a-f-]{36})-([0-9]+)$/.exec(id);
+    if (!match) return null;
+    const parent = artifactElements.get(match[1]), artifact = savedRecord(parent), body = bodyOf(artifact);
+    const index = Number(match[2]), hit = body?.rows?.[index];
+    if (artifact?.kind !== 'tool_response' || body?.tool_name !== 'knowledge' ||
+        hit?.purpose === 'historical_case_reference' || typeof hit?.record?.content !== 'string') return null;
+    const target = element('details');
+    target.id = id;
+    target.append(element('summary', hit.record.title || '知识原文'),
+        element('p', '$.rows.' + index + '.record.content · ' + (hit.record_id || '未记录文档标识') +
+            ' · ' + (hit.content_sha256 || '未记录版本指纹'), 'quiet'),
+        element('pre', hit.record.content));
+    parent.insertBefore(target, parent.querySelector(':scope > pre[data-record-json]'));
+    return target;
+}
 function requestBody(artifact) {
     const body = bodyOf(artifact) || {};
     return body.body || body.request || body.payload?.body || body.payload || body;
@@ -132,6 +154,43 @@ function knowledgeReceipts(runId) {
     }
     return values;
 }
+let knowledgeMaterials;
+function knowledgeOriginalFields(runId, keys) {
+    const fields = new Map();
+    for (const key of keys) for (const p of key.source_paths || []) {
+        fields.set(JSON.stringify([p.alert_id, p.material_id, p.source_path]), p);
+    }
+    if (!fields.size) return;
+    const contexts = [...artifactElements.values()].filter(el => el.dataset.runId === runId &&
+        el.dataset.schemaVersion === 'socai2.baseline-context.v1' && savedRecord(el)?.kind === 'source_snapshot');
+    const frozen = contexts.length === 1 ? savedRecord(contexts[0]) : null;
+    const context = bodyOf(frozen);
+    const list = element('details');
+    list.append(element('summary', '核对本轮查询关联的原字段（' + fields.size + '）'));
+    inspectorContent.append(list);
+    list.addEventListener('toggle', () => {
+        if (!list.open || list.children.length > 1) return;
+        const raw = document.querySelector('#knowledge-material-records pre');
+        knowledgeMaterials ??= new Map((raw ? JSON.parse(raw.textContent) : []).map(r => [r.id, r]));
+        for (const p of fields.values()) {
+            const origin = element('details');
+            origin.dataset.knowledgeField = p.source_path;
+            origin.dataset.member = p.alert_id;
+            origin.append(element('summary', p.alert_id + ' · ' + p.source_path));
+            list.append(origin);
+            const member = context?.alerts?.[p.alert_id], material = knowledgeMaterials.get(p.material_id);
+            const matches = member?.material?.id === p.material_id && material?.alert_id === p.alert_id &&
+                material?.tenant_id === frozen?.tenant_id;
+            const parts = p.source_path.split('.').slice(1);
+            let original;
+            if (parts[0] === 'alert') { original = member?.alert; parts.shift(); }
+            else if (matches) { original = material; if (parts[0] === 'material') parts.shift(); }
+            for (const part of parts) original = original && Object.hasOwn(original, part) ? original[part] : undefined;
+            origin.append(original === undefined ? element('p', '此快照缺少对应的冻结字段。', 'quiet') :
+                element('pre', display(original)));
+        }
+    });
+}
 function showKnowledge(view, row, artifacts) {
     const entry = knowledgeReceipts(row.run_id).find(r => r.artifact.step_id === row.id || r.artifact.id === row.id);
     if (!entry || view === 'raw' || view === 'prompt') return false;
@@ -140,6 +199,43 @@ function showKnowledge(view, row, artifacts) {
     const purposeKeys = keys.filter(k => k.purpose);
     inspectorContent.append(element('p', '知识用于技术解释、取证指导和历史案例参考；相关度不代表本案事实置信度。', 'quiet'));
     block('未查询的目标', metadata.not_queried_purposes);
+    const plan = body.actual_args?.parameters?.knowledge_query_plan;
+    if (plan?.deferred_queries?.length) {
+        block('知识查询预算', {候选: plan.candidate_count, 入选: keys.length, 上限: plan.max_queries,
+            实际开始检索: (metadata.queries || []).length});
+        block('因查询预算未查的范围', plan.deferred_queries.map(q => ({
+            用途: q.purpose, 成员: q.alert_ids, 问题范围: q.question_scopes, 原材料字段: q.source_paths
+        })));
+    }
+    const fullText = metadata.retrieval_method === 'postgresql_english_full_text' ||
+        (body.rows || []).some(hit => hit.match_basis === 'english_full_text_current_runbook');
+    if (view === 'input') knowledgeOriginalFields(row.run_id, [...(fullText ? keys : purposeKeys), ...(plan?.deferred_queries || [])]);
+    if (fullText) {
+        inspectorContent.append(element('h4', 'PostgreSQL 英文全文检索'));
+        if (view === 'input') block('检索标题与原字段', keys.map(k => ({标题: k.value, 原字段: k.source_paths})));
+        if (view === 'overview') block('检索回执', {状态: body.state, 命中行数: body.returned_rows,
+            截断: body.truncated, 规则版本: metadata.rules_sha256, 错误: body.error});
+        if (view === 'output') {
+            if (!body.rows?.length) empty(body.state === 'completed' && body.returned_rows === 0 ?
+                '本次全文检索没有返回文档。' : '没有保存命中行。');
+            for (const [index, hit] of (body.rows || []).entries()) {
+                const missing = ['record_id', 'content_sha256', 'purpose'].filter(field => !hit[field]);
+                const reason = hit.input_exclusion || (missing.length ? 'knowledge_metadata_incomplete' : null);
+                block(hit.record?.title || '命中文档', {处置: reason ? '留在检索回执' : '可供 C3 选择',
+                    原因: reason || undefined, 说明: ({
+                        knowledge_fulltext_guidance_not_declared: '文档未声明可用于取证指导。',
+                        knowledge_metadata_incomplete: '冻结回执缺少核验所需字段。',
+                        knowledge_question_not_in_scope: '文档声明的问题与本次命中成员的原题不符。',
+                        applicability_conflict: '文档的适用条件与冻结材料冲突。',
+                        required_condition_unknown: '冻结材料不足以核实文档的适用条件。',
+                        comparable_topic_missing: '冻结材料中没有可对照的适用主题。'
+                    })[reason], 缺项: reason === 'knowledge_metadata_incomplete' ? missing : undefined,
+                    声明用途: hit.purpose_label, 匹配成员: hit.query_alert_ids, 适用条件: hit.applicability});
+                knowledgeTextLink(entry.artifact.id, index, hit);
+            }
+        }
+        return true;
+    }
     if (!purposeKeys.length) {
         empty('本记录未保存按目标的检索详情。原有参数和结果可在“原始记录”查看。');
         block('实际状态', {state: body.state, error: body.error});
@@ -164,9 +260,10 @@ function showKnowledge(view, row, artifacts) {
                 limit: key.limit, score_threshold: key.score_threshold, query_alert_ids: key.alert_ids});
         } else if (view === 'output') {
             const hits = (body.rows || []).filter(r => r.object_key === key.object_key);
-            block('候选筛选（相似不等于适用）', receipt?.candidates);
+            block('候选筛选（相似不等于适用）', receipt?.candidates?.map(c => c.reason === 'knowledge_index_content_hash_mismatch'
+                ? {...c, 说明: '索引指纹与本次读取的原件不一致，已排除该篇。'} : c));
             if (receipt?.outcome === 'filtered') empty('检索有候选，但均因适用条件或来源版本被排除；未继续补搜。');
-            if (!hits.length) empty(receipt?.state === 'completed' && receipt.returned_rows === 0 ?
+            else if (!hits.length) empty(receipt?.state === 'completed' && receipt.returned_rows === 0 ?
                 '该目标查询完成，无符合条件的片段。' : '没有保存命中片段，请结合实际状态查看。');
             for (const hit of hits) {
                 if (hit.purpose === 'historical_case_reference') {
@@ -180,6 +277,7 @@ function showKnowledge(view, row, artifacts) {
                     content_sha256: hit.content_sha256,
                     applicability: hit.applicability,
                     limitations: hit.limitations});
+                knowledgeTextLink(entry.artifact.id, body.rows.indexOf(hit), hit);
             }
             block('返回范围', receipt);
         }
@@ -187,51 +285,79 @@ function showKnowledge(view, row, artifacts) {
     sourceLink(artifactElements.get(entry.artifact.id));
     return true;
 }
-function citationValues(value, path = '$', found = []) {
-    if (!value || typeof value !== 'object') return found;
-    for (const [key, child] of Object.entries(value)) {
-        if (['source_ids','evidence_ids','support_ids','counter_ids'].includes(key) && Array.isArray(child)) {
-            for (const id of child) if (typeof id === 'string') found.push({id, path: path + '.' + key});
-        } else if (child && typeof child === 'object') citationValues(child, path + '.' + key, found);
+function* knowledgeInputs(request, receipts) {
+    const content = bodyOf(request), payload = content?.payload || content;
+    for (const [alias, source] of Object.entries(payload?.source_map || {})) {
+        const receipt = receipts.find(r => r.artifact.id === source?.ref?.id &&
+            ['tenant_id', 'case_id', 'run_id'].every(key => r.artifact[key] === request[key]));
+        const match = /^\$\.rows\.(\d+)(?:\.record\.(triage|feedback))?$/.exec(source?.ref?.source_path || '');
+        const index = match ? Number(match[1]) : -1, hit = receipt?.body.rows?.[index];
+        if (hit) yield {alias, source, receipt, index, hit, part: match[2]};
     }
-    return found;
 }
-function showKnowledgeUsage(row, requests, responses) {
+document.addEventListener('toggle', event => {
+    const card = event.target;
+    if (!card.open || !card.matches('details[data-guide-question]') || card.dataset.guidesRead) return;
+    card.dataset.guidesRead = 'true';
+    const runId = card.dataset.runId, question = card.dataset.guideQuestion;
+    const links = element('ul'), seen = new Set();
+    let receipts;
+    for (const el of stepElements.values()) {
+        if (el.dataset.runId !== runId) continue;
+        const step = savedRecord(el);
+        if (step?.kind !== 'model' || step.stage_code !== 'C4.deep' || step.question_id !== question) continue;
+        const request = linkedArtifact(step.input_artifact_id);
+        if (request?.kind !== 'model_request' || request.step_id !== step.id || request.run_id !== runId) continue;
+        receipts ??= knowledgeReceipts(runId);
+        for (const {receipt, index, hit} of knowledgeInputs(request, receipts)) {
+            const key = receipt.artifact.id + '-' + index;
+            if (hit.purpose !== 'investigation_guidance' || seen.has(key) || typeof hit.record?.content !== 'string') continue;
+            const item = element('li');
+            knowledgeTextLink(receipt.artifact.id, index, hit, null, item);
+            seen.add(key); links.append(item);
+        }
+    }
+    if (seen.size) card.querySelector(':scope > p')?.after(element('h4', '本题深查请求中的指引'), links);
+}, true);
+function showKnowledgeUsage(row, requests) {
     if (!requests.length) return;
     const receipts = knowledgeReceipts(row.run_id);
     if (!receipts.length) return;
-    const used = [], citations = [];
-    let parsed = false;
-    for (const response of responses) {
-        const raw = responsePayload(response)?.raw;
-        for (const choice of raw?.choices || []) {
-            try { citations.push(...citationValues(JSON.parse(choice.message.content))); parsed = true; } catch (_) { /* Preserve original output below. */ }
-        }
-    }
+    let found = false;
+    const emptyState = {parsed: '原答已解析，未见结构化引用', missing: '未保存原答', unreadable: '原答无法解析',
+        unverified: '原答归属或校验未能核实', partial: '已核实片段中未见该引用，其余正文无法解析'};
+    const admission = {retained: '已签收并解析到该来源', not_retained: '签收中未保留该字段的来源', unverified: '签收无法核实'};
     for (const request of requests) {
         const saved = bodyOf(request), payload = saved?.payload || saved;
         block('本次知识未送入／合并原因', (payload?.omissions || []).filter(o =>
-            o.knowledge_identity || o.reason === 'duplicate_knowledge_version'));
-        for (const [alias, source] of Object.entries(payload?.source_map || {})) {
-            const receipt = receipts.find(r => r.artifact.id === source.ref?.id);
-            const match = /^\$\.rows\.(\d+)(?:\.record\.(triage|feedback))?$/.exec(source.ref?.source_path || '');
-            if (!receipt || !match) continue;
-            const hit = receipt.body.rows?.[Number(match[1])];
-            if (!hit) continue;
-            used.push({source_id: alias, purpose: hit.purpose_label || hit.purpose || '未记录目标',
+            o.knowledge_identity || o.reason === 'duplicate_knowledge_version' ||
+            receipts.some(r => r.artifact.id === o.ref?.id && o.ref.source_path?.startsWith('$.rows.'))));
+        const answer = inspectorData.knowledge_outputs?.[request.id];
+        const used = [], originals = [];
+        for (const {alias, source, receipt, index, hit, part} of knowledgeInputs(request, receipts)) {
+            const fields = answer?.citations?.[alias] || [];
+            originals.push([receipt.artifact.id, index, hit, alias]);
+            used.push({request_id: request.id, source_id: alias, purpose: hit.purpose_label || hit.purpose || '未记录目标',
                 title: hit.record?.title, document_id: hit.record_id, content_sha256: hit.content_sha256,
                 historical_source: hit.record?.history?.source, source_role: source.ref?.role,
                 merged_query_origins: source.knowledge?.origins,
-                referenced_part: match[2] || '完整知识片段',
-                retrieved: '已检索到', input: '已进入本次输入', output: citations.some(c => c.id === alias) ?
-                    '原答有结构化引用' : parsed ? '未见结构化引用' : '未记录或原答未能解析',
-                citation_paths: citations.filter(c => c.id === alias).map(c => c.path),
+                referenced_part: part || '完整知识片段',
+                retrieved: '已检索到', input: '已进入本次输入', output: fields.length ?
+                    (answer.state === 'partial' ? '已核实片段中有结构化引用，其余正文无法解析' : '原答有结构化引用') :
+                    (emptyState[answer?.state] || '缺少本次原答核对记录'),
+                original_content_path: answer?.content_path,
+                citation_fields: fields.map(f => ({path: f.path, 签收: admission[f.admission]})),
                 artifact_id: receipt.artifact.id, source_path: source.ref.source_path});
         }
+        if (!used.length) continue;
+        found = true;
+        block('本次模型的知识使用关联', used);
+        sourceLink(artifactElements.get(answer?.original_id), '打开本次模型原答');
+        sourceLink(artifactElements.get(answer?.receipt_id), '打开本次签收回执');
+        for (const source of originals) knowledgeTextLink(...source);
     }
-    if (used.length) block('本次模型的知识使用关联', used);
-    else empty('本轮有知识查询记录，但本次模型输入未找到可定位的知识片段引用。');
-    inspectorContent.append(element('p', '此处仅统计 source_ids/evidence_ids/support_ids/counter_ids 数组；正文可能提及来源编号，请结合原答查看。结构化引用不代表校验接受或知识使用合理。', 'quiet'));
+    if (!found) empty('本轮有知识查询记录，但本次模型输入未找到可定位的知识片段引用。');
+    else inspectorContent.append(element('p', '这里核对 source_ids、evidence_ids、support_ids、counter_ids 四类字段。引用质量问题可在概览的引用检查中查看。', 'quiet'));
 }
 function relatedArtifacts(row, el) {
     if (el.dataset.recordKind === 'artifact') return [row];
@@ -384,7 +510,7 @@ function showInspectorView(view) {
     const responses = artifacts.filter(a => a.kind === 'model_response');
     const deliveryShown = ['overview', 'output'].includes(view) && showDelivery(el, row);
     if (showKnowledge(view, row, artifacts)) return;
-    if (['overview', 'input', 'output'].includes(view)) showKnowledgeUsage(row, requests, responses);
+    if (['overview', 'input', 'output'].includes(view)) showKnowledgeUsage(row, requests);
     if (view === 'overview') {
         const facts = element('dl');
         const labels = {id:'记录 ID', stage_code:'流程编号', kind:'类型', state:'执行状态', delivery_state:'交付状态',

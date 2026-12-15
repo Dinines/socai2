@@ -4,7 +4,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from . import baseline_analysis_contract as analysis
 from .baseline_contracts import Contract
@@ -12,6 +12,7 @@ from .baseline_model_view import blocked
 from .business_verdict import CASE_RULE
 from .case_citation_quality import normalized, reject_or_record
 from .case_source_scope import knowledge_context
+from .case_statement_projection import StatementProjection
 from .citation_quality import record_references
 from .structured_output import response_format
 
@@ -26,6 +27,8 @@ class Conclusion(Contract):
     alert_ids: analysis.Members
     support_ids: Refs
     limitations: list[Text] = Field(max_length=12)
+
+    _check_parent = field_validator("support_ids", mode="wrap")(StatementProjection.validate)
 
 
 class Comparison(Contract):
@@ -98,7 +101,10 @@ def delivery_format(sources, context, comparison):
     return constrain_recommendations(fmt)
 
 
-def parse(content, source_map, context, coverage, comparison, *, citation_review=None):
+def parse(content, source_map, context, coverage, comparison, *, citation_review=None, pending_statements=False,
+          statement_projection=None):
+    if not pending_statements:
+        statement_projection = None
     path = "$"
     def fail(code):
         reject_or_record(citation_review, code, path)
@@ -127,18 +133,26 @@ def parse(content, source_map, context, coverage, comparison, *, citation_review
                 for v in item:
                     nonblank(v)
         nonblank(raw)
-        value = Delivery.model_validate(raw)
+        value = Delivery.model_validate(raw, context=statement_projection)
     except (ValueError, TypeError, ValidationError) as exc:
         if isinstance(exc, analysis.AnalysisRejected):
             raise
         raise analysis.AnalysisRejected("delivery_shape_invalid") from None
-    analysis.parse(json.dumps(raw["analysis"]), source_map, context, coverage,
-                   citation_review=citation_review, root_path="$.analysis")
+    # Delivery has already decoded, normalized and validated this exact Analysis.
+    # Re-encoding would discard the proof associated with its sentence selections.
+    if statement_projection is not None:
+        analysis.validate_analysis(value.analysis, source_map, context, coverage,
+                                   citation_review=citation_review, root_path="$.analysis")
+    else:
+        analysis.parse(json.dumps(raw["analysis"]), source_map, context, coverage,
+                       citation_review=citation_review, root_path="$.analysis")
 
-    return validate_final_units(value, source_map, context, comparison, citation_review=citation_review)
+    return validate_final_units(value, source_map, context, comparison, citation_review=citation_review,
+                                pending_statements=pending_statements)
 
 
-def validate_final_units(value, source_map, context, comparison, *, citation_review=None, sections=None, check_members=True):
+def validate_final_units(value, source_map, context, comparison, *, citation_review=None, sections=None, check_members=True,
+                         pending_statements=False):
     """Shared final-field semantics for complete replies and independent units."""
     sections = {"conclusion", "comparison", "impact", "recommendations"} if sections is None else set(sections)
     path = "$"
@@ -172,7 +186,10 @@ def validate_final_units(value, source_map, context, comparison, *, citation_rev
     if "conclusion" in sections:
         path = "$.conclusion"
         covered = scope(value.conclusion.alert_ids)
-        refs(value.conclusion.support_ids, covered, direct=value.conclusion.state == "supported")
+        # Every supported sentence in the signed format already requires a source.
+        # A wholly pending conclusion may name the members that still need verification.
+        pending_only = pending_statements and value.conclusion.state == "uncertain" and not value.conclusion.support_ids
+        refs(value.conclusion.support_ids, () if pending_only else covered, direct=value.conclusion.state == "supported")
         if check_members:
             members = {str(m.alert_id): m for m in value.analysis.members}
             if any(a not in members or members[a].state == "not_analyzed" for a in covered):

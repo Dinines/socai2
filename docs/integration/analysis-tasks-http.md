@@ -80,7 +80,7 @@ F3已通过[52次同源HTTP只读验证](../operations/evidence/case-retry-fix-2
 | execution_shared | 仅历史归并原请求为 true；其 attempts/active_step 来自真实共享执行，原请求受理及入队字段不借根任务补齐 |
 | active_step | 当前本地 running attempt 绑定的 running Run 中真实 running、已开始且未结束的步骤；无记录为 null。字段为 run_id、step_id、name、started_at、elapsed_seconds、anomalies、url；按 started_at 最新再 seq 最大选取，url 指向 `/api/v1/socai2/analysis-runs/{run_id}/steps/{step_id}` |
 | timing | total_seconds 总历时、pending_queue_seconds 当前排队、retry_wait_seconds 当前重试等待、anomalies 时间异常码列表。重试等待包含其中排队，不能相加；不在对应状态或起点未知为 null |
-| request | 原业务请求；当前initial/check/rerun为{}。不返回operation台账、队列、输入摘要或内部task整行 |
+| request | 普通 initial/check/rerun 返回空对象。本地候选中，指定原题的 Case rerun 返回受理时保存的 `question_continuation`，字段见[重查提交合同](analysis-submission-http.md)。 |
 | retry_count | 已实际开始的重试次数，首次不计；安排了但未开始不增加 |
 | next_retry_at | 已安排重试的最早时间；不是保证启动时刻；没有则null |
 | latest_run_id | 最近实际尝试所关联的Run ID；从未产生Run则null |

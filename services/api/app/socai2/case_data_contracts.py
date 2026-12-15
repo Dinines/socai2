@@ -130,6 +130,8 @@ class AssessmentPageView(Contract):
     validity: str
     business_verdict: BusinessVerdict | None = Field(default=None, description="Model verdict of the uniquely adopted Result, or null.")
     scope_revision: int
+    human_verdict: BusinessVerdict | None = None
+    previous_assessment_id: UUID | None = None
     formed_at: AwareDatetime
     adopted_at: AwareDatetime
     alert_ids: list[UUID]

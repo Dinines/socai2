@@ -1,0 +1,12 @@
+# Overlay for the existing investigation HTTP service only.
+services:
+  investigation-v2-http:
+    environment:
+      SOCAI2_WAR_ROOM_ASSIGNEE_PROFILE_FILE: /app/config/war-room-assignee.json
+    volumes:
+      - type: bind
+        source: ${NATIVE_WAR_ROOM_ASSIGNEE_FILE:?}
+        target: /app/config/war-room-assignee.json
+        read_only: true
+        bind:
+          create_host_path: false

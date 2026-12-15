@@ -102,6 +102,8 @@ def test_report_distinguishes_missing_explanation_from_no_restrictions(sample):
     comparison = {"state": "initial", "result_id": None, "added_alert_ids": [], "removed_alert_ids": []}
     prepared = case_followup_input.build("C6", context, base, {}, extra={"comparison": comparison})
     assert prepared["ready"], prepared["reason"]
+    # The missing-limitation report below is from the prior flat output contract.
+    prepared["case_boundary"].pop("final_answer_format", None)
     raw = final_answer(prepared, context, comparison)
     raw["conclusion"].update(text="原结论仍需核实。", limitations=[])
     raw["analysis"]["domains"][0].update(applicability="not_applicable", limitations=[])

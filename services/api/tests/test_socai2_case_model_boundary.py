@@ -66,6 +66,41 @@ def prepared_sample(sample):
     return context, value
 
 
+def test_mixed_old_knowledge_hits_remain_traceable_without_entering_c3(sample):
+    from uuid import uuid4
+
+    from app.socai2.baseline_enrichment import citation_roles
+    from app.socai2.baseline_enrichment_sources import selectors
+
+    context = Context.model_validate(sample["context"])
+    key = selectors(context, "knowledge")[0]
+    artifact_id = str(uuid4())
+    valid = {"record_id": str(uuid4()), "object_key": key["object_key"], "namespace": key["namespace"],
+             "match_basis": "english_full_text_current_runbook", "record": {"content": "A bounded guide."},
+             "purpose": "investigation_guidance", "content_sha256": "a" * 64}
+    missing = [("content_sha256", "purpose"), ("content_sha256",), ("purpose",), ("record_id",)]
+    rows = [{k: v for k, v in valid.items() if k not in fields} for fields in missing] + [valid]
+    for i, row in enumerate(rows[:-1]):
+        row["record"] = {"content": f"Unverified document {i}."}
+    receipt = {"tool_name": "knowledge", "state": "completed", "returned_rows": len(rows), "rows": rows,
+               "actual_args": {"scope": {"alert_ids": list(context.alerts)}, "parameters": {"selectors": [key]}}}
+    original = copy.deepcopy(receipt)
+    prepared = boundary.build(context, sample["context_id"], [(artifact_id, receipt, citation_roles(receipt))],
+                              [], sample["materials"], execution_time=sample["run"]["started_at"],
+                              run_id=sample["run"]["id"])
+    assert prepared["ready"] and receipt == original
+    omitted = {o["ref"]["source_path"]: o["missing_fields"] for o in prepared["omissions"]
+               if o["reason"] == "knowledge_metadata_incomplete"}
+    assert omitted == {f"$.rows.{i}": list(fields) for i, fields in enumerate(missing)}
+    prompt = next(m["content"] for m in prepared["messages"] if m["role"] == "user")
+    assert all(row["record"]["content"] not in prompt for row in rows[:-1])
+    assert prompt.count(valid["record"]["content"]) == 1
+    selected, = [s for s in prepared["source_map"].values() if s.get("knowledge") and s["ref"]["id"] == artifact_id]
+    assert selected["ref"]["source_path"] == "$.rows.4" and selected["query_alert_ids"] == key["alert_ids"]
+    origin, = selected["knowledge"]["origins"]
+    assert origin["query_alert_ids"] == key["alert_ids"] and origin["source_paths"] == key["source_paths"]
+
+
 def answer_for(prepared, context):
     aliases = {aid: alias for aid, alias in prepared["case_boundary"]["member_aliases"].items() if aid in context.alerts}
     own = {aid: next(sid for sid, item in prepared["source_map"].items()

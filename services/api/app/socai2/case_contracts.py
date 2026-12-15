@@ -262,7 +262,8 @@ class StartAvailability(Contract):
     reason: Literal["ready", "not_pending", "resolved_case", "scope_changed", "empty_scope", "baseline_active"]
 
 
-CaseMetric = Literal["awaiting_assignment", "in_progress", "high_severity", "awaiting_human"]
+CaseMetric = Literal["awaiting_assignment", "in_progress", "high_severity", "awaiting_human",
+                     "resolved_with_open_tasks"]
 
 
 class CaseQueueQuery(DatedQuery):
@@ -341,7 +342,7 @@ class CaseDetail(Contract):
     linked_incidents: list[dict[str, Any]]
     linked_incident_count: int
     linked_incidents_truncated: bool
-    current_assessment: dict[str, Any] | None = Field(description="Saved adoption with sources and business_verdict from its unique accepted model Result, or null. Each source preserves result_id/task_revision_id/artifact_id and adds task_id for the frozen human revision and run_id for a Run-level artifact; never resolves through the current task version.")
+    current_assessment: dict[str, Any] | None = Field(description="Saved judgment with value.human_verdict and value.previous_assessment_id when recorded. business_verdict comes only from its unique accepted model Result, or null. Each source preserves result_id/task_revision_id/artifact_id and adds task_id for the frozen human revision and run_id for a Run-level artifact; never resolves through the current task version.")
     baseline_records: list[dict[str, Any]]
     page_data: CasePageData | None = None
 

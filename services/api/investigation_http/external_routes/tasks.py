@@ -29,7 +29,7 @@ Offset = Annotated[int, Query(ge=0, le=100000)]
 
 @router.post("", response_model=TaskMutation)
 async def create(case_id: UUID, body: TaskCreate, user: WriteUser, service: Service):
-    """创建人工任务。提交完成结果时核对当前案件范围及全部引用来源。"""
+    """可从同案问题及其当前题版显式委托。提交完成结果时核对当前案件范围及全部引用来源。"""
     return await invoke(service.write(user.tenant_id, case_id, body, actor=actor(user)))
 
 

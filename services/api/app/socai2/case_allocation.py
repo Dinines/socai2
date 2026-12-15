@@ -192,7 +192,7 @@ class Allocator:
             await self.receiver(iid, current)
         return current
 
-    async def receipt(self, primary, requested, receiving):
+    async def receipt(self, primary, requested, receiving, *, followed_incident_id=None):
         task_store = AnalysisTaskStore(self.s.db, self.s.tenant_id, self.task_policy)
         for cid, item in self.items.items():
             row = await self.s.case(cid)
@@ -214,8 +214,17 @@ class Allocator:
             if cid in self.items:
                 ordered.append(self.items[cid])
             cid = next_ids.get(cid)
-        return CaseAllocationReceipt(operation_key=self.key, requested_case_id=requested,
+        receipt = CaseAllocationReceipt(operation_key=self.key, requested_case_id=requested,
             primary_case_id=primary, continuation_root_case_id=self.root, receiving_case_id=receiving,
             changed=any(i.changed for i in ordered) or bool(self.receivers), allocations=ordered,
             incident_receivers=[{'incident_id': iid, 'active_case_id': cid} for iid, cid in sorted(self.receivers.items())],
             excluded_alert_ids=sorted(self.excluded))
+        if followed_incident_id is not None:
+            from .investigation_memory_store import append_incident_inflow
+            await append_incident_inflow(self.s, receipt, followed_incident_id, self.actor)
+        if any(item.created and item.previous_case_id for item in ordered):
+            # A single delivery may both fill the old Case and start the next.
+            # Freeze only after any affected answers have been suspended.
+            from .case_successor_handoff import save_handoffs
+            await save_handoffs(self.s, receipt, self.actor)
+        return receipt

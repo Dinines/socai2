@@ -71,6 +71,12 @@ def test_execution_binding_is_visible_fixed_and_member_scoped():
     assert "binding_id" not in delivery.Delivery.model_json_schema()["$defs"]["Followup"]["required"]
 
 
+def completed_query(binding, label, *, reused=False):
+    receipt = {"tool_name": binding["tool_name"], "state": "completed", "returned_rows": 0, "truncated": False}
+    return {"result": receipt, "projection": {"reason": None}, "artifact_id": f"{label}-receipt",
+            "projection_id": f"{label}-projection", "reused": reused}
+
+
 def test_direct_queries_never_call_deep_and_modes_do_not_shadow_each_other():
     _, answer, _, bindings = execution_answer()
     query = answer["followups"][0]
@@ -78,8 +84,9 @@ def test_direct_queries_never_call_deep_and_modes_do_not_shadow_each_other():
     second = next(k for k in bindings if k != query["binding_id"])
     followups = [{**deep, "priority": "supporting"}, query, copy.deepcopy(query),
         {**query, "binding_id": second}, deep]
-    service = SimpleNamespace(query_evidence=AsyncMock(return_value={"result": {"state": "completed"},
-        "projection": {"reason": None}, "artifact_id": "query", "projection_id": "projection", "reused": False}),
+    first_result = completed_query(bindings[query["binding_id"]], "first")
+    service = SimpleNamespace(query_evidence=AsyncMock(side_effect=[
+        first_result, completed_query(bindings[second], "second"), first_result]),
         deepen=AsyncMock(return_value={"state": "completed", "stop_reason": "handoff",
             "deep_artifact_id": "deep", "answer": None}))
     routes = asyncio.run(dispatch_followups(service, "tenant", "case", "run", followups, bindings, gateway=None, lake=None))
@@ -101,10 +108,8 @@ def test_supporting_query_preserves_deep_reuse_and_distinct_plan_projection_link
     second = next(k for k in bindings if k != query["binding_id"])
     followups = [deep, query, {**query, "binding_id": second}, copy.deepcopy(query)]
     service = SimpleNamespace(query_evidence=AsyncMock(side_effect=[
-        {"result": {"state": "completed"}, "projection": {"reason": None},
-            "artifact_id": "deep-query-receipt", "projection_id": "deep-query-projection", "reused": True},
-        {"result": {"state": "completed"}, "projection": {"reason": None},
-            "artifact_id": "new-query-receipt", "projection_id": "new-query-projection", "reused": False}]),
+        completed_query(bindings[query["binding_id"]], "deep-query", reused=True),
+        completed_query(bindings[second], "new-query")]),
         deepen=AsyncMock(return_value={"state": "completed", "stop_reason": "handoff",
             "deep_artifact_id": "deep", "answer": None}))
     routes = asyncio.run(dispatch_followups(service, "tenant", "case", "run", followups, bindings, gateway=None, lake=None))

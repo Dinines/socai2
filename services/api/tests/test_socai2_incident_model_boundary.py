@@ -70,6 +70,8 @@ def test_owned_lake_ingress_metadata_is_backend_only_and_scoped(sample):
     known['raw_event']['business_context'] = {'lake_ingress': {'count': 0, 'enabled': False, 'items': []}}
     unknown.setdefault('field_metadata', {})['lake_ingress'] = copy.deepcopy(backend)
     unknown.pop('identity_version')  # An unrecognized envelope must retain its fields.
+    source["members"][1]["material"].pop("source_version", None)
+    source["members"][1]["material"].pop("enrichment", None)
     original = copy.deepcopy(source)
     prepared = build(sample)
     assert source == original
@@ -135,6 +137,8 @@ def test_nonempty_description_raw_text_and_unknown_business_fields_survive(sampl
 def test_unknown_empty_values_are_retained_and_envelope_rules_are_scoped(sample):
     m = sample[0]["members"][0]
     m["material"]["raw_json"] = {"id": "vendor-business-id", "vendor": {"schema_version": 0}, "empty_result": []}
+    m["material"].pop("source_version", None)
+    m["material"].pop("enrichment", None)
     prepared = build(sample)
     assert "vendor-business-id" in prepared["user"] and "empty_result：[]" in prepared["user"]
     assert "vendor.schema_version：0" in prepared["user"]

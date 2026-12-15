@@ -16,6 +16,7 @@ from pydantic import (
 from .baseline_contracts import Contract
 from .case_citation_quality import accepted, normalized, reject_or_record
 from .case_source_scope import knowledge_context
+from .case_statement_projection import StatementProjection
 from .citation_quality import record_references
 
 SCHEMA = "socai2.baseline-analysis.v1"
@@ -60,6 +61,8 @@ class Answer(Contract):
     answer: Text
     evidence_ids: Refs
     limitations: list[Text] = Field(max_length=12)
+
+    _check_parent = field_validator("evidence_ids", mode="wrap")(StatementProjection.validate)
 
 
 class Domain(Contract):

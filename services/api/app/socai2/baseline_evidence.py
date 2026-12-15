@@ -5,12 +5,13 @@ loop itself. The caller selects a server-generated binding, never SQL/filters.
 """
 import asyncio
 import logging
-from app.core.operational_logging import log_exception
 from collections import Counter
 from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import func, insert, null, select, update
+
+from app.core.operational_logging import log_exception
 
 from . import baseline_evidence_tools as tools
 from .baseline_context import reference
@@ -149,26 +150,19 @@ class BaselineEvidence:
             from .baseline_failure import require_idle
             await require_idle(store, run_id, steps, owner=parent_step_id)
             now, limits = await store.now(), Limits.model_validate(run["limits"])
-            reason = None
             from .baseline_capacity import remaining_seconds, reservation_for
             reservation = await reservation_for(store, run, steps)
             remaining = remaining_seconds(limits, now, reservation)
-            query_scope = Scope.model_validate(binding["scope"])
-            if binding["tool_name"] != "product_host_details" and (not query_scope.window_start or not query_scope.window_end):
-                reason = "query_window_not_defined"
-            elif (binding["tool_name"] != "product_host_details"
-                    and query_scope.window_start >= query_scope.window_end):
-                reason = "query_window_empty"
-            elif hasattr(gateway, "unavailable_reason") and gateway.unavailable_reason(binding):
-                reason = gateway.unavailable_reason(binding)
-            elif not gateway.configured():
-                reason = "lake_not_configured"
-            elif limits.max_tool_calls is None or limits.max_rows_per_query is None or limits.deadline_at is None:
-                reason = "execution_limits_not_defined"
-            elif sum(s["kind"] == "tool" and s["state"] not in {"planned", "skipped"} for s in steps) >= limits.max_tool_calls or limits.max_rows_per_query == 0:
-                reason = "tool_budget_exhausted"
-            elif remaining < 1:
-                reason = "final_model_time_reserved" if reservation else "insufficient_query_time"
+            reason = tools.binding_unavailable_reason(binding, gateway)
+            binding_unavailable = reason is not None
+            if reason is None:
+                Scope.model_validate(binding["scope"])
+                if limits.max_tool_calls is None or limits.max_rows_per_query is None or limits.deadline_at is None:
+                    reason = "execution_limits_not_defined"
+                elif sum(s["kind"] == "tool" and s["state"] not in {"planned", "skipped"} for s in steps) >= limits.max_tool_calls or limits.max_rows_per_query == 0:
+                    reason = "tool_budget_exhausted"
+                elif remaining < 1:
+                    reason = "final_model_time_reserved" if reservation else "insufficient_query_time"
             step_id, query_id = uuid4(), str(uuid4())
             row_limit = min(limits.max_rows_per_query or 0,
                 (context.query_preparation or {}).get("effective_max_rows_per_query", limits.max_rows_per_query or 0))
@@ -211,6 +205,7 @@ class BaselineEvidence:
                 except SourceUnavailable as exc:
                     failure = exc
                     state, reason = "failed", str(exc)
+                    binding_unavailable = True
                 except tools.QueryInterrupted as exc:
                     failure = exc
                     state, reason, rows = "unknown", exc.code, exc.rows
@@ -263,6 +258,8 @@ class BaselineEvidence:
                     "observed_rows_in_bounded_fetch": observed, "truncated": truncated, "omissions": omitted,
                     "rows": [{"receipt_row": i, "semantics": tools.row_projection(row)} for i, row in enumerate(rows or [])],
                     "limitations": binding["limitations"], "captured_at": captured.isoformat()}
+                if binding_unavailable:
+                    projected["binding_unavailable"] = True
                 if binding["tool_name"] == "product_host_details":
                     projected["source_role"] = "source_label"
                 # Full business projection is retained. Model-view selection

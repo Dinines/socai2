@@ -4,6 +4,12 @@
 
 The native lake delivery runtime SHALL accept an optional complete `read_limits` object in its delivery configuration. Its fields SHALL be `max_records`, `max_result_bytes`, `query_timeout_seconds`, `connect_timeout_seconds`, and `send_receive_timeout_seconds`, each a positive integer. When absent, the runtime SHALL use the existing selection read limits without changing prior behavior. The runtime SHALL preserve the original selection and receive policies, source scope, identity, immutable-version rules, and existing delivery binding digest.
 
+#### Scenario: A normal new source row arrives between delivery cycles
+
+- **WHEN** the delivery scanner selects the latest row for each existing source key
+- **THEN** it obtains the total number of deduplicated rows and the rows for that scan from the same ClickHouse statement and source scope.
+- **AND** only a complete scan within its configured limits can register deliveries. A new key visible in the next cycle adds one durable registration and preserves the prior registrations.
+
 #### Scenario: Existing delivery configuration omits execution limits
 
 - **WHEN** the delivery configuration has no `read_limits`
@@ -79,6 +85,14 @@ The native lake delivery runtime SHALL accept an optional complete `read_limits`
 ### Requirement: 统一事件表保留完整内容与明确的列语义
 
 系统 MUST 在同一日志湖事件表内保存各类别记录，以有类型的公共列承载身份、来源、类别、时间、设备和网络端点等查询信息，以完整JSON保留OCSF及未知扩展字段。页面展示预览不得替换后台完整内容；旧记录新增字段必须保持未知语义。新增列和读写路径 MUST 以增量方式交付，保留既有数据及冻结告警材料关联。
+
+#### Scenario: Native file hashes and legacy fingerprints supply a structured indicator
+- **WHEN** file.hashes 或 file.fingerprints 的元素提供算法和值，包括两个容器同时出现的情况
+- **THEN** 湖投影 SHALL 在同一元素内核对算法及值，保留有效 IOC 和原文。跨容器给出不同的有效 SHA-256 时 SHALL 记录冲突并将单值列留空；单独旧来源继续使用原有读法。
+
+#### Scenario: Native attack objects declare multiple tactics and a sub-technique
+- **WHEN** 裸 OCSF 的攻击对象给出复数战术 UID 或子技术 UID，并可能和既有单数、根级标签重复
+- **THEN** 入湖列与告警材料 SHALL 显式投影已给出的检测标签并顺序去重。事件战术聚合 SHALL 按不同告警成员计数。缺少标签时不得推断或补造模型映射。
 
 #### Scenario: 长正文与未建列的扩展字段保存
 

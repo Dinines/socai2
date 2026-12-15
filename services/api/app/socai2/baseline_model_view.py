@@ -136,7 +136,11 @@ def candidates(context, context_id, enrichment, materials=None):
                     else compact_objects(value) if key == "objects" else value)
                 yield item(base + "." + key, value, projected, member=aid, limitations=alert.limitations if key == "triage" else None)
     if context.current_assessment:
-        yield item("$.current_assessment", context.current_assessment)
+        from .case_context_input import assessment_omissions
+        projected = dict(context.current_assessment)
+        for key, _ in assessment_omissions(context.current_assessment):
+            projected.pop(key, None)
+        yield item("$.current_assessment", context.current_assessment, projected)
     for rid, result in sorted(context.prior_results.items()):
         yield item(f"$.prior_results.{rid}", result)
     from .case_previous_analysis import PREFIX
@@ -150,7 +154,13 @@ def candidates(context, context_id, enrichment, materials=None):
             triage, feedback = record.pop("triage", None), record.pop("feedback", None)
             if row.get("purpose") == "historical_case_reference":
                 record.pop("content", None)
-            yield item(path, row, {**row, "record": record}, identity=artifact_id, role=roles[path])
+            candidate = item(path, row, {**row, "record": record}, identity=artifact_id, role=roles[path])
+            if payload.get("tool_name") == "knowledge":
+                from .knowledge_model_input import input_exclusion
+                if exclusion := input_exclusion(row):
+                    yield {**candidate, "knowledge_exclusion": exclusion}
+                    continue
+            yield candidate
             for name, value in (("triage", triage), ("feedback", feedback)):
                 if value:
                     sub = path + ".record." + name
@@ -175,7 +185,7 @@ def build(context, context_id, enrichment, source_states, materials=None, *, exe
     visible_states = [{k: value for k, value in state.items() if k != "captured_at"}
                       for state in source_states]
     for state in visible_states:
-        if state.get("outcome") in {"empty", "unavailable", "not_attempted_budget", "not_attempted"}:
+        if state.get("outcome") in {"empty", "partial_empty", "unavailable", "not_attempted_budget", "not_attempted"}:
             limitations = state.get("limitations", [])
             state["limitations"] = limitations[:1]
             if len(limitations) > 1:
@@ -203,6 +213,11 @@ def build(context, context_id, enrichment, source_states, materials=None, *, exe
             members[omission["alert_id"]]["view_coverage"] = "partial"
     for candidate in candidates(context, context_id, enrichment, materials):
         ref, value, aid = candidate["ref"], candidate["value"], candidate["member"]
+        if exclusion := candidate.get("knowledge_exclusion"):
+            ledger.append({"source": ref, **exclusion})
+            counts[exclusion["reason"]] += 1
+            data["omission_counts"] = dict(counts)
+            continue
         reason = "source_guard_blocked" if blocked(candidate["original"]) else None
         if reason is None and len(encoded(value)) > field_limit():
             reason = "whole_field_exceeds_budget"

@@ -61,7 +61,7 @@ async def require_idle(store, run_id, steps=None, owner=None):
 
 
 async def local_receipt(store, run, step, request, response, *, code, dispatched, state="unknown", rows=None,
-                        parse_state="no_response"):
+                        parse_state="no_response", received=None):
     """Called after the owned coroutine/worker has actually exited, never on dispatch."""
     from .baseline_context import reference
     from .baseline_store import digest
@@ -89,7 +89,9 @@ async def local_receipt(store, run, step, request, response, *, code, dispatched
             "sha256": digest(body)} for key, body in originals.items()],
         "execution": {"kind": step["kind"], "call_state": state, "local_state": "ended",
             "local_ended_at": now.isoformat(), "request_dispatched": dispatched, "finish_reason": None,
-            "error": {"code": code, "message": code, "retryable": False, "occurred_at": now.isoformat()},
+            "error": {"code": code, "message": code,
+                    "retryable": step["kind"] == "model" and step["stage_code"] == "C6" and (step.get("error") or {}).get("retryable") is True,
+                    "occurred_at": now.isoformat()},
             "retry_allowed": False, "retry_reason": "local_call_closed_no_automatic_replay"},
         "parse": {"state": "closed_units" if units else parse_state, "truncated": bool(units), "reasons": [code]},
         "delivery": {"state": "partial" if units else "none", "reasons": [code]}, "retained_units": units,
@@ -99,13 +101,20 @@ async def local_receipt(store, run, step, request, response, *, code, dispatched
             "processing": [], "references": [], "prose_quality": "not_checked"},
         "use": {"material_paths": [u["path"] for u in units], "dispatch_paths": [],
             "conclusion_available": False, "adoption_eligible": False, "comparison_eligible": False, "reasons": [code]}}
+    if received is not None:
+        value["execution"]["finish_reason"] = response[1]["payload"].get("received_finish_reason")
+        value.update({key: received[key] for key in ("retained_units", "missing_units", "invalid_units", "quality")})
+        value["parse"] = {**received["parse"],
+                          "reasons": [*received["parse"]["reasons"], code]}
+        value["delivery"] = {"state": "partial" if received["retained_units"] else "none", "reasons": [code]}
+        value["use"]["material_paths"] = received["use"]["material_paths"]
     value = validate_sources(value, originals).model_dump(mode="json")
     identity = uuid4()
     await store.save_input_artifact(run["case_id"], run["id"], identity, value, kind="source_snapshot", schema=VERSION,
         captured_at=now, refs=[reference("artifact", key, "execution_receipt") for key in originals],
         actor_id=run["requested_by"], step_id=step["id"])
     return {"artifact_id": str(identity), "delivery": value["delivery"],
-        "missing_units": value["missing_units"], "invalid_units": []}
+        "missing_units": value["missing_units"], "invalid_units": value["invalid_units"]}
 
 
 async def accounted_steps(store, run_id, steps):

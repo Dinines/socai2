@@ -6,11 +6,9 @@ from collections import Counter
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import alert_attck
+from . import alert_attck, business_verdict, severity_opinion
 from . import alert_output_adapter as alert
-from . import business_verdict
 from . import incident_output_adapter as incident
-from . import severity_opinion
 from .answer_validation import Checks
 from .baseline_contracts import Scope
 from .baseline_model_view import blocked
@@ -54,6 +52,23 @@ def checked_value(stage, unit, prepared):
     else:
         typ = {"members": incident.BoundaryMember, "findings": incident.BoundaryFinding,
                "open_questions": incident.BoundaryQuestion}[key]
+    if stage == "I" and key == "members" and "synthesis_protocol" in prepared.get("batch_review", {}):
+        from .incident_batch_synthesis import (
+            COMPACT_SYNTHESIS,
+            expand_member,
+            synthesis_protocol,
+        )
+
+        if synthesis_protocol(prepared["batch_review"]) == COMPACT_SYNTHESIS:
+            raw = expand_member(raw)
+    if stage == "I" and key == "findings" and prepared.get("batch_review"):
+        # Resolve both directions in the same immutable unit. The batch
+        # receiver validates the check IDs and splits the projected references.
+        from .incident_batch_synthesis import BatchFinding
+
+        finding = BatchFinding.model_validate(raw, strict=True)
+        raw = finding.model_dump(exclude={"check_ids", "counterevidence_ids", "determination"})
+        raw["source_ids"] = [*finding.source_ids, *finding.counterevidence_ids]
     item = TypeAdapter(typ).validate_python(raw, strict=True)
     value = item.model_dump(mode="json") if hasattr(item, "model_dump") else item
     if stage == "I" and key in I_ARRAYS:

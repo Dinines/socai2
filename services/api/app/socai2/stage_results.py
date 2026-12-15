@@ -4,6 +4,7 @@ The producer must claim before executing and publish its validated output. This
 module does not manufacture query receipts or infer that an engine was called.
 Lock order: Alert/Incident -> Run. Incident reads never lock member Alerts.
 """
+import json
 from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, insert, select, text, update
@@ -14,6 +15,7 @@ from .alert_attck import BEHAVIOR_ROLES, CATALOG_VERSION
 from .baseline_contracts import Limits
 from .baseline_service import BaselineService
 from .baseline_store import StoreError, digest, encoded
+from .incident_inputs import frozen_priority
 from .stage_inputs import SOURCE_SQL, VERSION, incident_source_sql
 from .stage_result_contracts import (
     ALERT_EXECUTOR_VERSION,
@@ -26,10 +28,16 @@ A, I, R, F, D, AS = (x.__table__ for x in (m.Alerts, m.Incidents, m.Runs, m.Arti
                                           m.IncidentDiagnoses, m.AlertAssessments))
 
 
-async def source_input(store, kind, identity, *, validated_triage=False, with_queries=False, with_citation_quality=False, incident_limit=None):
-    sql = incident_source_sql(with_queries=with_queries, with_citation_quality=with_citation_quality, selection_limit=":incident_limit" if incident_limit is not None else None) if kind == "incident_diagnosis" and validated_triage else SOURCE_SQL
+async def source_input(store, kind, identity, *, validated_triage=False, with_queries=False, with_citation_quality=False,
+                       incident_limit=None, priority_ids=None):
+    sql = SOURCE_SQL
+    if kind == "incident_diagnosis" and validated_triage:
+        sql = incident_source_sql(with_queries=with_queries, with_citation_quality=with_citation_quality,
+                                  selection_limit=":incident_limit" if incident_limit is not None else None,
+                                  priority_sql="CAST(:priority_ids AS jsonb)" if priority_ids is not None else None)
     return (await store.db.execute(text(sql), {"tenant": store.tenant_id,
-        "id": identity, "kind": kind, "version": VERSION, "incident_limit": incident_limit})).scalar_one()
+        "id": identity, "kind": kind, "version": VERSION, "incident_limit": incident_limit,
+        "priority_ids": json.dumps(priority_ids)})).scalar_one()
 
 
 def parent(kind):
@@ -294,9 +302,13 @@ class StageResultService(BaselineService):
                 validated_triage="triage_validation_version" in source,
                 with_queries="query_receipts_version" in source,
                 with_citation_quality="triage_citation_quality_version" in source,
-                incident_limit=source.get("input_selection", {}).get("limit"))
+                incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
             from .stage_inputs import comparison_source
             fresh = digest(comparison_source(current_source, risk_version=source.get("risk_input_version"))) == digest(comparison_source(source))
+            from .incident_inputs import BATCH_STAGE, batch_basis
+            batch = not is_alert and execution_step_id is not None and step["name"] == BATCH_STAGE
+            if batch:
+                fresh = fresh and digest(batch_basis(current_source)) == digest(batch_basis(source))
             pointer = "latest_triage_id" if is_alert else "latest_diagnosis_id"
             result_table = AS if is_alert else D
             newer = False
@@ -362,6 +374,8 @@ class StageResultService(BaselineService):
                         {"now": now, "tenant": tenant_id, "alert": run[key]})
             outcome = {"result_id": str(result_id), "adopted": adopted,
                 "reason": "current" if adopted else "input_changed" if not fresh else "newer_result_exists"}
+            if batch:
+                outcome["current_at_commit"] = fresh
             await artifact(store, run, receipt_id, "source_snapshot", {"output_hash": digest(payload),
                 "output": payload, "outcome": outcome, **({"delivery_assessment": delivery} if not is_alert else {})}, now, refs)
             await store.db.execute(update(R).where(*store.where(R, R.c.id == run_id)).values(state="completed", ended_at=now,
@@ -372,7 +386,10 @@ class StageResultService(BaselineService):
                     state="completed", ended_at=now, output_artifact_id=receipt_id))
             if not is_alert:
                 from .subject_risk_opinions import apply_saved
-                await apply_saved(store, run)
+                if batch:
+                    await apply_saved(store, run, batch_current=fresh)
+                else:
+                    await apply_saved(store, run)
         # The publication has committed. Knowledge maintenance cannot alter it.
         from .knowledge_sync import after_triage
         await after_triage(self, tenant_id, run, outcome)
@@ -415,7 +432,13 @@ class StageResultService(BaselineService):
                 validated_triage="triage_validation_version" in source,
                 with_queries="query_receipts_version" in source,
                 with_citation_quality="triage_citation_quality_version" in source,
-                incident_limit=source.get("input_selection", {}).get("limit"))
+                incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
+            if run["kind"] == "incident_diagnosis":
+                from .incident_inputs import PLAN_SCHEMA, batch_basis
+                plan = await store.one(select(F.c.id).where(*store.where(F, F.c.run_id == run_id,
+                    F.c.id == uuid5(run_id, PLAN_SCHEMA), F.c.schema_version == PLAN_SCHEMA)))
+                if plan:
+                    return digest(batch_basis(source)) == digest(batch_basis(current_source))
             from .stage_inputs import comparison_source
             return digest(comparison_source(source)) == digest(comparison_source(
                 current_source, risk_version=source.get("risk_input_version")))

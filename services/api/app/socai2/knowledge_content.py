@@ -30,3 +30,16 @@ def project_content(value, config, ledger, origin):
                    "profile": profile["name"], "original_content_sha256": digest(content),
                    "selected_value_sha256": digest(selected)})
     return result
+
+
+def project_entry(value, role, config, ledger, origin):
+    """Apply the same role-specific field selection in each stage, including restored candidates."""
+    policy = config["c3_input_selection"]
+    kind = role if role in {"prior_analysis", "human_statement"} else "knowledge"
+    value = project(value, kind, policy, ledger, origin)
+    if kind == "knowledge" and isinstance(value, dict):
+        value = project_content(value, config, ledger, origin)
+        record = value.get("record", {})
+        if record.get("history", {}).get("schema_version") == policy["historical_card_schema"]:
+            value["record"] = project(record, "historical_card", policy, ledger, origin)
+    return value

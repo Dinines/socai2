@@ -1,0 +1,72 @@
+name: socai2-investigation-v2-native
+
+x-bind: &read-only
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  investigation-v2-http:
+    image: ${NATIVE_IMAGE:?}
+    platform: ${NATIVE_PLATFORM:?}
+    pull_policy: never
+    user: ${NATIVE_USER:?}
+    init: true
+    restart: unless-stopped
+    command: [python, -m, uvicorn, investigation_http.main:app, --host, 0.0.0.0, --port, "${NATIVE_PORT:?}", --workers, "1", --no-access-log]
+    env_file:
+      - ${NATIVE_SITE:?}/http.env
+    volumes:
+      - <<: *read-only
+        source: ../../../../services/api/investigation_http
+        target: /app/investigation_http
+      - <<: *read-only
+        source: ../../../../services/api/app/socai2
+        target: /app/app/socai2
+      - <<: *read-only
+        source: ../../../../services/api/app/models/socai2.py
+        target: /app/app/models/socai2.py
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/context.json
+        target: /app/config/context.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/investigation-policy.toml
+        target: /app/config/investigation-policy.toml
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/case-allocation.json
+        target: /app/config/case-allocation.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/analysis-tasks.json
+        target: /app/config/analysis-tasks.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/run-records.json
+        target: /app/config/run-records.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/subject-risk.json
+        target: /app/config/subject-risk.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/lake-query.json
+        target: /app/config/lake-query.json
+      - <<: *read-only
+        source: ${NATIVE_SITE:?}/config/lake-storage.json
+        target: /app/config/lake-storage.json
+    ports:
+      - "${NATIVE_BIND:?}:${NATIVE_HOST_PORT:?}:${NATIVE_PORT:?}"
+    networks:
+      station:
+        aliases: ["${NATIVE_ALIAS:?}"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${NATIVE_PORT:?}/readyz',timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    logging:
+      options:
+        max-file: "5"
+        max-size: "20m"
+
+networks:
+  station:
+    name: ${NATIVE_NETWORK:?}
+    external: true

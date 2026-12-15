@@ -4,6 +4,7 @@ import json
 
 from .baseline_store import digest
 from .incident_input_text import matches
+from .material_model_boundary import parse_structured
 from .program_facts import query_result_text
 
 
@@ -103,19 +104,8 @@ def prepare(data, source_map, config):
     def serialized_fields(value, ref):
         if not isinstance(value, str):
             return value
-        def unique(pairs):
-            result = {}
-            for key, child in pairs:
-                if key in result:
-                    raise ValueError("duplicate_source_key")
-                result[key] = child
-            return result
-        try:
-            parsed = json.loads(value, object_pairs_hook=unique)
-            encoded(parsed)  # Nonfinite values cannot become structured fields.
-        except (ValueError, TypeError):
-            return value
-        if not isinstance(parsed, (dict, list)):
+        parsed = parse_structured(value)
+        if parsed is None:
             return value
         from .incident_model_boundary import fields
         selected = {path.removeprefix("$."): child for path, child in fields(parsed, "$")
@@ -179,14 +169,8 @@ def prepare(data, source_map, config):
                 omissions.append({"path": path, "reason": "same_history_record_match_relations_combined",
                                   "source_paths": [row["field"] for row in group]})
             continue
-        if isinstance(path, str) and any(matches(pattern, path) for pattern in cfg["known_metadata_paths"]):
-            omissions.append({"path": path, "reason": "program_metadata", "original": value})
-            continue
         if data.get("raw_alert_envelope") and path.startswith("$.raw_json."):
             tail = path.removeprefix("$.raw_json.")
-            if any(tail == key or tail.startswith(key + ".") for key in cfg["raw_alert_envelope"]["backend_fields"]):
-                omissions.append({"path": path, "reason": "program_metadata", "original": value})
-                continue
             if tail in cfg["raw_alert_envelope"]["empty_optional"] and value in (None, "", [], {}):
                 omissions.append({"path": path, "reason": "empty_optional", "original": value})
                 continue

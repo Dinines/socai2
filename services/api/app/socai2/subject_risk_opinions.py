@@ -199,7 +199,7 @@ def decision(row, frozen, candidate, *, run_state, current_members, current_scop
     return "raised" if proposed > before else "lower_not_applied" if proposed < before else "unchanged"
 
 
-async def apply_saved(store, run):
+async def apply_saved(store, run, *, batch_current=None):
     """Same transaction as terminal publication; immutable processing receipt is the idempotency key."""
     table, key, kind = subject(run)
     row = await store.one(select(table).where(*store.where(table, table.c.id == run[key])).with_for_update())
@@ -218,15 +218,18 @@ async def apply_saved(store, run):
     if kind == "case":
         fresh = (await store.input_freshness(run["id"]))["state"] == "current"
     else:
+        from .incident_inputs import frozen_priority
         from .stage_results import source_input
         saved = await store.one(select(F.c.content_json).where(*store.where(F, F.c.id == run["input_artifact_id"])))
         source = saved["content_json"]
         current = await source_input(store, run["kind"], run[key],
             validated_triage="triage_validation_version" in source, with_queries="query_receipts_version" in source,
             with_citation_quality="triage_citation_quality_version" in source,
-            incident_limit=source.get("input_selection", {}).get("limit"))
+            incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
         from .stage_inputs import comparison_source
         fresh = digest(comparison_source(current, risk_version=source.get("risk_input_version"))) == digest(comparison_source(source))
+        if batch_current is False:
+            fresh = False
     later = await store.one(select(R.c.id).where(*store.where(R, R.c[key] == run[key], R.c.kind == run["kind"],
         R.c.started_at > run["started_at"])).limit(1))
     risk = copy.deepcopy(row["risk_metadata"])

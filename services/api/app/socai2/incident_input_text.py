@@ -4,7 +4,8 @@ import hashlib
 import json
 import re
 
-from .program_facts import query_result_text
+from .material_model_boundary import parse_structured
+from .program_facts import incident_scope_notice, query_result_text
 
 
 def encoded(value):
@@ -140,19 +141,8 @@ def prepare(data, source_map, config):
     def serialized_fields(value, source):
         if not isinstance(value, str):
             return value
-        def unique(pairs):
-            result = {}
-            for key, child in pairs:
-                if key in result:
-                    raise ValueError("duplicate_source_key")
-                result[key] = child
-            return result
-        try:
-            parsed = json.loads(value, object_pairs_hook=unique)
-            encoded(parsed)
-        except (ValueError, TypeError):
-            return value
-        if not isinstance(parsed, (dict, list)):
+        parsed = parse_structured(value)
+        if parsed is None:
             return value
         from .incident_model_boundary import fields
         selected = {path.removeprefix("$."): child for path, child in fields(parsed, "$")
@@ -211,11 +201,9 @@ def prepare(data, source_map, config):
             history_label = history_labels.setdefault(key, cfg["history_prefix"] + str(len(history_labels) + 1))
         envelope = cfg["raw_alert_envelope"]
         if path and owners and all(aid in data.get("raw_alert_envelopes", []) for aid in owners):
-            removed = any(path == "$.raw_json." + key or path.startswith("$.raw_json." + key + ".")
-                          for key in [*envelope["backend_fields"], *local["raw_alert_backend_fields"]])
             absent = path in ["$.raw_json." + key for key in envelope["empty_optional"]] and empty(original)
-            if removed or absent:
-                omit(path, original, "raw_alert_backend_field" if removed else "empty_optional")
+            if absent:
+                omit(path, original, "empty_optional")
                 omissions[-1]["source_id"] = sid
                 continue
             mirror = cfg["raw_alert_mirrors"].get(path)
@@ -223,9 +211,8 @@ def prepare(data, source_map, config):
                 omit(path, original, "same_frozen_alert_field")
                 omissions[-1]["source_id"] = sid
                 continue
-        program_metadata = path is not None and any(matches(p, path) for p in cfg["metadata_paths"])
-        if path is not None and (program_metadata or any(matches(p, path) for p in cfg["out_of_task_paths"])):
-            omit(path, original, "program_metadata" if program_metadata else "out_of_task")
+        if path is not None and any(matches(p, path) for p in cfg["out_of_task_paths"]):
+            omit(path, original, "out_of_task")
             omissions[-1]["source_id"] = sid
             continue
         value = history_values[sid] if sid in history_values else select(original, path, owners) if path is not None else original
@@ -278,7 +265,7 @@ def prepare(data, source_map, config):
             return "；".join(cfg["text_field_labels"].get(key, key) + "：" + atom(value[key], key) for key in keys)
         return encoded(value)
 
-    notices, context = {}, []
+    notices, context, context_owners = {}, [], []
 
     def notice(aid, key, **values):
         text = cfg["notices"][key].format(**values)
@@ -338,15 +325,46 @@ def prepare(data, source_map, config):
         extra = {k: v for k, v in fact.items() if k not in cfg["member_fact_backend_keys"] and not empty(v)}
         if extra:
             context.append(f"{alias} 其他已提供资料：" + encoded(extra))
-    extra = {k: v for k, v in facts.items() if k not in cfg["program_backend_keys"] and not empty(v)}
+        context_owners.extend([alias] * (len(context) - len(context_owners)))
+    scope_notice = incident_scope_notice(facts)
+    if scope_notice:
+        context.append(scope_notice)
+        context_owners.append(None)
+    extra = {k: v for k, v in facts.items() if k not in cfg["program_backend_keys"] and not empty(v)
+             and not (scope_notice and k == "incident_severity")}
     if extra:
         context.append("其他已提供资料：" + encoded(extra))
+        context_owners.append(None)
 
     order = {alias: i for i, alias in enumerate(aliases.values())}
     records.sort(key=lambda r: (int(bool(r["history"])), int(r["history"][len(cfg["history_prefix"]):]) if r["history"] else 0,
                                tuple(order[a] for a in r["header"][0]) or (-1,),
                                cfg["role_order"].index(r["header"][1])))
-    blocks = [cfg["task"], "本轮成员：" + "、".join(aliases.values()) + "。"]
+    for record in records:
+        if record["header"][1] == "execution_receipt":
+            text = query_result_text(record["value"], cfg["query_names"])
+        elif record["history"] and isinstance(record["value"], dict):
+            text = container(record["value"]["record"] if set(record["value"]) == {"record"} else record["value"])
+        elif isinstance(record["value"], dict) and record["container_known"]:
+            text = container(record["value"])
+        else:
+            text = record["field"] + "：" + atom(record["value"], record["semantic_field"])
+        if record.get("shared_analysis"):
+            # A different part may not contain the target of this exact-history reference.
+            record["unshared_text"] = text
+            text = "同一份已有判定及理由：见 " + "、".join(record["shared_analysis"]) + " 的 A 分诊原文。"
+        record["rendered_text"] = text
+    return {"user": render(cfg["task"], roles, aliases, notices, records, visible, context),
+            "data": copy.deepcopy(data), "source_map": visible,
+            "member_aliases": aliases, "records": records, "omissions": omissions,
+            "material_notices": notices, "program_context": context,
+            "program_context_owners": context_owners, "role_labels": roles,
+            "program_facts": facts, "original_source_map": copy.deepcopy(source_map)}
+
+
+def render(task, roles, aliases, notices, records, visible, context):
+    """Render a complete selection with its frozen aliases and typed record ownership."""
+    blocks = [task, "本轮成员：" + "、".join(aliases.values()) + "。"]
     if notices:
         blocks.append("[实际材料限制｜程序提供]")
         blocks.extend("、".join(owners) + "：" + text for text, owners in notices.items())
@@ -363,21 +381,7 @@ def prepare(data, source_map, config):
                 if any(aliases[aid] == alias for aid in visible[sid]["alert_ids"])) for alias in owners) + "] "
         else:
             label = "[" + ",".join(record["source_ids"]) + "] "
-        if role == "execution_receipt":
-            text = query_result_text(record["value"], cfg["query_names"])
-        elif record.get("shared_analysis"):
-            text = "同一份已有判定及理由：见 " + "、".join(record["shared_analysis"]) + " 的 A 分诊原文。"
-        elif record["history"] and isinstance(record["value"], dict):
-            text = container(record["value"]["record"] if set(record["value"]) == {"record"} else record["value"])
-        elif isinstance(record["value"], dict) and record["container_known"]:
-            text = container(record["value"])
-        else:
-            text = record["field"] + "：" + atom(record["value"], record["semantic_field"])
-        record["rendered_text"] = text
-        blocks.append(label + text)
+        blocks.append(label + record["rendered_text"])
     if context:
         blocks += ["[补充业务背景｜程序提供]", *context]
-    return {"user": "\n".join(blocks), "data": copy.deepcopy(data), "source_map": visible,
-            "member_aliases": aliases, "records": records, "omissions": omissions,
-            "material_notices": notices, "program_context": context,
-            "program_facts": facts, "original_source_map": copy.deepcopy(source_map)}
+    return "\n".join(blocks)

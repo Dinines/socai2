@@ -1,9 +1,12 @@
 """Actual I execution and bounded periodic material checks in the common dispatcher."""
+from __future__ import annotations
+
 import hashlib
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import select, update
@@ -17,6 +20,9 @@ from .incident_inputs import MEASURED_CAPACITY_ERRORS
 from .runtime_policy import active_policy, execution_policy
 from .stage_results import F, R, StageResultService, source_input
 
+if TYPE_CHECKING:
+    from .investigation_activity import ActivityPolicy
+
 LOG = logging.getLogger(__name__)
 CAPACITY_ERRORS = MEASURED_CAPACITY_ERRORS | {"incident_member_directory_too_large"}
 
@@ -25,10 +31,32 @@ CAPACITY_ERRORS = MEASURED_CAPACITY_ERRORS | {"incident_member_directory_too_lar
 class IncidentTaskPolicy:
     max_alerts_per_diagnosis: int
     scan_batch_size: int
+    activity: ActivityPolicy | None = None
 
     def __post_init__(self):
-        if any(type(v) is not int or v < 1 for v in asdict(self).values()):
+        if any(type(v) is not int or v < 1 for v in (self.max_alerts_per_diagnosis, self.scan_batch_size)):
             raise ValueError("invalid incident execution configuration")
+        if self.activity is not None:
+            from .investigation_activity import ActivityPolicy
+
+            if not isinstance(self.activity, ActivityPolicy):
+                raise ValueError("invalid incident activity policy")
+
+    @classmethod
+    def from_config(cls, config):
+        if not isinstance(config, dict):
+            raise TypeError("invalid incident execution configuration")
+        values = dict(config)
+        if "activity" in values:
+            if not isinstance(values["activity"], dict) or not values["activity"]:
+                raise ValueError("invalid incident activity policy")
+            from .investigation_activity import ActivityPolicy
+
+            try:
+                values["activity"] = ActivityPolicy(**values["activity"])
+            except TypeError:
+                raise ValueError("invalid incident activity policy") from None
+        return cls(**values)
 
 
 class IncidentTaskExecutor:
@@ -45,20 +73,35 @@ class IncidentTaskExecutor:
 
     async def load_in_store(self, store, subject_id):
         execution_policy("incident_io")
+        state = await store.one(select(S).where(*store.where(S, S.c.subject_type == "incident", S.c.subject_id == subject_id)))
+        activity = priority = None
+        if getattr(self.policy, "activity", None) is not None:
+            from .incident_priority import bind_priority, priority_plan
+            from .investigation_activity_store import capture_activity
+            from .investigation_activity_trigger import ActivityInput, incident_signals
+
+            rows = {}
+            snapshot = await capture_activity(store, "incident", subject_id, self.policy.activity,
+                                              incident_directory=rows)
+            priority = await priority_plan(store, snapshot, state, rows, self.policy.max_alerts_per_diagnosis)
         source = await source_input(store, "incident_diagnosis", subject_id, validated_triage=True,
             with_queries=True, with_citation_quality=True,
-            incident_limit=self.policy.max_alerts_per_diagnosis)
+            incident_limit=self.policy.max_alerts_per_diagnosis,
+            priority_ids=priority["selected_alert_ids"] if priority else None)
         if not source or not source.get("members"):
             raise StoreError("stage_members_required", 422)
         source["capacity_profile"] = self.capacity_profile()
-        state = await store.one(select(S).where(*store.where(S, S.c.subject_type == "incident", S.c.subject_id == subject_id)))
         changed = False
         if state and state["automatic_stop_reason"] == "capacity_exceeded" and state["stopped_task_id"]:
             old = await store.one(select(F.c.content_json).select_from(A.join(R, R.c.id == A.c.run_id)
                 .join(F, F.c.id == R.c.input_artifact_id)).where(*store.where(A,
                     A.c.task_id == state["stopped_task_id"])).order_by(A.c.attempt_no.desc()).limit(1))
             changed = bool(old and old["content_json"].get("capacity_profile") != source["capacity_profile"])
-        return Material(digest(source["change_view"]), source, changed)
+        if getattr(self.policy, "activity", None) is not None:
+            if priority:
+                bind_priority(source, priority, rows)
+            activity = ActivityInput(snapshot, incident_signals(source["change_view"]))
+        return Material(digest(source["change_view"]), source, changed, activity=activity)
 
     async def load(self, task):
         async with self.service.transaction(task["tenant_id"], readonly=True) as store:
@@ -103,6 +146,12 @@ class IncidentTaskExecutor:
                     raise
                 state = await store.one(select(S).where(*store.where(S,
                     S.c.subject_type == "incident", S.c.subject_id == identity)))
+                if getattr(material, "activity", None) is not None:
+                    from .investigation_activity_trigger_store import scan_activity
+
+                    if await scan_activity(store, state, material, now=now, operation_key=uuid4()):
+                        counts["submitted"] += 1
+                    continue
                 completed = await store.one(select(A.c.input_digest).where(*store.where(A,
                     A.c.id == state["last_completed_attempt_id"]))) if state["last_completed_attempt_id"] else None
                 if completed and completed["input_digest"] == material.digest and not material.capacity_changed:
@@ -126,4 +175,4 @@ def executors(config, task_service):
         raise ValueError("A/I executor policy differs from selected runtime policy")
     stage = StageResultService(task_service.sessions)
     return {"alert_triage": AlertTaskExecutor(stage),
-            "incident_diagnosis": IncidentTaskExecutor(stage, task_service, IncidentTaskPolicy(**config["incident"]))}
+            "incident_diagnosis": IncidentTaskExecutor(stage, task_service, IncidentTaskPolicy.from_config(config["incident"]))}

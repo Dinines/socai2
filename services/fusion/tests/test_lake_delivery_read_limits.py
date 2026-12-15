@@ -72,16 +72,18 @@ def test_scan_uses_execution_bounds_and_preserves_native_guard(policies):
             self.count, self.calls = count, []
 
         def execute(self, sql, params, *, settings):
-            self.calls.append((sql, params, settings))
-            return [(self.count,)] if "uniqExact" in sql else [(None,) * len(FIELDS)] * self.count
+            self.calls.append((params, settings))
+            return [(None,) * len(FIELDS) + (self.count,)] * self.count
 
-    client = Client(2)
-    source = LakeDeliverySource(client, selection, read_limits=limits)
-    assert source.selection is selection and len(source._scan()) == 2
-    for _, params, settings in client.calls:
-        assert all(params[key] == value for key, value in selection.scope().items())
+    for count in (0, 2):
+        client = Client(count)
+        source = LakeDeliverySource(client, selection, read_limits=limits)
+        assert source.selection is selection
+        assert source._scan() == [dict.fromkeys(FIELDS)] * count
+        (params, settings), = client.calls
+        assert params == {**selection.scope(), "fetch_limit": 3}
         assert settings == {"readonly": 2, "max_execution_time": limits["query_timeout_seconds"],
-            "max_result_rows": 3, "max_result_bytes": limits["max_result_bytes"], "result_overflow_mode": "throw"}
+                            "max_result_rows": 3, "max_result_bytes": limits["max_result_bytes"], "result_overflow_mode": "throw"}
     over = Client(3)
     with pytest.raises(ValueError, match="lake_delivery_scan_exceeds_limit"):
         LakeDeliverySource(over, selection, read_limits=limits)._scan()

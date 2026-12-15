@@ -9,10 +9,10 @@ from investigation_http.story_contracts import InvestigationRef
 
 
 class CaseInvestigationUsage(RecordView):
-    model_calls: int = Field(ge=0, description="本轮已保存的模型步骤数，排除 planned/skipped。")
-    total_tokens: int | None = Field(ge=0, description="所有计入的模型步骤均有完整上报时的合计。")
+    model_calls: int = Field(ge=0, description="本轮已认领的模型尝试数，含同轮题级主分析，排除 planned/skipped、独立事后分析和插件。")
+    total_tokens: int | None = Field(ge=0, description="计入的模型尝试均完整上报用量时的合计。")
     known_total_tokens: int = Field(ge=0, description="本轮已完整上报用量的小计。")
-    unknown_token_calls: int = Field(ge=0, description="本轮用量缺供或未完整上报的模型步骤数。")
+    unknown_token_calls: int = Field(ge=0, description="本轮未完整上报用量的模型尝试数。")
 
 
 class CaseInvestigationPreview(RecordView):

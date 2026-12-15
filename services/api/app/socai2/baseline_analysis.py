@@ -181,7 +181,7 @@ class BaselineAnalysis:
         model_id = None
         phase = "preparation"
         try:
-            if not prepared["ready"]:
+            if not prepared["ready"] and not prepared.get("case_group_trigger"):
                 return await self.finish(tenant_id, case_id, run_id, stage_id, None,
                     "skipped", prepared.get("reason") or "model_view_not_ready", refs)
             try:
@@ -203,7 +203,6 @@ class BaselineAnalysis:
                 return await self.finish(tenant_id, case_id, run_id, stage_id, None,
                     "skipped", exc.code, refs)
             from .baseline_reasoning import ModelSteps
-            fmt = case_output_adapter.output_format(prepared, context, bindings)
             call_input = {"ready": True, "messages": prompt, "source_map": source_map,
                 "binding_map": bindings, "input_artifact_ids": [prepared["artifact_id"]],
                 "input_view_id": prepared["artifact_id"], "omissions": prepared.get("omissions", []),
@@ -212,22 +211,39 @@ class BaselineAnalysis:
             citation_review = call_input["citation_review"] = new_review()
             call_input["case_boundary"] = prepared["case_boundary"]
             call_input["tool_presentation"] = prepared["tool_presentation"]
+            ledger = prepared["input_ledger"]
+            if ledger.get("activity_projection"):
+                call_input["case_group_data"] = {"records": ledger["records"], "messages": prompt,
+                    "activity": ledger["activity_projection"], "required": [
+                        ref.model_dump(mode="json") for q in context.questions for ref in q.evidence_refs]}
+                call_input["case_group_trigger"] = prepared.get("case_group_trigger")
+                from .case_history_references import project_history
+                project_history("C3", call_input, context)
+            from .case_history_view import prepare_reference
+            prepare_reference("C3", call_input, context)
+            fmt = case_output_adapter.output_format(call_input, context, bindings)
             from . import case_c3_delivery
+            from .case_group_execution import run_stage
             parser = case_c3_delivery.parser(call_input, context, bindings)
             phase = "model_dispatch_and_review"
-            outcome = await ModelSteps(self.service, self.schema).call(
+            outcome = await run_stage(ModelSteps(self.service, self.schema),
                 tenant_id, case_id, run_id, stage_id, "C3", call_input, gateway, parser,
                 output_format=fmt, wire_transform=compact_execution_wire if bindings is not None else None,
-                allow_correction=False)
+                output_for=lambda sources: case_output_adapter.output_format(
+                    {**prepared, "source_map": sources}, context, bindings))
             from .case_c3_completion_flow import complete_sections
             outcome = await complete_sections(self.service, tenant_id, case_id, run_id, stage_id,
                 call_input, context, bindings, fmt, gateway, outcome, schema=self.schema)
             analysis, rejection, model_id, response_id = outcome
+            if group := call_input.get("case_group_result"):
+                refs.extend(reference("artifact", identity, "execution_receipt") for identity in
+                            [group["plan_artifact_id"], *group["part_response_ids"]])
             phase = "response_publication"
             return await self.finish(tenant_id, case_id, run_id, stage_id, model_id,
-                "completed", rejection, refs,
-                analysis=analysis, source_map=source_map, context=context, response_id=response_id,
+                "skipped" if rejection else "completed", rejection, refs,
+                analysis=analysis, source_map=call_input["source_map"], context=context, response_id=response_id,
                 basis={"binding_map": bindings, "unoffered_bindings": excluded,
+                    **({"case_group_result": group} if group else {}),
                     "citation_review": citation_review,
                     **({"section_completion": call_input["section_completion_result"]}
                        if "section_completion_result" in call_input else {}),

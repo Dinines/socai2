@@ -114,6 +114,26 @@ def test_incident_closed_finding_survives_half_next_item(prepared):
     assert result["parse"]["truncated"]
 
 
+@pytest.mark.parametrize(("stage", "field"), [("A", "recommendations"), ("I", "members")])
+def test_single_object_instead_of_array_keeps_independent_units(stage, field, prepared):
+    body = answer(stage)
+    body[field] = body[field][0]
+    text = json.dumps(body, ensure_ascii=False)
+    got = receive(stage, text, prepared)
+    path = "$." + field
+    assert got["parse"]["state"] == "complete_json"
+    assert got["delivery"]["state"] == "partial"
+    assert {"path": path, "reason_code": "container_type_invalid"} in got["invalid_units"]
+    assert field not in got["analysis"]
+    assert all(unit["path"] != path and not unit["path"].startswith(path + "[") for unit in got["retained_units"])
+    if stage == "A":
+        assert got["result"].verdict == body["verdict"]
+    else:
+        assert got["result"] is None
+        assert got["analysis"]["diagnosis"]["conclusion"] == body["diagnosis"]["conclusion"]
+        assert {"path": path, "reason_code": "members_coverage_incomplete"} in got["missing_units"]
+
+
 def test_incident_diagnosis_without_members_is_unscoped_partial_text(prepared):
     result = receive("I", {"diagnosis": answer("I")["diagnosis"]}, prepared)
     assert result["result"] is None
@@ -175,8 +195,10 @@ async def test_save_strict_receipt_from_unchanged_artifacts(prepared):
     store.tenant_id = uuid4()
     store.where = lambda table, *args: args
     store.now.return_value = datetime.now(timezone.utc)
-    store.one.side_effect = [{"content_json": v, "material_state": "complete", "sha256": digest(v), "size_bytes": len(encoded(v))}
-                             for v in source.values()]
+    stored_artifacts = [{"content_json": v, "material_state": "complete", "sha256": digest(v), "size_bytes": len(encoded(v))}
+                        for v in source.values()]
+    # This run predates the optional frozen severity-opinion input.
+    store.one.side_effect = [*stored_artifacts, None]
     received = ai_stage_delivery.receive("I", text, prepared, original_id, finish_reason="length")
     received["finish_reason"] = "length"
     _, value = await ai_delivery_store.save(store,

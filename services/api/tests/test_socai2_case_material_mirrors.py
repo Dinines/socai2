@@ -2,6 +2,7 @@
 import copy
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,7 +14,8 @@ from app.socai2 import (
     runtime_policy,
 )
 from app.socai2.baseline_context import Context, reference
-from app.socai2.baseline_store import encoded
+from app.socai2.baseline_contracts import Question
+from app.socai2.baseline_store import digest, encoded
 from app.socai2.case_c3_input_selection import select_rows
 from app.socai2.case_input_text import material_entries
 
@@ -138,7 +140,13 @@ def test_mirror_requires_recognized_wrapper_same_material_object_and_explicit_ru
     rows = material_entries(aid, original, profile.business, [], config)
     for index, row in enumerate(rows):
         row["id"] = f"S{index + 1}"
-    assert mirror(select(profile, rows, aid, []))["value"] == original["raw_json"]["raw_event"]["source_ocsf_json"]
+    row = mirror(select(profile, rows, aid, []))
+    if missing == "rule":
+        visible = dict(original["raw_json"]["raw_event"]["ocsf_event"])
+        visible.pop("tenant_uid")
+        assert json.loads(row["value"]) == visible
+    else:
+        assert row["value"] == original["raw_json"]["raw_event"]["source_ocsf_json"]
 
 
 @pytest.mark.parametrize(("path", "dependency"), [
@@ -155,7 +163,10 @@ def test_exact_and_ancestor_dependencies_keep_mirror(profile, path, dependency):
             "block": "triage" if dependency == "prior" else "background",
             **({"context_kind": "human_feedback"} if dependency == "human" else {})})
     row = mirror(select(profile, rows, aid, omissions, required))
-    assert row["value"] == row["original_value"] == original["raw_json"]["raw_event"]["source_ocsf_json"]
+    expected = dict(original["raw_json"]["raw_event"]["ocsf_event"])
+    expected.pop("tenant_uid")
+    assert json.loads(row["value"]) == expected
+    assert row["original_value"] == original["raw_json"]["raw_event"]["source_ocsf_json"]
     assert row["ref"]["role"] == "source_label"
 
 
@@ -180,6 +191,36 @@ def test_unrelated_material_reference_does_not_keep_equivalent_mirror(profile):
     selected = select(profile, rows, aid, omissions,
         [reference("alert_material", str(uuid4()), "source_label", SOURCE)])
     assert mirror(selected) is None
+
+
+@pytest.mark.parametrize("same_document", [True, False])
+@pytest.mark.parametrize("stage", ["Deep", "C6"])
+def test_followup_shows_identical_material_fields_once_without_losing_paths(profile, stage, same_document):
+    aid, original = material()
+    unique = uuid4().hex
+    original["ocsf_json"] = {"device": {"hostname": unique}, "src_endpoint": {"hostname": unique}, "unknown_flag": False}
+    original["raw_json"] = copy.deepcopy(original["ocsf_json"])
+    if not same_document:
+        original["raw_json"]["unknown_flag"] = 0
+    frozen = context(profile, aid, original)
+    question = Question(id="detection_facts", text="核对该次观察。", scope=frozen.scope,
+                        evidence_requirements=[], state="open", answer=None, evidence_refs=[], limitations=[])
+    frozen = frozen.model_copy(update={"questions": [question]})
+    base = case_model_boundary.build(frozen, uuid4(), [], [], {aid: original})
+    result = case_followup_input.build(stage, frozen, base, {}, question_id=question.id if stage == "Deep" else None)
+    assert result["ready"]
+    sources = result["source_map"]
+    observed = {r["ref"]["source_path"]: (k, r) for k, r in sources.items() if r["ref"]["id"] == original["id"]}
+    body = result["messages"][1]["content"]
+    assert body.count(unique) == (2 if same_document else 4)
+    for field in ("device.hostname", "src_endpoint.hostname"):
+        raw, other = ("$." + root + "." + field for root in ("raw_json", "ocsf_json"))
+        a, b = observed[raw], observed[other]
+        if same_document:
+            assert a[1]["equivalent_material_path"] == other and b[1]["equivalent_material_path"] == raw
+            assert any(set(group) == {a[0], b[0]} for group in result["followup_boundary"]["presentation"]["groups"])
+        else:
+            assert all("equivalent_material_path" not in r for _, r in (a, b))
 
 
 def context(profile, aid, original):
@@ -228,6 +269,29 @@ def test_c3_saved_input_and_c6_share_selection_preserving_sources(profile, tmp_p
     assert encoded(original) == before
 
 
+def test_precise_serialized_material_survives_c3_and_followup(profile):
+    from app.socai2 import material_json
+
+    aid, original = material()
+    clock = Decimal("1720000000.123456789")
+    hidden = uuid4().hex
+    original["raw_text"] = material_json.dumps({
+        "schema_version": "v1", "tenant_id": hidden, "connector_type": hidden, "ocsf_event": {"timestamp": clock},
+    })
+    before = digest(original)
+    frozen = context(profile, aid, original)
+    base = case_model_boundary.build(frozen, uuid4(), [], [], {aid: original})
+    assert base["ready"]
+    final = case_followup_input.build("C6", frozen, json.loads(encoded(base)), {}, previous=None, prior_id=str(uuid4()))
+    assert final["ready"] and digest(original) == before
+    for view, ledger in ((base, "input_ledger"), (final, "followup_boundary")):
+        row = next(r for r in view[ledger]["records"] if r["ref"].get("source_path") == "$.raw_text")
+        assert material_json.loads(row["value"]) == {"ocsf_event": {"timestamp": clock}}
+        assert view["source_map"][row["id"]]["visible_value_sha256"] == digest(row["value"])
+        prompt = "\n".join(m["content"] for m in view["messages"])
+        assert hidden not in prompt and str(clock) in prompt
+
+
 def test_c6_explicit_dependency_keeps_frozen_mirror(profile):
     aid, original = material()
     frozen = context(profile, aid, original)
@@ -236,7 +300,9 @@ def test_c6_explicit_dependency_keeps_frozen_mirror(profile):
     ref = reference("alert_material", original["id"], "source_label", SOURCE)
     selected = case_followup_selection.records(base, frozen, profile.config, profile.business, [ref], [])
     assert mirror(selected)["ref"] == ref
-    assert mirror(selected)["value"] == original["raw_json"]["raw_event"]["source_ocsf_json"]
+    expected = dict(original["raw_json"]["raw_event"]["ocsf_event"])
+    expected.pop("tenant_uid")
+    assert json.loads(mirror(selected)["value"]) == expected
 
 
 @pytest.mark.parametrize("invalid", [None, {}, [{}], [{"source_path": SOURCE}],

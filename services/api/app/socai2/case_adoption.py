@@ -11,17 +11,20 @@ from .baseline_store import RES, RESM, RM, C, R, StoreError, digest
 from .case_adoption_contracts import (
     AdoptedAssessment,
     AssessmentHistory,
+    HumanAssessmentReceipt,
+    HumanAssessmentRequest,
     ResultAdoptionPreview,
     ResultAdoptionReceipt,
 )
-from .case_comparison import project_comparison
 from .case_assessment_sources import adopted_result_id, adopted_verdict, source_query
+from .case_comparison import project_comparison
 from .case_contracts import ResultView, RunView
 
 ASSESS, SOURCES, COVER = (m.CaseAssessments.__table__, m.CaseAssessmentSources.__table__,
                          m.CaseAssessmentMembers.__table__)
 TASK, REVISION = m.Tasks.__table__, m.TaskRevisions.__table__
 ACTION = "case_result_adopted"
+HUMAN_ACTION = "case_human_assessment_created"
 
 
 async def rows(store, statement):
@@ -93,8 +96,10 @@ async def preview(store, case, result_id):
         reasons.append("result_not_whole_case_baseline")
     if run["state"] != "completed":
         reasons.append("result_run_not_completed")
+    from .case_reader import CaseReader
     if (result["validation_state"] != "accepted" or result["conclusion_origin"] != "model"
-            or result["conclusion_state"] == "unavailable" or not (result["conclusion"] or "").strip()):
+            or result["conclusion_state"] == "unavailable" or not (result["conclusion"] or "").strip()
+            or (run["kind"] == "baseline" and not await CaseReader(store).signed_conclusion(run, result))):
         reasons.append("result_conclusion_not_eligible")
     if run["scope_revision"] != case["scope_revision"] or promised != actual:
         reasons.append("result_scope_not_current")
@@ -109,12 +114,80 @@ async def preview(store, case, result_id):
         uncovered_alert_ids=sorted(actual - covered), outside_alert_ids=sorted(delivered - actual),
         input_freshness=freshness, unfinished_tasks=tasks, unfinished_runs=runs, unfinished_analysis_tasks=analysis,
         requires_pending_work_acknowledgement=bool(tasks or runs or analysis), can_adopt=not reasons, refusal_reasons=reasons)
-    return value.model_copy(update={"review_token": digest(value.model_dump(mode="json", exclude={"review_token"}))})
+    reviewed = value.model_dump(mode="json", exclude={"review_token"})
+    # Existing previews of unextended judgments signed exactly the original fields.
+    judgment = reviewed["current_assessment"]
+    if judgment and judgment["human_verdict"] is None and judgment["previous_assessment_id"] is None:
+        judgment.pop("human_verdict")
+        judgment.pop("previous_assessment_id")
+    return value.model_copy(update={"review_token": digest(reviewed)})
 
 
 async def read_preview(service, tenant_id, case_id, result_id):
     async with service.transaction(tenant_id, readonly=True) as store:
         return await preview(store, await store.case(case_id, lock=False), result_id)
+
+
+async def next_revision(store, case_id):
+    # Called under the same case lock used by publication and explicit adoption.
+    query = select(func.coalesce(func.max(ASSESS.c.revision), 0)).where(
+        *store.where(ASSESS, ASSESS.c.case_id == case_id)
+    )
+    return (await store.db.execute(query)).scalar_one() + 1
+
+
+async def assess(service, tenant_id, case_id, request: HumanAssessmentRequest, actor):
+    """Append the analyst's own decision without claiming a model Result."""
+    intent = digest({"case_id": str(case_id), "actor": str(actor.user_id),
+                     "request": request.model_dump(mode="json")})
+    async with service.transaction(tenant_id) as store:
+        await service.actor(store, actor)
+        case = await store.case(case_id)
+        prior = await store.receipt(case_id, request.operation_key, HUMAN_ACTION)
+        if prior is not None:
+            if prior.get("request_hash") != intent:
+                raise StoreError("operation_key_conflict")
+            return HumanAssessmentReceipt.model_validate(prior["outcome"])
+        if case["handling_status"] not in ("new", "in_progress"):
+            raise StoreError("case_reopen_required")
+        previous = case["current_assessment_id"]
+        if previous != request.expected_assessment_id:
+            raise StoreError("assessment_version_conflict")
+        if case["scope_revision"] != request.expected_scope_revision:
+            raise StoreError("case_scope_revision_conflict")
+
+        revision = await next_revision(store, case_id)
+        aid, now = uuid4(), await store.now()
+        await store.db.execute(insert(ASSESS).values(
+            id=aid, tenant_id=tenant_id, case_id=case_id, revision=revision,
+            origin="human", validity="accepted", scope_revision=case["scope_revision"],
+            previous_assessment_id=previous, human_verdict=request.human_verdict,
+            conclusion=request.conclusion, reason=request.reason, formed_at=now,
+            adopted_at=now, adopted_by=actor.user_id, actor=actor.snapshot(),
+            operation_key=f"human-assessment:{case_id}:{request.operation_key}",
+        ))
+        # This is applicability to the whole case, not evidence or model coverage.
+        members = await store.members(case_id)
+        if members:
+            await store.db.execute(insert(COVER), [
+                {"id": uuid4(), "tenant_id": tenant_id, "case_id": case_id,
+                 "assessment_id": aid, "alert_id": member}
+                for member in sorted(members)
+            ])
+        await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
+            current_assessment_id=aid, row_version=C.c.row_version + 1, business_updated_at=now))
+        receipt = HumanAssessmentReceipt(
+            case_id=case_id, previous_assessment_id=previous, assessment_id=aid,
+            assessment_revision=revision, case_row_version=case["row_version"] + 1,
+        )
+        await store.event(
+            case_id, request.operation_key, actor.snapshot(), HUMAN_ACTION,
+            {"request_hash": intent, "outcome": receipt.model_dump(mode="json")},
+            [("case_id", case_id, {"current_assessment_id": str(previous)},
+              {"current_assessment_id": str(aid)})],
+            activity_reason=request.reason,
+        )
+        return receipt
 
 
 async def adopt(service, tenant_id, case_id, result_id, request, actor):
@@ -135,14 +208,13 @@ async def adopt(service, tenant_id, case_id, result_id, request, actor):
             raise StoreError(checked.refusal_reasons[0])
         if checked.requires_pending_work_acknowledgement and not request.acknowledge_pending_work:
             raise StoreError("result_adoption_pending_work_confirmation_required")
-        revision = (await store.db.execute(select(func.coalesce(func.max(ASSESS.c.revision), 0)).where(
-            *store.where(ASSESS, ASSESS.c.case_id == case_id)))).scalar_one() + 1
+        revision = await next_revision(store, case_id)
         aid, now = uuid4(), await store.now()
         await store.db.execute(insert(ASSESS).values(id=aid, tenant_id=tenant_id, case_id=case_id,
             revision=revision, conclusion=checked.candidate.conclusion, origin=checked.candidate.conclusion_origin,
             validity=checked.candidate.validation_state, scope_revision=case["scope_revision"],
             formed_at=checked.candidate.created_at, adopted_at=now, adopted_by=actor.user_id,
-            actor=actor.snapshot(), reason=request.reason,
+            actor=actor.snapshot(), reason=request.reason, previous_assessment_id=case["current_assessment_id"],
             operation_key=f"manual-adopt:{case_id}:{request.operation_key}"))
         await store.db.execute(insert(SOURCES).values(id=uuid4(), tenant_id=tenant_id,
             case_id=case_id, assessment_id=aid, result_id=result_id))

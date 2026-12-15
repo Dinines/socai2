@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from app.socai2 import alert_basic_contract as legacy
-from app.socai2.alert_attck import MAX_MAPPINGS, MappingAnswer
+from app.socai2.alert_attck import BEHAVIOR_ROLES, MAX_MAPPINGS, MappingAnswer
 from app.socai2.baseline_contracts import Contract
 from app.socai2.baseline_store import StoreError
 from app.socai2.stage_result_contracts import AlertOutput
@@ -30,7 +30,19 @@ def schema(sources):
     fmt["json_schema"]["name"] = "socai2_answer"
     base = fmt["json_schema"]["schema"]
     defs = base.pop("$defs", {})
-    direct = [sid for sid, src in sources.items() if src["ref"]["role"] in {"observation", "human_statement"}]
+    direct = [sid for sid, src in sources.items() if src["ref"]["role"] in BEHAVIOR_ROLES]
+
+    def constrain_array(properties, field, **constraints):
+        # Compaction can share this definition with the verdict or recommendations.
+        array = properties[field]
+        if "$ref" in array:
+            array = defs[array["$ref"].removeprefix("#/$defs/")]
+        properties[field] = {**array, **constraints}
+
+    if direct:
+        constrain_array(defs["MappingAnswer"]["properties"], "evidence_ids", items={"type": "string", "enum": direct})
+    else:
+        constrain_array(base["properties"], "attck_mappings", maxItems=0)
     branches = []
     for verdict in ("needs_review", "true_positive", "benign", "false_positive"):
         if verdict != "needs_review" and not direct:

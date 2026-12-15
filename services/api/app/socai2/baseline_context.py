@@ -6,7 +6,15 @@ materials remain in their immutable versions, and are read by exact ID later.
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, JsonValue, ValidationError
+from pydantic import (
+    AwareDatetime,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_serializer,
+)
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import text
 
 from . import case_incident_material, human_task_sources
@@ -16,6 +24,26 @@ from .stage_inputs import Freshness, same_material_triage_sql
 
 SCHEMA = "socai2.baseline-context.v1"
 PROJECTION = "socai2.baseline-manifest.v2"
+GUIDANCE_VERSION = "socai2.case-evidence-guidance.v1"
+GuidanceVersion = Literal["socai2.case-evidence-guidance.v1"]
+STATEMENT_SUPPORT_KEY = "case_statement_support_version"
+STATEMENT_SUPPORT_VERSION = "socai2.case-statement-support.v1"
+StatementSupportVersion = Literal["socai2.case-statement-support.v1"]
+
+
+def statement_support_binding(owner):
+    """Only omission selects historical rules. Neither an explicit null nor a future version can."""
+    if isinstance(owner, dict):
+        if STATEMENT_SUPPORT_KEY not in owner:
+            return {}
+        version = owner[STATEMENT_SUPPORT_KEY]
+    else:
+        version = getattr(owner, STATEMENT_SUPPORT_KEY, None)
+        if version is None and STATEMENT_SUPPORT_KEY not in getattr(owner, "model_fields_set", ()):
+            return {}
+    if version != STATEMENT_SUPPORT_VERSION:
+        raise ValueError("unsupported case statement support protocol")
+    return {STATEMENT_SUPPORT_KEY: version}
 
 
 def feedback_validity(revision, member_ids, owners=None):
@@ -102,9 +130,35 @@ class Context(Contract):
     citation_roles: dict[str, Literal["source_label", "prior_analysis", "human_statement", "execution_receipt"]]
     query_receipts_version: str | None = None
     case_input_profile: dict[str, str] | None = None
+    # Older immutable snapshots omit the key entirely. Explicit null is invalid.
+    case_guidance_version: GuidanceVersion | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    case_statement_support_version: StatementSupportVersion | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     # Execution receipt only; business model views select their own fields.
     query_preparation: dict[str, JsonValue] | None = None
     update_context: dict[str, JsonValue] | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_context(self, handler):
+        data = handler(self)
+        if self.case_guidance_version is None:
+            data.pop("case_guidance_version", None)
+        if self.case_statement_support_version is None:
+            data.pop(STATEMENT_SUPPORT_KEY, None)
+        return data
+
+    @field_validator("case_statement_support_version", mode="before")
+    @classmethod
+    def known_statement_support(cls, value):
+        if value != STATEMENT_SUPPORT_VERSION:
+            raise ValueError("unsupported case statement support protocol")
+        return value
+
+    @field_validator("case_guidance_version", mode="before")
+    @classmethod
+    def known_guidance(cls, value):
+        if value != GUIDANCE_VERSION:
+            raise ValueError("unsupported case guidance")
+        return value
 
 
 CAPTURE_SQL = """
@@ -191,8 +245,10 @@ SELECT jsonb_build_object(
 
 
 CAPTURE_SQL = CAPTURE_SQL.replace("__TRIAGE_FRESHNESS__", same_material_triage_sql("a.id", "a.latest_triage_id"))
-CAPTURE_SQL = CAPTURE_SQL.replace("__TERMINAL_MATERIAL__", case_incident_material.source_sql())
 CAPTURE_SQL = CAPTURE_SQL.replace("__FEEDBACK_OWNERS__", human_task_sources.SOURCE_SQL)
+ACTIVITY_CAPTURE_SQL = CAPTURE_SQL.replace(
+    "__TERMINAL_MATERIAL__", case_incident_material.source_sql(check_material_versions=True))
+CAPTURE_SQL = CAPTURE_SQL.replace("__TERMINAL_MATERIAL__", case_incident_material.source_sql())
 
 
 QUESTIONS = (
@@ -211,11 +267,14 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
     from .runtime_policy import execution_policy
 
     profile = execution_policy("case_io").case_io
-    sql = case_query_snapshot.capture_sql(CAPTURE_SQL)
+    base = ACTIVITY_CAPTURE_SQL if getattr(incident_policy, "activity", None) is not None else CAPTURE_SQL
+    sql = case_query_snapshot.capture_sql(base)
     raw = (await db.execute(text(sql), {"tenant": tenant_id, "case": case_id,
         "incident_limit": incident_policy.max_alerts_per_diagnosis if incident_policy is not None else None,
         "comparison": request.comparison_result_id})).scalar_one()
     raw["case_input_profile"] = profile.identity
+    raw["case_guidance_version"] = GUIDANCE_VERSION
+    raw[STATEMENT_SUPPORT_KEY] = STATEMENT_SUPPORT_VERSION
     omissions, roles = [], {"$.case": "source_label"}
 
     def omit(section, source_id, reason):

@@ -19,7 +19,9 @@ WITH revision AS (
    EXISTS(SELECT FROM public.aisoc_schema_migrations
    WHERE name='134_socai2_business_verdict.sql') AS business_verdict,
    EXISTS(SELECT FROM public.aisoc_schema_migrations
-   WHERE name='135_socai2_run_escalation_decision.sql') AS run_escalation_decision
+   WHERE name='135_socai2_run_escalation_decision.sql') AS run_escalation_decision,
+   EXISTS(SELECT FROM public.aisoc_schema_migrations
+   WHERE name='137_socai2_human_assessment.sql') AS human_assessment
 )
 SELECT current_database() = :'expected_database'
  AND (to_regclass('socai2.graph_explorations') IS NULL)=cleaned
@@ -29,7 +31,16 @@ SELECT current_database() = :'expected_database'
  AND (SELECT count(*) FROM pg_class WHERE relnamespace='socai2'::regnamespace AND relkind='r')=CASE WHEN cleaned THEN 28 ELSE 29 END + CASE WHEN lifecycle THEN 3 ELSE 0 END + CASE WHEN allocation THEN 1 ELSE 0 END + CASE WHEN lake_receipts THEN 1 ELSE 0 END + CASE WHEN lake_deliveries THEN 2 ELSE 0 END
  AND (SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
       WHERE c.relnamespace='socai2'::regnamespace AND c.relkind='r'
-        AND a.attnum>0 AND NOT a.attisdropped)=CASE WHEN cleaned THEN 450 ELSE 462 END + CASE WHEN lifecycle THEN 61 ELSE 0 END + CASE WHEN allocation THEN 10 ELSE 0 END + CASE WHEN lake_receipts THEN 10 ELSE 0 END + CASE WHEN lake_deliveries THEN 25 ELSE 0 END + CASE WHEN subject_risk THEN 4 ELSE 0 END + CASE WHEN task_times THEN 3 ELSE 0 END + CASE WHEN business_verdict THEN 2 ELSE 0 END + CASE WHEN run_escalation_decision THEN 1 ELSE 0 END
+        AND a.attnum>0 AND NOT a.attisdropped)=CASE WHEN cleaned THEN 450 ELSE 462 END + CASE WHEN lifecycle THEN 61 ELSE 0 END + CASE WHEN allocation THEN 10 ELSE 0 END + CASE WHEN lake_receipts THEN 10 ELSE 0 END + CASE WHEN lake_deliveries THEN 25 ELSE 0 END + CASE WHEN subject_risk THEN 4 ELSE 0 END + CASE WHEN task_times THEN 3 ELSE 0 END + CASE WHEN business_verdict THEN 2 ELSE 0 END + CASE WHEN run_escalation_decision THEN 1 ELSE 0 END + CASE WHEN human_assessment THEN 2 ELSE 0 END
+ AND (NOT human_assessment OR (
+    (SELECT count(*)=2 FROM pg_attribute WHERE attrelid='socai2.case_assessments'::regclass
+     AND NOT attisdropped AND NOT attnotnull AND NOT atthasdef
+     AND ((attname='human_verdict' AND atttypid='text'::regtype)
+       OR (attname='previous_assessment_id' AND atttypid='uuid'::regtype)))
+    AND (SELECT count(*)=2 FROM pg_constraint WHERE conrelid='socai2.case_assessments'::regclass
+         AND conname IN ('case_assessments_previous_fk','case_assessments_human_check'))
+    AND position('existing_judgment_preserved' in pg_get_functiondef(
+         'socai2.auto_adopt_baseline_result(uuid,uuid)'::regprocedure))>0))
  AND (NOT task_times OR (SELECT count(*)=3 AND bool_and(a.atttypid='timestamptz'::regtype AND NOT a.attnotnull)
      FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
      WHERE c.relnamespace='socai2'::regnamespace AND a.attnum>0 AND NOT a.attisdropped

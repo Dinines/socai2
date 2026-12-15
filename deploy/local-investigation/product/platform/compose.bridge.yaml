@@ -1,0 +1,22 @@
+services:
+  platform-api:
+    environment:
+      SPIRITHUB_SOC_HTTP_BASE_URL: ${SPIRITHUB_SOC_HTTP_BASE_URL:?}
+      SPIRITHUB_SOC_TENANT_ID: ${SPIRITHUB_SOC_TENANT_ID:?}
+      SPIRITHUB_SOC_HTTP_TRUSTED_READS: ${SPIRITHUB_SOC_HTTP_TRUSTED_READS:?}
+      SPIRITHUB_SOC_HTTP_CREDENTIALS_FILE: /run/secrets/users.json
+    volumes:
+      - type: bind
+        source: ${PLATFORM_PRIVATE_DIR:?}/users.json
+        target: /run/secrets/users.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      default: {}
+      investigation:
+        aliases: ["${PLATFORM_ALIAS:?}"]
+networks:
+  investigation:
+    external: true
+    name: ${PLATFORM_NETWORK:?}

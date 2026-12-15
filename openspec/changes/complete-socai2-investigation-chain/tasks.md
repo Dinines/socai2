@@ -6,6 +6,424 @@
 
 ## 当前范围与顺序
 
+**调查 V2 本次提交与 21 部署** · `investigation-v2-release-21-20261215-01` · [范围](design.md#调查-v2-完整版本交付到-21) · [检查顺序](investigation_interfaces/implementation-plan.md#调查-v2-发布到-21-的验收顺序)
+
+- [x] 00、02、07、09 · 核两仓最新主线、调查候选范围、隔离单案、平台合同与构建、兼容检查和独立复核。登记未验项与不同于原分支的合并内容。 [候选复核](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)
+- [x] 07 · 补[21 专用计量及打包](design.md#21-的模型计量与随包依赖)。核原计量合同、受控资产摘要、镜像依赖、分阶段窗口和拒绝路径，明确生成与计量的边界。 [候选复核](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)
+- [x] 02 · 对照[调查专用身份](design.md#21-的调查专用办理人绑定)验证隔离三组办理、错误拒绝、原绑定不变和 21 只读身份核对。[双库、平台受控合同及现站预检](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/02.md)
+- [ ] 00 · 提交并推送调查相关更新，核 socai2 主线和版本分支同提交、SpiritHub 主线 `server` 指向同一服务端版本。
+- [ ] 07、02 · 核 21 原私网代理不变、调查专用硅基流动 27B 网关与分词、数据库、旧案、消费与任务状态和回退条件。未核实的身份映射不得用于办理。
+- [ ] 07、02 · 分步核迁移 137、完整服务与记忆装载、平台同源桥接、Web 版本和受信办理边界，保留每步读回和必要回退结果。
+- [ ] 09、00 · 按实际版本与现场证据独立核原记录、业务读取、身份、调度和未验证范围，同步交接。本次交付不自动关闭原变更。
+
+**本地阶段提交前的单案链路核验** · `investigation-v2-precommit-20261215-01` · [场景、依赖和通过条件](investigation_interfaces/implementation-plan.md#本地阶段提交前的单案链路核验)。只验现有行为与计划提交的文件，不新增产品需求。
+
+- [x] 08 · 在原兼容测试中精确核对已确认的案件列表、任务合同增量，分开验证旧冻结件和新协议。消除本机私有夹具依赖，保留旧拒绝、跨成员及来源保护，禁网定向复验。 [验收](../../../docs/operations/evidence/investigation-v2-precommit-20261215-01/08.md)
+- [x] 07 · 清点实际提交候选，独立装配临时 Kafka、PostgreSQL、Redis，原生首查与同题续查顺序执行。核反馈、记忆、题版与整案结果落库及读回，保留生成替身和现场的区别。 [验收](../../../docs/operations/evidence/investigation-v2-precommit-20261215-01/07.md)
+- [x] 02、07、09 · 对照最终候选的两仓清单、入口、合同和定向证据。独核同一案的版本链、真实与替身范围及临时资源回收，分开登记本地提交条件、发布和后续事项。 [21 接线前的两仓候选及单案独审](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)
+
+- [x] 02 · [既有同源平台兼容验收](investigation_interfaces/implementation-plan.md#既有同源平台兼容验收)及产品主线合同、类型和构建核对。未核准人员关系时不切换线上写入。 [验收](../../../docs/operations/evidence/investigation-v2-precommit-20261215-01/02.md)
+
+- [x] 02 · 单独核 [4188 负责人目录](design.md#本机负责人目录与办理身份) 缺配置的 503。新装按原范围显式选择，隔离验证同租户多人改派、查空和拒绝，现场只读或只绑定已获准的现有身份。[范围及验证顺序](investigation_interfaces/implementation-plan.md#本机负责人目录的独立验收) [验收](../../../docs/operations/evidence/investigation-v2-precommit-20261215-01/02.md) 缺合格投影，实站仍为 503。
+
+**本机定时任务与报告交付** · `investigation-v2-scheduled-delivery-20261215-01` · [范围](design.md#周期维护任务管理与交付完整性) · [步骤](investigation_interfaces/implementation-plan.md#周期维护和交付判定的分步验收)
+
+- [x] 06 · [维护控制](investigation_interfaces/02-history.md#题级历史告警的定时维护)区分未装配和暂停，单锁调度验证到期、调频、手动受理、业务优先、超时与未知停写。[隔离直验](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/06.md)
+- [x] 06 · 在隔离 PG 与题级专库验证授权内新增版本、失效退出、无变化零写以及下一题实际取材与原题不变。[双轮核对](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/09.md)
+- [x] 08 · [调查完整性](investigation_interfaces/delivery-completeness.md)验证正常精简和待核与实质缺口的正反对照，原生写后复查报告、执行、采用与旧案边界。[两案对照](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/08.md#可直接对照的两组案例)
+- [x] 07 · 以执行入口和实配为据交付本机任务清单及管理命令，验证状态、操作范围、停启调频与生效边界，对接 06 的唯一入口。[任务分类](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/09-schedules.md) · [管理联验](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/07.md#隔离直验)
+- [x] 07、09 · 分开核对本机只读预检和隔离联验、专库定向回收、操作说明与[装载前独审](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/09.md)。此步不切换常驻站。
+- [x] 07 · [本机暂停装配](investigation_interfaces/implementation-plan.md#本机暂停装配和启用)后核正式加载、单锁轮询、管理入口、原范围真实只读检查与业务路径不变。[暂停实核](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/09.md#本机装配后复核)
+- [x] 07、09 · 确认零差异后启用本机 3600 秒周期，复查状态、下一到期和零写边界。现场两次只读检查均零差异，完整刷新及新题取材按隔离证据验收。[独立复核与未验边界](../../../docs/operations/evidence/investigation-v2-scheduled-delivery-20261215-01/09.md#本机装配后复核)
+
+**本机平台搜索依赖** · `investigation-v2-platform-search-20261215-01` · [范围](design.md#本机平台搜索依赖) · [步骤](investigation_interfaces/implementation-plan.md#本机平台搜索依赖的启动和验收)。
+
+- [x] 02、09 · [平台专属 OpenSearch](../../../docs/operations/evidence/investigation-v2-platform-search-20261215-01/02.md)在本机定向启动。[独立复核](../../../docs/operations/evidence/investigation-v2-platform-search-20261215-01/09.md)确认原完整就绪检查从 503 恢复为 200，仅平台容器回环可达，两案同源只读不变。已留[恢复说明](../../../deploy/local-investigation/product/platform/README.md#本机平台搜索依赖)，未演练整机或平台重建，未导入数据或改变其他站点。
+
+**事件综合与调查记忆** · [本批结果](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/README.md) · [范围和接口](design.md#事件综合和调查记忆的四条验收路径) · [验收顺序](investigation_interfaces/implementation-plan.md#四条路径的直接验证与联合装载)。隔离验业务，本机装载后只读。未调用真实模型或插件，未修改现役历史索引、原轮和共享环境。
+
+- [x] 05 · [事件综合四键还原](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/05.md)及[同案查阅](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/08.md)通过。56 条的原上界 12,507 字节降至 10,715，隔离事件 55 + 1、调查 28 + 28 均签收及采用。收尾完整，整案仍部分交付。
+- [x] 06 · [题级增量维护和下一轮](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/06.md)及[六个命令](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/07.md#六个命令的直接验收)通过。隔离库更正、新增、精确退出与原题新旧版本读回，历史只作参考。分诊不自动同步。
+- [x] Hindsight、04 · [方向复核](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/hindsight.md)与[原生接口](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/04.md)通过。隔离案从原题发现并逐项提交，保留反证、旧版和同键回执，核下一轮取材与拒绝路径。
+- [x] 02 · [War Room](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/02.md)已对照人工与新 AI，隔离核显式采用、原题分歧与阶段稿按版查阅。本机 4188 只读核两案及无稿空态。
+- [x] 09、07 · [独审](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/09.md#本机装载后复核)和[本机装载](../../../docs/operations/evidence/investigation-v2-parallel-20261215-01/07.md#正本复验与实际装载)通过。原生与平台各新增三路，旧路、旧案及配置保持。临时库已回收。原有兼容断言差异及整站就绪 503 保留。
+
+**大案顺行、分段综合与超时隔离** · `investigation-v2-mock-flow-20261215-01` · [合同](design.md#大案的分段综合与超时隔离) · [步骤和证据](investigation_interfaces/implementation-plan.md#隔离验证大案顺行及异常)。仅本机，隔离生成替身不替代真实模型验收。
+
+- [x] 05a · [均衡分组与上界](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/05a.md)及[标题修正复核](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/09.md#均衡分组和综合上界)通过。原材料分组入口用实配分词，普通初判仍单包。另验隔离库与替身存读，三种尺寸覆盖同一标题下共享行换序和增补。
+- [x] 06a · [受控策略 6 → 10 次](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/06.md#06a--调查额度)与[独立核对](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/09.md#调用次数与独立局部)通过。生成和计量替身下原题从受阻到完成一次，收尾仍有三次，整轮实际 6 对 7。常驻加载见本节末项。
+- [x] 06b · [中间局部超时](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/06.md#06b--一个独立组超时)在两种策略下均已核。保守占额，第一、三组已核，第二组仍未知，原组未重发，缺组不综合不采用。后续独立案件可受理。
+- [x] 05b · [两段关系核查](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/05b.md)和[独审](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/09.md#两包关系核对与末轮综合)通过。保留可行原分界。另一案收尾综合真实计量超限，分 76 + 80 项后完整签收并回查。反向错号时保留已核 76 项，不发最终综合。
+- [x] 07、08 · [隔离库顺行](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/07.md)与[四案读回](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/08.md)完成。54 条同案走过事件分批和调查分组，另案验证事件超时后无诊断升案、关系分段和反证。均为模拟生成、部分交付。单列 56 条事件发前保护。
+- [x] 09、07 · [阶段独审](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/09.md#正式位置与旧轮)和[仅本机装载](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/07.md#仅本机原生装载)通过。16 处正式文件与最终候选相符，原生双端已加载新轮 10 次，原三轮仍为 6 次。核原锁、重复轮询、旧轮指针和临时资源清理。[本批汇总和边界](../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/README.md)保留原真实失败，不更新 21。
+
+**案件级记忆与大案调查** · [并行边界、装载和真实验收](design.md#独立新案的人工判断参考和大案跨组验收)。两条线的隔离验证可并行，真实任务按各自准备情况串行，不把上一批结果计入本次。
+
+- [x] 06 · [独立新案取材](investigation_interfaces/02-history.md#独立新案参考历史人工整案判断)的[专库与替身核验](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/06.md)共 15 项通过，覆盖两种方向、换版排除、范围与读回。[09 装载前复核](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/09.md#装载前复核)对照正式 05，四种 C6 预检在历史让位后保持原请求、令牌预留和分组结果。
+- [x] 05 · [原容量下分组与综合](../../../docs/operations/evidence/investigation-v2-large-case-20261215-01/05.md)隔离验证通过。56 个成员经实际分词自然分成 55 + 1，生成使用替身，按号读回 30 件。[09 独核](../../../docs/operations/evidence/investigation-v2-large-case-20261215-01/09.md#装载前结论)核过强关联、编号、例外与容量边界。真实大案另验。
+- [x] 09、07 · [05 本机装载](../../../docs/operations/evidence/investigation-v2-large-case-20261215-01/07-deploy.md)、[受控前案读回](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/08-prior.md)及 [06 限定装载](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/07.md#限定装载)通过。[09 核对](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/09.md#正式位置与装载范围)确认 13 件原位一致，旧轮、原策略及单锁保留，实际新案另验。
+- [x] 07、08、09 · [独立新案实测](../../../docs/operations/evidence/investigation-v2-case-memory-20261215-01/README.md)核准案件记忆选取与实际使用。C3、C6 均收到独立前案的有效人工判断，原答作了有限对照，案外判断没有来源号。原轮已采用、部分交付。逐句证据另有 6 句仅标签的缺口，按[单独校验](design.md#收尾逐句核对支持来源)处理。
+- [ ] 07、08、09 · [首批 40 条实测未通过](../../../docs/operations/evidence/investigation-v2-large-case-20261215-01/09.md#调查原轮结果)。事件无有效诊断，C3 读超时，C6 首组拒收，未发末组与综合。产品与 4177 已核，保留原轮，不重派。后续新版按独立批次验。
+
+**大案的事件分批与整案收尾** · `investigation-v2-large-case-20261215-02` · [范围与顺序](design.md#事件局部的材料定位与待核缺口) · [协议及直接验收](investigation_interfaces/batch-analysis.md#事件局部引用和业务缺口分离)。[原轮](../../../docs/operations/evidence/investigation-v2-large-case-20261215-01/08.md#入站与事件诊断)保留首组拒收，第二组与综合未发。与调查跨组验收分开。
+
+- [x] 05 · [旧轮回放和新版校验](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/05.md#新局部的直接校验)定向 28 项通过。旧 39 项仍拒收，空池不发，有材料可待核，人工陈述不能作为独立观察。两组与综合预留共 73,982，原上界保持。
+- [x] 05、09 · [隔离 PostgreSQL 和替身](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/05.md#保存与读取)及[独审](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/09.md#隔离存读与实测差距)通过。5 轮 34 件读回一致，C1 只取有效综合，专库和临时网络已回收。
+- [x] 05、09 · [调查局部 v3](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/05-group.md#直接验证和保存读回)非挂载复核通过。三种可见观察组合、旧版和拒因、两组与综合预留、例外与按号读回已核。生成使用替身，真实综合仍待验。
+- [x] 06、09 · [普通初判枚举](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/06-c3.md#可以确认的效果)及[联合装载前复核](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/09.md#调查候选与联合装载前复核)通过。15 件候选联核，首调封装等价、历史可退让，组计划与补核隔离。旧轮离线计量节省 6,179 令牌，读超时未证实解决。
+- [x] 06、09 · [收尾逐句核对支持来源](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/06-c6.md)及[联合复核](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/09.md#收尾逐句核验及最终候选)通过。旧轮按旧版复原，副本拒收 4 个父单元、23 个保留。普通、综合和合法补核分别验过签收、正式读回与采用守卫，均限本机隔离检查。
+- [x] 07、09 · [四项联合装载](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/07-deploy.md)及[正式位置复核](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/09.md#联合装载与事件原轮)完成。本机 27 个正式位置，121 项定向通过，旧结果保留。
+- [x] 07、08、09 · [唯一新批入站与分诊](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/08.md#事件前后)完成。40 条归入 1 起事件，40 次分诊完整。后续输入继承模型原答中的标记词，严格扫描未过。
+- [ ] 07、08、09 · [事件局部和综合未通过](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/README.md)。首局部超时，实际送达和用量未知，无诊断。第二组与综合未发，不重派。
+- [x] 07、08、09 · [无题升案与范围读回](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/08.md#正常升案与调查初判准备)核对通过。40 份原件与分诊可用，保留诊断缺口，局部未作结论。
+- [ ] 07、08、09 · [整案初判与跨组综合未通过](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/09.md#真实调查终态)。初判能放入窗口但读取超时。收尾 35 + 5 首局部也超时，0 组签收、8 项关系未核，第二组与综合未发。无正式结果，不重派。
+- [x] 08、09 · [桌面和原件读回](../../../docs/operations/evidence/investigation-v2-large-case-20261215-02/08.md#本机读回)通过。原生事件历史首次只读超时，延长读取等待后确认仅有未知尝试，无诊断。4188 展示未知、部分交付与无结果，[4177](http://127.0.0.1:4177/#20261215T034249854205Z)共 653 份工件一致。执行失败保留，未追加模型验证。
+
+**案件卡片读回改判和案件等级** · `investigation-v2-case-list-20261215-01` · [字段、调用与直接验收](investigation_interfaces/war-room-product.md#从案件列表读回改判和案件等级) · [同案和跨案改判影响核对](investigation_interfaces/02-history.md#改案后谁会参考这次判断)
+
+- [x] [03 平台合同](../../../docs/operations/evidence/investigation-v2-case-list-20261215-01/03.md)与 [02 案件卡片](../../../docs/operations/evidence/investigation-v2-case-list-20261215-01/02.md)定向检查通过，平台 API 和 [4188 静态站](../../../docs/operations/evidence/investigation-v2-case-list-20261215-01/07.md)已分别装载。[08 两案读回](../../../docs/operations/evidence/investigation-v2-case-list-20261215-01/08.md#4188-新版现场)8 次左右一致。[09 终审](../../../docs/operations/evidence/investigation-v2-case-list-20261215-01/README.md#09-独立核对)核过改动和装载范围。换版刷新由组件覆盖，未在站点写入。全局合同原有 18 处差异及就绪 503 仍保留。
+
+**仅同句同向重复时保留收尾判断** · `investigation-v2-conclusion-20261215-01`。[设计](design.md#收尾逐句重复引用) · [顺序与证据](investigation_interfaces/implementation-plan.md#收尾逐句重复引用的直接验收)。
+
+- [x] [05 收尾逐句校验](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/05.md#直接验证和交接)定向 129 项通过。[09 禁网独核](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/09.md#收尾签收与保存)覆盖目录题和结论正反方向，4 种无诊断、4 种原长超限及 20 种缺证或不一致均拒绝。
+- [x] [05 保存及重开](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/05.md#原件对照)与 [08 独立复核](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/08.md#冻结证据及独立判据)同版相符。首轮只在离线复算新增结论及重复警示，21 个位置保留 17 个不同编号，续轮 41 个不变。[文字来源](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/08.md#文字标记的产生与继承)已分层，原严格检查保持未过。
+- [x] [06 新调查 C3/C6 系统引导](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/06.md)定向 66 项通过。[09 复核](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/09.md#新旧两版系统引导)确认旧 C1 省键、原请求逐字重建、业务输入和 Deep 不变，新引导按版本冻结。禁网核对四次计量入参和两份 C6 预检，实际生成单列。
+- [x] [07 本机定向装载](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/07.md#两端装载)原生 API 与调度器，原策略、路由、锁及心跳核对通过。[09 复核](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/09.md#本机装载和旧案)正式位置 8 件一致。首轮失败及续轮已采用、部分交付保持，旧题答未变。
+- [x] [07 唯一新案首轮](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/07.md#首轮真实收尾)从 Kafka 走到真实模型收尾，6 次生成。结论实际触发同句重复，原始 36 处保留 33 个不同依据及质量警示。整案已采用，仍部分交付。[08 读回](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/08.md#分层结论与回放)与 [09 终审](../../../docs/operations/evidence/investigation-v2-conclusion-20261215-01/09.md#新案首轮终审)通过，分诊静态标记及影响项覆盖不足保留。
+
+**本机修正后的一次联验** · `investigation-v2-stage-live-20261215-01`。[沿用桌面办理流程和原题协议](investigation_interfaces/implementation-plan.md#本机修正后的一次联验)。只验新案，原案和三次隔离结论保留。
+
+- [x] [07 入站和首轮](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/07.md#入站与调度)、[02 本人权限与实际目录](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/02.md#首轮未采用时如何提问)已核。3 条告警同一新事件，分诊、诊断完整，无题升案。首轮收尾同句重复被拒，执行失败、部分交付。无可选题仍能提问。
+- [x] [02 在 4188 本人办理 6 笔](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/02.md#六笔办理与一次手动续查)。题版 1、分派版 3、任务修订 2，回应及委托两种来源分别读回。仅显式委托新增人工任务 1 件。
+- [x] [02 手动调查 1 次，07 只调度原受理](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/07.md#同题续查与整案采用)。续查已完成、部分交付，整案判断指向续轮，旧轮失败保留。全链 9 次生成，实报 69,096 令牌。
+- [x] [08 修正 4177 首查回放](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/08.md#4177-只读回放修正)。先核同版绑定和 4 份快照，18 项定向检查通过，9 种无效情形拒绝。首轮 113/113 和确认后的续轮快照 178/178 份工件相符，旧索引和文件保留。
+- [x] [08 原题 v2 实发与审核](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/08.md#单题协议及材料边界)9 项观察、回应及委托各 1 项均唯一，形成 1 个候选。[C6 合并](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/08.md#同句唯一与跨句合并)跨句保留 41 个依据。首轮结论同句重复拒收与整案文字检查未过保留。
+- [x] [02 同一账号演练确认 1 次](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/02.md#本机合成案自动化演练)。[07 原生读回](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/07.md#题级确认与常驻恢复)及 [08 确认前后核对](../../../docs/operations/evidence/investigation-v2-stage-live-20261215-01/08.md#确认后的题答)通过。第 2 版为正式未决，仍有 2 项缺口。调查任务、调用数及整案指针不变。业务理由只有核查依据和限制。
+- [x] [09 本次独立终检](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/README.md#修正后本机联验)。本机本人操作流程通过，整案仍为部分交付。保留旧案、三次隔离结论及真人签字、跨人、R4 和共享环境边界。
+
+**同一验收步骤的人工取舍修正** · `investigation-v2-stage-fix-20261215-03`。[冻结设计](design.md#单题单包的人工取舍按来源逐项约束) · [直接验收和顺序](investigation_interfaces/implementation-plan.md#人工取舍重复的单步修正与复核)。
+
+- [x] [06 正本定向 148 项](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/06.md#直接验证)通过。新单题单包有人工来源时按别名约束两类取舍，核同类多项、漏重错号、来源及原列表读回。
+- [x] [06 依冻结协议复核](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/06.md#直接验证)旧候选、旧拒收和 v1 观察完整但委托取舍重复的拒收，保留未知。仅受控验证符合既有补核入口的同题 v2 取舍格式。旧版、分包和实际调用范围不变。
+- [x] [07 本机原生 API 和调度器](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/07.md#切换与验收)已加载 4 个变更模块，原策略、单锁、心跳和两旧案读回正常。
+- [x] 06 [新隔离案的真实单题和模拟确认](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/06.md#本机独立真实原题)。[08 独立读回](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/08.md)与 09 复核均通过。观察 9/9，回应和委托反馈各 1/1，取舍均待核。产生 1 个可办候选，模拟确认后仍未决。[临时资源已回收](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-03/06.md#留存与回收)。
+
+**本机阶段验收中的原题和报告修正** · `investigation-v2-stage-fix-20261215-01`。[设计](design.md#原题未形成候选与整案收尾缺项) · [同一验收步骤下的依赖与证据](investigation_interfaces/implementation-plan.md#原题拒收与同轮收尾缺项的定向修正)。
+
+- [x] 09 对照[原题拒收](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/08.md#逐字段核查未通过)、[页面实际首因](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/02.md#终轮只读复核)和[收尾父项上限](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/08.md#整案目录题有一处父项超限)完成中间审阅。保留原结果。
+- [x] [02 组件验证](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/02.md#源码与直接验证) 99 项通过。核题级未核全、首因和查看路径，同轮往返、无轮号与原可办候选。
+- [x] [06 观察字段 v1](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/06.md#直接验收) 正本 125 项通过，核九项映射、拒收、人工取舍存读、旧拒收与旧候选重建。受控答复与真实生成分列。
+- [x] [05 收尾汇总](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/05.md#冻结原轮的隔离复算) 离线保留 41 个依据并按号重开，定向 120 项通过。另查 C3 旧路径 18 项通过，改前同样失败的 1 项保留。
+- [x] [07 本机三端装载](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/07.md#装载与独立读回)和[02 两案只读](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/02.md#原案和旧候选的桌面复验)通过。拒收案与旧候选案均未改变。
+- [ ] v1 真实单题签收未通过。[首笔](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-01/06.md#隔离生成及边界)执行和用量未知。[独立新案](../../../docs/operations/evidence/investigation-v2-stage-fix-20261215-02/06.md#结果)观察 9/9，委托反馈 1 个来源收到 2 条取舍，审核拒收，无候选。保留两笔，不补发。
+
+**本机桌面办理到原题记忆的阶段验收** · `investigation-v2-stage-20261215-01`。[现有需求、依赖和逐步判定](investigation_interfaces/implementation-plan.md#本机桌面办理到原题记忆的阶段验收)。仅一个新案，不替代整版验收。
+
+[首轮](http://127.0.0.1:4177/#20261214T162904485675Z)和[手动续查](http://127.0.0.1:4177/#20261214T164519959687Z)均执行完成、部分交付。原题模型对两条陈述各回一项 `adopted`，仅留在审核，未签收题答。[入站标记检查通过，生成正文严格筛查未通过](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/07.md#业务正文严格筛查未通过)。[06 六项隔离旁证](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/06.md)不能替代第二人实测。
+
+- [x] [02、07 投递前核本机](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/07.md#入站前)现役版本、原身份、空闲、预算和独立来源。
+- [x] [07 唯一 Kafka 批次](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/07.md#kafka事件及首次升案)，核新事件和无题升案，首轮真实模型保存、读回和状态。
+- [x] [02 桌面本人自由提问](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/02.md#从首次调查到手工续查受理)、默认跟进与手动分派，逐笔核回执及零额外触发。
+- [x] [02、07 同题当前版](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/08.md#人工办理后手动续查前)独立回应一条、委托本人一件和独立反馈，逐笔核原版来源、任务与零额外触发。
+- [x] [02 手动发起一次原题调查](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/07.md#人工动作与同题受理)，07 只推进对应受理并核终态。
+- [x] [08 独立核真实请求和原答](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/08.md#整案续查和原题分别读回)对两来源的取舍、持久化与候选，分列 C1、C3、C6、整案判断及 4177 两轮。
+- [ ] 本批原题确认条件未达。[实际读回](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/02.md#终轮只读复核)候选和正式答复均为 0，未确认。不得在旧案补办。
+- [x] [09 本机独立阶段审计](../../../docs/operations/evidence/investigation-v2-stage-20261215-01/README.md)。按 R1–R7 与三项规则汇总原案和各次修正验证，原案拒收和 R4 仍保留。修后 Kafka 新案与 4188 同账号演练单列在本页联验，未代签真人业务意见。
+
+**桌面案件调查操作审计** · `investigation-v2-desktop-audit-20261214-01`。[本机复验](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/README.md)于 2026-12-15 完成，按[操作路径与业务标准](investigation_interfaces/implementation-plan.md#桌面案件调查操作审计与复验)分别核算只读实站和组件。
+
+- [x] [09 合同核对](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/09.md)。按页面路径核 SpiritHub 平台、原生 HTTP 用例与保存字段，列清执行、交付、判断、候选及任务的独立状态。
+- [x] [02、08 桌面首轮](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/08.md#修正前)。复核无判断案和已有候选案的操作、布局、刷新、回退和失败提示，保留可复现路径与影响。
+- [x] 09 按已复现项补[设计](design.md#桌面案件调查状态与同案导航)、[规格](specs/socai2-investigation-data/spec.md#requirement-桌面案件调查应按保存状态定位原轮并保留操作范围)和[分项验收](investigation_interfaces/war-room-product.md#桌面调查的状态刷新与回看)。
+- [x] [02 组件验证](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/02.md#按路径核对) 区分正在调查、执行结果未知、无结果和已采用判断，核列表、顶部、概览与原轮过程。
+- [x] [02 组件验证](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/02.md#按路径核对) 案内刷新和往返，进度定位、列表筛选、原题与任务修订保持，核当前查询及无写入。
+- [x] [02 对象分页组件验证](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/02.md#按路径核对)和[09 独立离线核对](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/09.md#静态站切换前的实现核对)通过，核首批空、继续翻页、更正后旧游标失效、资产按需及同一对象身份。
+- [x] [08 本机复测](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/08.md#对象与证据)按[对象与证据分页设计](investigation_interfaces/war-room-product.md#对象与证据按需读取)核按轮不查对象、未读页可达、重读次数与资产按需。
+- [x] [02 组件验证](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/02.md#按路径核对) 顶部提问复用 War Room，核可办、取消、仅登记和旧范围入口，避免重复入口。
+- [x] [07 本机静态站装载](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/07.md#切换后读回)核 46 条入口与 204 份同源脚本和样式，未改其他服务。
+- [x] 02、08、09 已按 [3 案 33 次目录查阅](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/08.md#修正后同站复测)和[独立终检](../../../docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/09.md#装载后终检)核状态、定位、刷新及只读边界。同标签筛选返回通过。预览后关页，取消与登记仅核组件，异人改派和实案提交未验。
+
+**连续调查首批** · `investigation-v2-continuity-20261214-01`。[设计及接口](design.md#连续调查的分组核查与候选反馈读回)、[阶段次序和直接验收](investigation_interfaces/implementation-plan.md#连续调查首批并行验证与后续依赖)已对齐。[首批已完成定向验证和本机装载](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/README.md)。现场只读复核两个旧案，没有新模型调用。
+
+- [x] [05 整案局部核查 v2](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/05.md) · 互斥方向、v1 兼容、编码上界、跨组关联与后组例外，隔离保存读回。
+- [x] [07 C3 时限定位](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/07-diagnosis.md) · 只读核真实生效层及不可证明项，保留旧请求未知和原用量边界。
+- [x] [07 C3 定向处理](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/07-fix.md) · 依据定位结论做必要的有界配置或传递修正，验余量、旧策略兼容与未知不再发。
+- [x] [06 候选取舍原生合同](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/06.md) · 还原原题及修订、六字段只读投影、旧工件和错误来源、原生 OpenAPI 与直接读回。
+- [x] [02 平台和复核弹窗](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/02.md) · 兼容旧响应和新数组，按任务冻结修订定位，宽窄屏、无写入及 06 合同对照。
+- [x] [02、07 本机兼容装载](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/07.md) · 先平台和 Web，后原生与对应组件。核版本、配置及回退。
+- [x] [02 任务跳转](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/02.md) · [页签区分任务号](investigation_interfaces/war-room-product.md#本机直验补充按页签区分任务号)双向复现及修复，保留首次多余 404，核现有调查深链、人工修订和原题返回。
+- [x] [02、08 前批案只读核对](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/08.md) · 同一取舍从原答到界面及原任务修订，空态与旧案对照。未确认、无重派。
+- [x] [09 首批独立复核](../../../docs/operations/evidence/investigation-v2-continuity-20261214-01/README.md) · 核各步实证、边界、交接和未验项。
+
+**连续调查第二批** · `investigation-v2-continuity-20261214-02` 按[设计](design.md#连续调查第二批的收尾预留与原题独立回应)和[直接验收次序](investigation_interfaces/implementation-plan.md#连续调查第二批的步骤与验收)推进。
+
+- [x] [05 核题前 C6 动态预检](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/05.md)、三项保护额度和正式收尾重核，独立保存读回。
+- [x] [06 同题当前版独立回应取舍](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/06.md)（受控模型）、正确来源与旧版兼容，单独保存和仅回应到期不触发，独立保存读回。
+- [x] [06 后补任务差集与显式续核受理设计](investigation_interfaces/task-memory.md#第三步首查后到达的委托结果怎样续核设计未实施)，说明去重与存量首查兼容，不含写入验收。
+- [x] [03 全新大案组材与原额度预估](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/03.md)，25 条材料，活动结果分区已核，未触发整案分组。
+- [x] 05、06、07 联合合同与同轮保护验收，临时环境回收，本机定向装载和实际版本核对。[07 装载与旧案核验](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/07-deploy.md)
+- [x] 07 唯一新案从 Kafka 开始真实执行，原受理项即时调度，记录逐步结果和用量。[实跑记录](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/07.md)保留事件与 C3 未知，C6 单次部分交付，未产生正式判断。
+- [x] [08 原轮独立核对并追加 4177](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/08.md)，区分执行、交付、原题、采用及缺口。
+- [ ] 05、07、08 真实完整初判后收尾跨组综合，后组例外和关联可追，[25 条新案](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/07.md)初判超时，C6 实际单次，仍待验。
+- [x] [09 第二批独立复核](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/09.md)与[交接](../../../docs/operations/evidence/investigation-v2-continuity-20261214-02/README.md)，保留原失败和未验项。
+
+**本机新 Case 单次窗口** · `investigation-v2-continuity-20261214-03`。[设计](design.md#本机新调查的单次窗口)和[直接验收](investigation_interfaces/implementation-plan.md#本机新调查单次窗口的准备和验收)仅限本机新调查。[本机单次准入](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/README.md)已验，未发长请求生成。
+
+- [x] 07 只读核生成实际映射、分词来源及目标可用容量，区分启动回显和服务能力。[容量与依赖核对](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/07.md)
+- [x] [05 非挂载候选按阶段准入](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/05.md)，核双次计量强匹配、旧策略与摘要、预检及正式重核和原保护不变。
+- [x] 07 仅为本机 V2 API 与调度器切换独立完整策略和分词端点，核两端装载、旧实例及共享模板原样保留、旧案和调度不变，不发生成。[实装与正式计量](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/07.md#装载后读回)
+- [x] [09 独立复核](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/09.md)和[交接](../../../docs/operations/evidence/investigation-v2-continuity-20261214-03/README.md)，区分理论余量、只读计量和真实生成证据。
+
+**连续调查后续独立步骤** · 每项按实际触发与读回另验。
+
+- [ ] [收尾逐句引用合并](../../../docs/investigation/current-issues.md#收尾逐句引用合并后超过父项上限)先做受控离线还原验证，限 C6 内部汇总与签收合同，保留全部有效依据、每句约束和未知状态。
+
+- [ ] 05、07、08 同题多包和最终综合真实生成，单独留证。
+- [ ] 06 单独回应真实取舍、迟到反馈新增、修改和撤回后显式续核，依次独立验收。
+- [ ] 02 依对应内核进展核变化读回、人工改判保护与显式选择。异人改派沿原未验项。
+
+**本机 War Room 三项 P0 修正与新案复测** · `investigation-v2-war-room-kafka-20261214-02`。按[设计](design.md#原题核查任务反馈与收尾中断后的独立复核)与[实施次序](investigation_interfaces/implementation-plan.md#三项修正与新案真实复测)并行完成前三项，全部直接验证后才做本机联合实跑。前批结果保持原状。
+
+- [x] 06 本题关联任务反馈 · [隔离库和受控模型](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/06.md)核冻结修订、范围、同题选材、单包和跨包引用与取舍、保存读回、错题错版排除和修订变化拒办。新案真实模型效果由 08 另核。
+- [x] 05 题级候选与整案收尾 · [独立完成凭证及受控确认](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/05.md)已核正常、仅后续 C6 中断、题级未知、在途和依赖失效。[前批旧案只读](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/02-fix.md#本机切换与前批旧案只读复核)已核准确提示与预览，未正式确认，未改变原判断。
+- [x] 07 C6 有限时限 · [时限定位与直接验证](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/07-fix.md)及[本机装载](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/07-deploy.md)完成。仅流式 C6 独立上限 600 秒，保留整轮余量和旧配置兼容。原版同有的 4 项测试失败保留。
+- [x] 03 新案备料，07 本机装载与一次 Kafka 入站 · [独立输入](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/03.md)、[原生装载](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/07-deploy.md)、[本机 Web](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/02-fix.md)及[首轮交接](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/07.md#首轮调查)已核。3 条告警合 1 起事件，升案后首轮执行完成，部分交付，系统采用首轮判断。
+- [x] 02 同案自由题及任务反馈 · [本人实际办理](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/02.md#新案办理)已核默认跟进、清空后分回本人、显式委托、完成反馈和一次手动受理。没有单独追加回应，异人改派未验。
+- [x] 07 首次续查 · [真实模型与运行恢复](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/07.md#续查实测)已核，唯一受理的原任务执行完成，部分交付，当前判断指向续查。两轮流式收尾均在 300 秒内返回，未重派，常驻单锁和轮询恢复。
+- [x] 08 两轮独立读回 · [同题反馈、当前判断与 4177 两轮核对](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/08.md)。同版任务反馈在题级原答有明确取舍，候选可办 1、正式答复 0。整案当前采用续查结果，两轮均部分交付。页面未单列完整取舍，未证明反馈单独改变结论。
+- [x] 09 独立复核 · [本机 P0 修正及新案实测](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/README.md)核过程序、直接验证、实际加载、同题取舍、整案引用、页面和两轮记录。保留原失败和[未验项](../../../docs/investigation/current-issues.md#自由题的任务反馈与候选办理)，本步不归档整个变更。
+
+**本机 Kafka 至 War Room 反馈续查** · `investigation-v2-war-room-kafka-20261214-01`。按[同一案件的两轮实跑](investigation_interfaces/implementation-plan.md#kafka-到自由提问及反馈续查的本机实跑)核[07 真实链路](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-01/07.md)，保留原批与模型质量边界。
+
+- [x] 07 入站与首轮 · [真实链路记录](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-01/07.md#首轮读回)已核。3 条告警一次投递，共 1 个事件，逐条分诊及诊断通过。无附带问题升案，首轮完成、整案部分交付。首轮快照交 08 采毕后开放 02。
+- [x] 02 本人办理 · [本机 4188](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-01/02.md#现场验收)已核自由题登记、默认本人、清空再分给本人、显式委托和第 2 修订反馈。没有既有受理，页面在原题发起 1 次续查。未额外录入同文回应。
+- [ ] 02 异人改派 · 本案除本人外无可选人员，未新建账号。待同案有第二位实际可选人员时核改派前后跟进人和分派历史，分别核两人的同案查阅。
+- [x] 07 最早一次续查的执行及核对 · 仅运行本案已受理的同一任务。[续查实测](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-01/07.md#续查实测)已查 C1、原题与整案实际调用、候选及采用路径，复核原锁和轮询恢复。仅核销本次执行及查证。C6 已发后超时，保留执行未知、部分交付及用量未报。
+- [x] 前批暴露的取材与办理问题已在[本机新版本](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-02/README.md)直接验证。前批当时题级未带入反馈，收尾中断使候选无法办理，原答及错误保留。旧案仅复验可预览，新案另证题级取舍。整案总判断受何影响仍未证实。
+- [x] 08 只读复验 · [同案两轮独立读回](../../../docs/operations/evidence/investigation-v2-war-room-kafka-20261214-01/08.md)核实 C3 和 C6 请求含反馈，原题核查未带入，已接收内容未证实引用。按[本机查阅范围](investigation_interfaces/implementation-plan.md#kafka-到自由提问及反馈续查的本机实跑)补齐 4177 自由题、追问与原目录来源显示，已核两轮快照、旧记录与 HTTP 读回。仅核销本次查阅，保留超时、无可办理候选及反馈使用缺口。
+
+**本机自由提问与人工核实** · `investigation-v2-manual-questions-20261214-01`。先按[原生合同及产品验收](investigation_interfaces/war-room-product.md#本轮原生合同与直接验收)逐项核输入、保存和读取。目录题原证据保留。
+
+- [x] 06 案内记忆 · [独立库内核验收](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/06.md)通过。独立题、目录题和父题来源，登记与首任同事务，原键兼容。手动和到期沿真实题号受理，复核实际范围与候选来源。
+- [x] 05 原生办理 · [登记与分派](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/05.md#登记和办理)通过。原答和历史按真实来源读取，隔离库 HTTP 回读、拒绝错版、旧操作回放及三份 OpenAPI 已核。
+- [x] 02 登记体验 · [平台和产品验证](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/02.md#平台和登记)覆盖独立提问、基础题、原答、追问、首任及历史。真实无目录旧案打开后取消，任务页跳转和取消返回用隔离响应验证。
+- [x] 05 任务存读 · [原生委托与反馈](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/05.md#委托反馈及原题版本)通过。按本案题号和题版显式委托，关联随修订保留。已核普通任务兼容、拒绝本案无此题和错版、反馈不改答及后续新题版保留旧任务来源。
+- [x] 02 任务反馈 · 本机显式选用同源 E38/E40，核身份、版本、普通任务和旧令牌路径。[独立库验证关联反馈](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/02.md#关联任务和产品候选)，[最终成品](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/02.md#最终-web-成品)核宽窄屏按版本回题。
+- [x] 07 自由提问本机原生装配 · 按[联合窗口](investigation_interfaces/implementation-plan.md#自由提问与人工任务的本机联合切换)在旧平台停写时定向装入原生 API 和调度器。[装配记录](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/07.md)已核正式路径 40 项、三份合同 10 路、旧题与原任务、单锁及自然轮询。已通知 02 恢复同版产品，未新增常驻业务。
+- [x] 本机装载及独立验收 · [09 本步独立复核](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/README.md)已核清单、依赖、在途、合同及前后端加载记录。保留旧记录，区分常驻只读、独立库写入与隔离响应。平台完整就绪仍为 503。
+
+- [x] **04 原生网络活动的历史对照** · [取材与回核](investigation_interfaces/memory-context.md#04-网络活动的取材和原库回核)已接入正式源码。[隔离清单和原库读回](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/04.md)区分未查、查空、命中和排除。40 项定向回归通过。常驻 3 项受审原件均非网络活动，保留原配置，本项未核销常驻网络历史的启用及真实模型取用。
+
+**本机同轮跨案参考与作战室人工办理。** [本版范围及已定规则](../../../docs/investigation/v2-release-acceptance.md)对应[原步骤、依赖及验证](investigation_interfaces/implementation-plan.md#三项已定需求的依赖与验收边界)。三项规则已由用户确认，按本机范围和原有依赖逐项推进，不涉及共享站或远端。07 将原题候选以待确认状态交给 02，02 在同案复核确认，05 独立查回。只更新本机必要服务，保留既有改动、原库和旧案。回执放 `docs/operations/evidence/` 下各自批次的 `编号-用途.md`，私密材料只进 `.local/validation/` 对应目录。
+
+[06 前置验证](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/06-ready.md)和[07 实际同轮请求与读回](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#调查原轮)已留证。历史截断，整案部分交付且严格扫描未通过。办理已完成原生、平台、组件直接验证，[原生装配](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-deploy.md)时只读核验，随后已核[同案七笔](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-live.md)。原八步中的快速返回修正后复验通过。此后同一人在原案追加人工判断，页面和原库已核。真实后续 AI 对照、显式采用、回应进入下一次调查、跨人办理及待查新题另验。以下按直接验证、部署与现场实证分别记录，不据局部通过核销整案质量。
+
+- [x] **06 调查直接验证** · `investigation-v2-history-live-20261213-01`。按[同轮历史合同](investigation_interfaces/memory-context.md#常驻调查同轮取用跨案参考)核执行器、专用配置、排除、来源核验、请求投影与任务读取。[69 项定向及断网装配](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/06-ready.md)通过。实际入模见下一项。
+- [x] **07 同轮历史参考实证** · [单 dispatcher 装配](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/07-deploy.md)及[新案实际请求](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#调查原轮)已核。Kafka 到原题，实际请求带经同租户原库回核的案外参考。历史截断，题级单包、候选保存及用量与任务读回通过。交接时未确认，后续确认见 02 与 05 办理回执。整案 `partial` 及[严格标记扫描未通过](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/07-run.md#严格标记扫描)保留，不核销。
+- [x] **05 原生接口与限定部署核对** · `investigation-war-room-actions-20261213-01`。[三项办理](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-native.md)与[回应](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-replies.md#原生实施与验收)合计 51 项通过。[运行版本与同案只读](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-deploy.md)已核选题、人员、候选和回应目标。05 未代办，后续现场写入由 02 在产品完成。
+- [x] **04 平台和 02 产品直接验证** · [61 项转发检查](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/04-bridge.md#本批平台验收)、[78 项组件及离线桌面和窄屏](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/02-ui.md#联合直接验证)通过，含原三项办理及独立回应。旧平台路由断言与原生历史基线差异保留，未计入成功。
+- [x] **02 办理与 05 独立核验，限本机同案单人七笔** · [浏览器提交和回执](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#已完成且不重做的办理)与[同库核对](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/05-live.md)一致。整案、未答无候选的新题及原题各回应一次，提问、分派给本人、清空、确认原题各一次。作者、时间、原文、目标和版本可查。确认后原题先前回应仍在旧版，新题未答、未分派，整案判断和原轮调用不变。
+- [ ] **05、04、02 真实跨人协作** · 仅一位可办理人，跨人改派和由第二个真实同案用户独立刷新核原作者、时间、目标及换版留存均未验。单人回查和模拟双身份不能代替。
+- [x] **03 本机基础办理加载** · [运行核验](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/03-live.md#运行核验)已核平台 API、4188 静态资源、受信身份、同源认证和原两读四写。未启用全局写。完整就绪检查仍为 503，不含业务写入、交互或新增三项扩展。
+- [x] **02 单人查阅与查依据** · [桌面与窄屏](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#只读查看和窄屏)核过原题图谱的字段、角色、方向、版本与原件，未答题不借用。自然周期旧案仅回看首答、暂停、复答、返回最新和采用预览，未改案或提交采用。
+- [x] **02 快速返回交互复验** · [八步第一步](../../../docs/investigation/v2-release-acceptance.md#分析员同案验收脚本)首查曾丢失入口。[03 仅更新 Web](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/03-return.md#实际读回)后，[02 桌面及窄屏](../../../docs/operations/evidence/investigation-war-room-actions-20261213-01/02-live.md#修正版快速返回实点通过)按[原要求](investigation_interfaces/war-room-product.md#从判断原轮快速返回)核同案同版重读、无需刷新恢复获准操作、切案往返、刷新对照与零业务写入。已确认候选未重开。返回期间真实并发换版未验。
+
+- [x] **仅回应时的保存与到期检查，限隔离验证** · `investigation-v2-reply-memory-20261213-01`。[06 隔离实库](../../../docs/operations/evidence/investigation-v2-reply-memory-20261213-01/06-periodic.md)核整案判断和已答原题各仅新增回应，保存及到期均无新增调查、尝试或模型调用。再加有效人工任务反馈，原扫描器登记一项周期检查，止于受理。未运行新调查。
+- [ ] **回应进入下一次真实调查** · 06 已在项目内核选材与归属，使用测试替身。[执行器已核装载](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/07-live.md#06-取材与未验项)，真实下轮另验。人工改判不触发本项核查。06、07 按[实际 C1 冻结与选材](investigation_interfaces/task-memory.md#人工回应与各次实际输入)另核有效触发的 C3、对应题与 C6 请求和原版回查。误触发、串题、身份或版本丢失、把陈述当作观察时停止。
+- [x] **05 人工改判与保护的隔离验证** · `investigation-war-room-review-20261213-01`。[隔离副本及真实 PostgreSQL](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/05-native.md)定向 6 项通过。已核 137 兼容与原指针保留、本人追加与冲突、前后版、两种启动顺序的自动采用保护及系统收尾。固定交付输入，未验证本机常驻服务或真实新结果，旧合同差异保留。
+- [x] **第七步项目内回迁复验** · [05 原生](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/05-project.md) 6 项和[06 取材](../../../docs/operations/evidence/investigation-v2-reply-memory-20261213-01/06-project.md) 251 项定向通过。独立 PostgreSQL 已核 137 兼容、判断保护、原回应归属、跨题隔离和按任务读回。固定交付输入与模型替身仅核本步，保留历史合同差异及独立综合超限。
+- [x] **第七步平台和页面直接检查** · [04 转发](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/04-bridge.md#定向检查与未验范围) 76 项含本步 15 项，[02 组件](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/02-ui.md#直接验证) 94 项与四组离线浏览器通过。[03 配置选择](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/03-prepare.md#实际核验)及[候选镜像](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/03-web.md#离线核验与实际边界)核验通过。尚未计入实际加载或真实办理。
+- [x] **第七步常驻库与调查服务加载** · [05 已应用增量 137](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/05-migration.md)并核旧指针和原件保留。[05 原生 HTTP](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/05-live.md)单文件只读挂载同版 ORM，核运行版本、原案七笔与原 GET。[07 单 dispatcher](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/07-live.md)沿原目录挂载定向重载，核取材与判断版本、原配置、单实例和自然轮询。未新增调查，无人工改判或采用。
+- [x] **第七步平台和 Web 实际加载** · 依[第七步本机顺序](investigation_interfaces/implementation-plan.md#第七步人工改判回迁与本机验收)，[03 核平台及 4188 实载](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/03-live.md)，保留基础办理四项，[两条专用写操作](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/04-bridge.md#03-配置交接)限于另存判断和采用，不开通用写。完整平台 `/health/ready` 仍返回既有 503。
+- [x] **本机本人追加人工判断与独立读回** · [02 桌面保存一次、同身份窄屏只读](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/02-live.md)，[05 复核服务与原库](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/05-review.md)。人工版指向原 AI 版，正文、理由、作者、时间可查，原回应仍归原版，题答与分派保留，未新增调查或模型调用。[08 实点改判前后两份快照](../../../docs/operations/evidence/investigation-war-room-review-20261213-01/08.md)，原判断与新增人工版均可回看。
+- [ ] **人工整案研判及保护** · 已核本人追加与固定输入保护。还须以真实同案后续 AI 结果验证人工版仍在顶部，最新调查及差异单列。回执未知先查，旧记录丢失、静默替换或额外调用均停止。
+- [ ] **保留或显式采用最新 AI** · 依赖人工版保护。05 核复用预览与采用，04、03 核仅开启相应受信操作，02 核保留、退出、失效和合格结果的采用前后。须有改判后的真实同案新结果、原版和人工选择读回。无合格后续结果不采用，固定交付、原轮预览或已追加人工版均不能核销新 AI 对照与显式采用。扩大通用写或未采用即切换均不通过。
+- [x] **02 人工目录方向登记候选与隔离回读** · 按[登记及验收顺序](investigation_interfaces/war-room-product.md#先验目录问题登记与记忆读回)验证原生登记与旧题回放、平台转发、生成类型和页面。未填下一步可保存，已填原话保留。按序号读回未答，零新增调查和模型调用。[02 原生、平台、组件和独立数据库验收](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/02.md)仅限非挂载副本。
+- [ ] **人工目录方向登记原位和本机验证** · 按[接续范围](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/02.md#接续范围)核原位源码和加载版本，真实登录在本案只填方向，核登记前后原题及下一步、原作者、任务和调用。按题首查保持独立验收。
+- [x] **05 按题受理 HTTP** · [原生发起](investigation_interfaces/task-memory.md#原生受理和按题读回的直接验收)已核回执、同案任务、版本和身份边界。[候选受理验收](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/05.md#受理验收)。
+- [x] **05 办理页按题读取** · [独立库与原生 HTTP 联验](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/05.md#同轮结果与确认)已核目录题对应任务、实际尝试和 C1、已查字段、候选与人工确认。[原生版本已加载](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/07-room.md)，真实办理另验。
+- [x] **06 人工首查共用受理** · 按[第一步](investigation_interfaces/task-memory.md#人工新题的两步直接验收)核保存零生成、旧题兼容、无新增告警的立即与到期受理、回执复用、回应不触发。[隔离库受理](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/06.md)已核同题只受理一次，旧题和仅回应未自动发起。
+- [x] **06 首查冻结和题级执行** · 依赖共用受理，按[第二步](investigation_interfaces/task-memory.md#人工新题的两步直接验收)核任务、尝试、实际 C1、原题及结果或缺口的同轮读回。首查候选须凭本题同版同材料、原受理及同轮核查记录才能人工确认，核回放、错题与重复拒收。保留原材料触发和原限额。[受控生成与独立读回](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/06.md)已核手动一题、到期两题，按题还原命题和来源、人工确认与错题拒收。真实新题执行另验。
+- [x] **02 原题立即调查的受信转发与页面候选** · 按[先转发再接页面](investigation_interfaces/war-room-product.md#按题发起的转发与页面实施)核同案身份、202 回执、同版刷新、实际范围和待确认候选。[02 直接验证](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/02-investigate.md)保留隔离边界，原位和本机另验。
+- [x] **02 整案修改与核实记录分区候选** · 按[入口调整](investigation_interfaces/war-room-product.md#整案修改与核实记录分区)核原判断与理由、判断版核实记录、题下回应、只读与空态、跨版定位、宽窄屏和原请求不变。核验写入[02 分区验收](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/02-review.md)，自由题和人工任务见[后续本机验收](../../../docs/operations/evidence/investigation-v2-manual-questions-20261214-01/README.md)。
+- [x] **07 目录原题受理本机原生装配** · 按[切换与恢复](investigation_interfaces/implementation-plan.md#目录原题受理的本机原生装配)核候选来源、原位指纹、空闲窗口和旧题保护。仅做原生双端加载、正式定向检查和旧轮只读验收。[07 原生装配](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/07-room.md)。 原生双端加载通过，32 项正式定向检查、办理合同和 34 个旧任务核回，常驻未发生成或新增业务。
+- [x] **02 平台与 4188 本地同版加载** · 按[本机加载](investigation_interfaces/war-room-product.md#平台与-4188-本机加载)核选定路径、版本和回退材料。连同 [03 图谱](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/03-graph.md)离线构建。07 原生通过后依次核平台、Web 实际加载和既有入口。结果见[02 本机验收](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/02-live.md)，浏览器接口隔离，真实业务另验。
+- [ ] **待查人工题立即或到期受理** · 以方向登记及原题读回为前置。06 核[任务登记前共用受理](investigation_interfaces/task-memory.md#受理执行与实际冻结)、无新告警双入口、后续无变化不再执行、按题读回覆盖和缺口。04、02 依合同接入口，07 核实际调用。重复受理、无新增被跳过、误查旧题、查空报安全或未知重发时停止。
+- [ ] **三项已定需求的产品与实案核验** · 本人追加和快照已核。其余场景各自直接通过并核实际装配后，02、07 逐项对照[新场景](../../../docs/investigation/v2-release-acceptance.md#三项业务规则怎样验收)，08 按落库快照回查。分列下轮采用人工参考、人工判断与后续 AI 差异及显式采用、立即与自然周期核题。客户端验证不能代替真实调用及保存。多人场景另核两份独立身份，分派和回应均不能重复触发。任一未具备或失败的分支保留未验或失败。
+
+- [ ] **R4 独立大案首轮** · `investigation-v2-batches-live-20261213-01`。[本次未通过](../../../docs/operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md#L49)。40 项分诊通过，同事件初诊用户消息超长，事件模型零调用。[4177 独立事件查阅](../../../docs/operations/evidence/investigation-v2-batches-live-20261213-01/08.md)已核全部成员链接和一次分诊往返，无已发布诊断或 Case。[09 下界检查](../../../docs/operations/evidence/investigation-v2-batches-live-20261213-01/09-diagnosis.md)及[单一可逆表达](../../../docs/operations/evidence/investigation-v2-batches-live-20261213-01/09-projection.md)已核，完整正文仍超限。保留原失败与旧轮冻结，不重派。[事件级分批](investigation_interfaces/03-incidents.md#事件级分批与整事件综合)已通过下列隔离验收，该轮未启用事件 8 次上限，[后续本机已调整](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/07.md)。[同题多包及综合](investigation_interfaces/batch-analysis.md#本机首轮同题多包实证)未进入实证。
+  - [x] **仓内事件调用上限与离线验证** · 07 按[原策略的单项调整](investigation_interfaces/implementation-plan.md#仓内事件调用上限与离线验证)将 `incident_diagnosis.max_model_calls` 从 2 调至 8。[离线核验](../../../docs/operations/evidence/investigation-v2-event-budget-20261214-01/07-policy.md)通过。其他额度充足时允许第 8 次，拒绝第 9 次。旧冻结和其他额度不变。该步只验上限。当时常驻站保留原事件 2 次上限，未重放原案。R4 实案仍未通过。
+  - [x] **P0 · 06 活动记忆与持久化** · 按[活动策略](investigation_interfaces/implementation-plan.md#p0-接线约定)保存事件与 Case 各自范围。[定向和跨事务核验](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#分层核验)已核同版重送、累计与更正、例外及原件按版回查。收到的活动版本不替代任务处理或逐题核查。
+  - [x] **P0 · 05 接收与分析分离** · [独立库核验](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#分层核验)通过。新策略先接收并标待核，旧策略仍等当前终态。核过锁内资格、重放、旧答和容量续案。[错版与迟到诊断](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#复查与修正)按冻结原件版本及实际交集验过。
+  - [x] **P0 · 09 事件与调查增量触发** · [两层触发与冻结复验](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#复查与修正)通过。累计不顺延，例外与有效反馈优先，执行前核重，上一轮成功仅推进冻结范围。已核运行中新增成员保留原期限、无新增时不重登和旧版独立执行器兼容。原预算与人工判断沿用既有规则。
+
+  **三项串联核验。** 按[接线步骤](investigation_interfaces/implementation-plan.md#p0-接线约定)已核[隔离 Kafka 旧配置、到期与例外三条路径](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#入口验证与范围)和[原生任务读回](../../../docs/operations/evidence/investigation-v2-activity-20261214-01/README.md#串联核验)。时钟受控，模型与外部查询为替身。常驻站后续已按[本机装配](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/07.md)启用活动策略，真实节省比例未验。原 R4 大案仍未通过。
+
+  - [x] **P1 · 40 条告警的事件初诊** · 按[事件容量实施与接口](investigation_interfaces/03-incidents.md#p1-事件容量的实施与接口)核原失败、整轮预检、局部和跨批综合、同轮保存读回。原单次路径、原失败记录与现有 Case 范围分开核对。 [本机验收](../../../docs/operations/evidence/investigation-v2-incident-batches-20261214-01/README.md)覆盖原批离线复核及新批 Kafka 至调查 C1。模型回答和外部查询为替身，未核销 R4。
+
+  - [x] **09 事件重要告警筛选** · 按[本批约定](investigation_interfaces/implementation-plan.md#r4-三个模块的联合验收)验证历史例外、版本、未核和当前选择回查。[目录与覆盖](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/09.md)和[隔离 Kafka 同案](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/03.md)已读回，生成与查询为替身。
+  - [x] **06 调查整案记忆压缩** · 核 C3 和 C6 的可逆表达、逐成员回查、例外及原预算。[两阶段输入和引用](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/06.md)和[隔离 Kafka 同案](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/03.md)已读回，生成与查询为替身。
+  - [x] **05 续案记忆交接** · 核满额后剩余成员分配、冻结和原链回查，前案只作参考。[同事务交接](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/05.md)和[隔离 Kafka 同案](../../../docs/operations/evidence/investigation-v2-case-memory-20261214-01/03.md)已读回，生成与查询为替身。
+
+  - [ ] **Case 连续扫描的整案压缩与关联核查** · [分步设计与验收](investigation_interfaces/implementation-plan.md#同一事件持续产生大量同类告警)。复用 Fusion 的归属与原件，先区分已接收、待核与该轮是否调用模型，再按活动归并重复观察，核跨组例外与前后版依据，明确整案未核范围。题级分包通过不等于本项完成。 [事件筛选、案内压缩和续案交接](../../../docs/investigation/v2-event-case-compression.md)已完成三项直接验收。[前批独立复核](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/09.md)覆盖压缩仍超限后的分组与跨组核验。[前批验收](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/README.md)已核 5 条活动和例外，隔离库以实配分词和受控生成核了 40 条单次与 42 条自然分组。[前批 32 条常驻实跑](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/README.md)已核真实输入和拒发。事件未诊断，C3 与 C6 局部能放下，综合预检均超限，原题有候选，当前仅系统不确定判断。[两项历史引用修正](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/09.md#修正后独立验收)已核本机加载和同轮冻结计量，事件与初判可单次，收尾仍需分组。原轮无有效诊断和初判，复算仅适用各自阶段。[新一批 32 条](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/08.md)事件单次通过并带到调查，C3 未知，C6 首组拒收。真实跨组综合与完整模型交付仍未通过。
+    - [x] **05 整案跨组综合** · 核原题、端点、例外、正反方向与原交付合同。 [局部、综合和错引拒收](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/05.md)定向检查通过。
+    - [x] **06 整案分组执行** · 核 C3 和 C6 压缩后容量分流、原额度、步骤、落库及原轮读取。 [隔离库验收](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/06.md)使用受控计量和生成，5 条、40 条两轮各 6 次，另验额度不足时收尾不发局部。
+    - [x] **07 本机常驻站装配** · 核原服务、分组实装、预算、执行版本和入口。 [切换后核对](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/07.md#本机切换结果)已验调度器、原生调查 HTTP、同一旧轮与公开合同。
+    - [x] **03 本机 Kafka 真实流程** · 按[逐层验收](investigation_interfaces/implementation-plan.md#整案超量分组与本机真实流程)核全新真实调用及结果读回，分组与单次分列。 [5 条告警、1 起事件和 1 轮调查](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/03.md)已走通，[08 同案读回](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/08.md)确认已采用有效判断。执行完成，整案交付为 `partial`，活动均未归类，初判与收尾各单次，题级仅单包。只核销真实流程和读回。
+    - [x] **05 C6 分句与父项状态** · [范围、顺序和验收](design.md#c6-分句与父项状态) · [05 接口](investigation_interfaces/05-cases.md#c6-分句与父项状态)。[本批受控验证](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/05.md) 130 项通过。单次与分组综合的生成分支已通过离线语法编译及 20 项匹配核验。单句提示已加强，原逐句接收检查仍生效。保留[上轮三项失败](../../../docs/operations/evidence/investigation-v2-groups-live-20261214-01/09.md#生成与接收约束的差距)，真实模型复验另记。
+    - [x] **07 活动入口与收尾版本部署** · [按序预检与切换](investigation_interfaces/implementation-plan.md#同类网络活动与收尾的本机复验)。先核网络活动的同组、异结果、原件归属和与 06 共用的容量边界。待 05、06 冻结且前序通过，再只处理本机受影响服务，按原预算复核新进程、接口、旧轮、锁、轮询及回退路径。[装配记录](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/07.md)分列预检与实际部署。
+    - [x] **03 新批活动和实配收尾** · 依赖 07 版本核验，由 07 按[实际流程](investigation_interfaces/implementation-plan.md#同类网络活动与收尾的本机复验)唯一投递并升案一次。核同案正反材料、活动组、C3/C6 压缩与拒收、同轮问题与参考、用量和当前判断，按[实跑记录](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/03.md)分别判定执行与交付。 本条仅登记实跑和分项核验完成。原任务失败，整案部分交付，核心结论未获采用。
+    - [x] **08 指定原轮独立查阅** · 依赖 03 的终态任务和唯一轮次定位。按[原轮核验](investigation_interfaces/implementation-plan.md#同类网络活动与收尾的本机复验)核原生 HTTP、数据库与本机 4177 同一新案，旧批保留。[读回记录](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/08.md)区分已采用、候选、缺口与未发。 本批已核三处同案、活动归并和例外，整案执行失败、部分交付，C6 原答未闭合，未采用当前判断。仅核销独立查阅。
+
+    - [x] **05 整案跨组综合复用同一来源枚举** · [等价条件](design.md#整案跨组综合的来源枚举复用)与[原位验证](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/05-sources.md)。仅复用综合报文中等价的允许集合，3,186 项匹配、离线编译与原位 141 项受控测试通过。真实分组生成另验。
+    - [x] **06 自然容量触发与跨组综合读回** · 按[直接验证](investigation_interfaces/implementation-plan.md#整案综合容量的直接验证)核 5、40、42 条同案活动和单次余量。[隔离受控生成](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/06.md)保留首次拒发，原限额下新轮 42 条自然分组，合计 5 次，C6 完整、整案部分交付。真实分组生成另验。
+    - [x] **06 同活动不同结果对照** · 按[独立步骤](investigation_interfaces/implementation-plan.md#活动结果对照的直接验证)完成[代表与原件读回](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/06.md#不同结果的对照与原件读回)。原活动两种结果均已进入综合消息，来源标签未扩大引用范围。正式路径 44 项定向检查、同报文重计及原轮只读复查通过。
+    - [x] **07 分组正式版本常驻核验** · 按[合入后核验](investigation_interfaces/implementation-plan.md#分组改动合入后的常驻核验)复核五处业务差异、两端同版、单锁、旧轮与[本轮失败记录](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/03.md)保留。[装配与回退](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/07.md)不触发生成。
+    - [x] **09 活动归并与收尾独立复核** · [本批记录](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/09.md)核分组等价、角色、余量及原轮保留。只核销检查工作，实跑有缺口。
+    - [x] **05 普通 C6 一次核心补答** · [范围](design.md#普通-c6-缺核心时一次补答)与[直接验收](investigation_interfaces/implementation-plan.md#普通-c6-一次核心补答的直接验证)。[受控验证及原位复核](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/05.md)已核首答、额度、时限、缺失核心和跨连接读回。合格补答保留部分交付，未知不重派。上批失败保留，常驻实模另验。
+    - [x] **07 网络大案预检及调查版本加载** · [先事件再调查](investigation_interfaces/implementation-plan.md#网络大案先验证事件再切换调查)核实可用容量、来源、锁、配置、回退和正式部署，留[装配与旧轮读取](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/07.md)。
+    - [x] **03 网络大案独立真实执行** · 原生 Kafka 唯一新批，事件终态后经原身份手工升案。事件超量拒发须保留原计量和缺口，独立判定是否有可用诊断及 C1、C3 是否如实处理。[本轮实录](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/03.md)分列真实模型、分组触发、核题、收尾、交付及未覆盖项。 已实跑至终态并逐项核回。32 条分诊完成，事件未能生成诊断，C3、C6 均在综合预检拒发，原题有 1 份候选。仅核销本次独立执行和记录，真实跨组综合与完整交付未通过。
+    - [x] **08 网络大案同轮读回** · 依赖 03 本次终态和原始回执。[独立查阅](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/08.md)核原件、原轮、原题、采用状态及 4177，旧轮保持不变。 已核本批 32 份原件、同一调查首轮、题级 1 候选、原生 HTTP 和快照。事件和整案生成均未发，系统登记不确定判断，整案执行失败、部分交付。仅核销读回。
+    - [x] **03 事件历史引用与原限额复测** · 按[直接验收](investigation_interfaces/implementation-plan.md#事件历史引用的直接验收)核实超限后同回执复用、精确依赖、角色、原位置和分批回退。[正式路径及独立库](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/03-incident.md)已核，原轮实配复计 62,642 / 65,536，独立 PG 受控生成和原生读回通过。旧别名回放 4 项既有失败保留。真实新轮另验。
+    - [x] **06 整案历史判断引用** · 按[直接验收](investigation_interfaces/implementation-plan.md#整案历史判断引用的直接验收)验证同版同主体投影、发起者与原号读回、依赖保护和两阶段真实计量。保留原失败，未发模型的复算与真实新轮分列。 [冻结复算及正式路径](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/06.md)和隔离 PG 一案核验通过。受控生成下 C3 两个展示号均已引用并按 6 个原位置回查，真实新轮整案另验。
+    - [x] **07 历史引用调整后的本机装配** · [核同版和回退](investigation_interfaces/implementation-plan.md#历史引用调整后的本机装配)，依赖 03 和 06 验收与原位复核。只加载原服务并核原轮、策略和输入合同，[装配记录](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/07-capacity.md)不计作真实生成验收。 已核 332 份源码、本机双端、原配置、两批 41 个任务及本批 34 份原账本。仅核销冻结计量复核和装配，无新生成。
+    - [x] **09 网络大案独立复核** · [事件原计量](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/09-incident.md)和[调查原轮复算](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/09.md)核实正式装配、原请求、来源分层和容量上限。事件 2 次仍不足分组。8 次仅离线假设，未改现站。手动推进仅本批，原轮询已恢复。[修正后复核](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/09.md#修正后独立验收)核实事件原号和三类许可集合、两阶段各 992 个历史位置及精确依赖、综合预留和双端实装。事件单次 62,642，初判单次 59,708，收尾单次 73,487，需分组，综合含预留 61,326。仅核销独立复核，未发新模型请求。
+    - [x] **07 本机事件 8 次策略与回退** · [实施与恢复](investigation_interfaces/implementation-plan.md#本机事件预算切换与新一轮网络活动)。核对上一版 332 份源码、双端同源策略和 09 独立复核，仅切换事件单轮次数。确认配置摘要、原锁与轮询、原生合同、旧轮和当前指针。[07 装配记录](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/07.md)。 仅 1 字节变化，已核双端实际加载和单锁、两批 41 个旧任务与 34 份原账本，未重派。
+    - [x] **03 网络活动新批手动执行** · 依赖 07 本机双端核验，唯一新批 32 条从 Kafka 进入 Fusion，按本批原任务就绪次序手动推进，逐项核分诊、同事件诊断、一次带题升案和真实调查。恢复原站后单列分组是否发生、真实生成、交付与未达项。[03 执行记录](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/03.md)。 已完成原轮执行、恢复和分项读回，32 条分诊与事件已完成，调查 C3 超时未知、C6 首组正反引用相同被拒，完整交付未过。
+    - [x] **08 网络活动新批独立读回** · 依赖 03 终态及身份冻结。仅查本批原件、任务、计量、调用、判断、采用、记忆与例外，独立核对实际交付和缺口，取得落库快照后保留旧批并核本机 4177 新收录。[08 读回](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/08.md)已核 34 个任务、当前指针和[4177 本轮](http://127.0.0.1:4177/#20261214T111909865957Z)。事件完整，调查任务失败、Run 未知、部分交付，未生成候选或整案判断。仅核销本次读回。
+    - [x] **09 本机事件单轮调用上限独立校核** · `investigation-v2-p0-live-20261214-01` 按[本机单项调整](design.md#本机事件单轮调用上限与冻结边界)核 07 候选只改事件 2 次至 8 次。用真实分词器对照 32 条原轮的单次和分组规划，验证新旧冻结、单轮次数、令牌、时限和旧轮保留。[离线校核通过](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/09-budget.md)。两者单次同为 62,642，原始超限投影仅在候选可规划两局部加综合，预留 68,031。现场加载与真实生成另验。
+    - [ ] **真实模型收尾与整案完整交付** · [上一批原轮](../../../docs/operations/evidence/investigation-v2-followthrough-20261214-01/03.md#c6-的失败位置与边界)收到 `stop` 时原答未闭合，保留 8 个单元和 12 项缺口，原任务失败且当前判断为空。[前批 32 条](../../../docs/operations/evidence/investigation-v2-closure-20261214-01/03.md#同一事件手工升案和调查)C3、C6 均在生成前停止，未触发补答，调查任务失败、交付部分，当前仅有系统不确定判断。[本机新批](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/08.md)事件已通过，C3 超时且送达未知，C6 第一组正反引用重合而被拒收，未执行第二组或综合。无当前判断和可采用结果。保留各批原结果，不重派、不反复采样、不放宽校验。真实分组综合、父子状态与单句、完整交付、采用和原件回查仍待验。同题多包与常驻网络历史另验。
+
+- [x] **08 运行记录查阅** · [跨案新批冻结与实点](../../../docs/operations/evidence/investigation-v2-history-live-20261213-01/08.md)已核原轮请求、历史参考和原件、两题前后版及人工确认来源。回应另在原库活动和目标记录核对，4177 无单独回应面板。历史截断、整案部分交付和严格标记扫描未通过保留。
+
+**前批通过范围**
+
+- [x] **本机周期续核部署核验通过。** `investigation-v2-periodic-live-20261213-01` 已核[原 dispatcher](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/07-deploy.md#本步结果)和[调查 HTTP](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/05-deploy.md)的实际版本、工作流装配与同库同租户读回，原配置和单调度保持。按[本机运行核验](investigation_interfaces/task-memory.md#先核本机运行版本)仅确认部署。本机两波 Kafka 自然周期另见下一项。
+- [x] **再验两波 Kafka 自然周期同案。** [本机同案流程](investigation_interfaces/task-memory.md#部署通过后走同一案)通过。人工带目标升案，第二波由原调度触发[事件重诊](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#事件自然周期)和[在办调查续查](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#调查自然周期)。已核入案暂停、两轮 C6 前同题候选、用量、显式复核、[四版三稿](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#原题复答和阶段稿)、[原生 HTTP](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/05-read.md#人工复答后的-war-room-终态)、[原版 4188 暂停现场](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/02.md#暂停现场核验)和[4177 冻结查阅](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/08.md#查阅验收)。[两轮整案](../../../docs/operations/evidence/investigation-v2-periodic-live-20261213-01/07-run.md#两轮整案交付边界)均为 `partial`，续轮比较缺本轮依据，正文质量未验，原轮未用跨案历史。
+
+- [x] **在办 Case 的周期续核已实现并通过直接验证。** 06 按[同轮合同](investigation_interfaces/task-memory.md#持续跟随的后续接线)接入扫描专用登记、服务来源核验和冻结待核题。[240 项定向检查通过](../../../docs/operations/evidence/investigation-v2-periodic-20261213-01/README.md#验证记录)，核过原轮预算、无适用题零生成、候选或原因读回、人工确认及旧用户兼容。[本步验收范围](investigation_interfaces/task-memory.md#本步直接验收与部署实证)限新增入案主例及定向替身。部署结果见上项，同案新增已核自然周期，换版完整周期和真实模型跨包综合未验。
+
+- [x] [War Room 整案进展首屏](investigation_interfaces/war-room-product.md#产品首屏的整案进展)完成产品组件接线和[离线验证](../../../docs/operations/evidence/investigation-war-room-progress-20261213-01/README.md)。只读复用已有案件判断、原轮结果、案内记忆和人工任务，按原身份和修订查回依据。46 项测试及全量类型检查通过。常驻站见下一项，各来源是否纳入同一轮仍须另核。
+- [x] [4188 整案进展与同题对照](investigation_interfaces/war-room-product.md#4188-整案进展与同题对照)。`investigation-war-room-live-20261213-01` 经[02 直接验证](../../../docs/operations/evidence/investigation-war-room-live-20261213-01/02-ui.md#直接验证)后，[03 仅更新本机 Web](../../../docs/operations/evidence/investigation-war-room-live-20261213-01/03-web.md#实际读回)。[02 真实登录同案](../../../docs/operations/evidence/investigation-war-room-live-20261213-01/02-live.md#真实浏览器核验)在桌面与窄屏核过四项进展、同题两次答复、上次依据、复答后回看暂停、返回最新与图谱。采用来源和最近结果分属不同轮次仅经离线组件验证。本步仅验产品查阅，整个变更仍未完成。
+
+- [x] **同轮题级核查已接入 Case 执行器并完成直接验证。** [06 实施合同](investigation_interfaces/task-memory.md#同轮调用合同)及[直接验证](../../../docs/operations/evidence/investigation-v2-task-execution-20261213-01/README.md#直接验证)。`C4.routing` 提交后按受信任务核题，候选或原因先保存，C6 计入本轮题级消耗。首轮、普通续轮、本人确认及按版读回已验。217 项通过（含新增 7 项），存储、网关、外部补查和整案生成为替身。另有一项事件诊断替身缺 `run.kind` 未通过，单列后置。
+- [x] **本机同案功能验收。** [07 前批用户检查](../../../docs/operations/evidence/investigation-v2-inrun-20261213-01/07-run.md)按[同案顺序](investigation_interfaces/implementation-plan.md#本轮同案顺序验收)走通 Kafka 多警、同事件人工升案、两轮 C6 前单包候选、普通检查自动选回原题、旧答沿用和显式复核。四版记忆、三份草稿已按号核对。08 已核[4177 新快照](http://127.0.0.1:4177/#20261213T034357978893Z)及[可见范围](../../../docs/investigation/v2-test-data.md#L5)，题级查工件原件，阶段稿仅见索引。题级两轮 `complete`，整案均 `partial`，未评内容准确率。该批未验证周期核题、跨案历史、分批综合或发布。保留[前版首轮失败](../../../docs/operations/evidence/investigation-v2-task-memory-20261213-01/07-run.md)及原答。
+- [x] **同轮用量直接读回。** [原轮对账](../../../docs/operations/evidence/investigation-v2-inrun-20261213-01/07-run.md#L40)确认详情每轮漏计一次题级调用，整案 `execution` 已正确。[轮次详情、调查历史列表及指定轮次卡片](investigation_interfaces/task-memory.md#轮次用量读回)已共用同轮汇总。[06 替身检查](../../../docs/operations/evidence/investigation-v2-run-usage-20261213-01/README.md#直接检查)通过 22 项，HTTP 合同基线另有无关差异未通过。[07 实库](../../../docs/operations/evidence/investigation-v2-inrun-20261213-01/07-usage.md#结果)和[05 本机 HTTP](../../../docs/operations/evidence/investigation-v2-inrun-20261213-01/05-usage.md)已按原轮只读核对。两轮三个读口每轮均为 3 次，token 与原交付一致。保留原步骤、两种工具计数和计价口径，未重发。
+- [ ] **保留上批未通过结论** [统一题级核查](investigation_interfaces/memory-run.md#本步验收状态)。第二包执行未知，未发综合，原批不重发，与新批分开记录。
+- [x] [按任务核验绑定与只读选题](investigation_interfaces/task-memory.md#复用已有只读选题)。06 已实现 `CaseService.preview_investigation_task_memory`，新增 5 项，含正常路径共 12 项通过，Ruff 和 OpenSpec 严格校验通过。限内存替身和只读调用，未发起生成或真实投递。
+
+- [x] [按待核变化接续原题](investigation_interfaces/pending-continuation.md)。[本机 Kafka 两波复核](../../../docs/operations/evidence/investigation-v2-continuation-20261213-01/README.md)已验普通检查空业务参数、自动关联原题、按轮取材、旧答暂停和四版读回。定向 119 + 11 项通过，同轮多题与换版两项修复已独立复验。两轮报告部分交付。该批未验周期扫描、自动调用题级核查、无目标自动出题及产品写入交互。
+
+- [x] [本机常驻产品站与会话分工](investigation_interfaces/product-alignment.md)。Web、真实平台登录、转发和原生 HTTP 已连接原调查库。[本机浏览器 13 项检查](../../../docs/operations/evidence/investigation-v2-site-20261212-01/README.md)覆盖队列一致、空态、缺案错误及关联页面主列表。见[用户反馈与顺序](../../../docs/investigation/current-issues.md#调查-v2-产品问题)。
+- [ ] [常驻站非空同案读回](../../../docs/operations/evidence/investigation-v2-site-20261212-01/06.md)。常驻站已有本批 Kafka 合成案件可查。自然业务案件的详情、题目和图谱仍单列待验。
+- [x] [首题登记和跨轮沿用](investigation_interfaces/opening-goal.md)。[从 Kafka 到同案复核](../../../docs/operations/evidence/investigation-opening-20261212-01/README.md)走过首批两条、事件升级、首题及首答、增量一条、原案续查、旧答暂停、复核与两站读回。57 项定向测试通过。两份报告均为部分交付，原题未决。升级目标和人工角色记录由内部用例提交，产品写入口另验。
+
+2026-12-12 调查重构按[已确认的整体流程与模块顺序](alert-investigation-overview-20261212.md#模块之间如何交接)推进。已有[告警接收、辨重与分诊](alert-intake-triage-design-20261212.md)及[六模块的函数与接口设计](investigation_interfaces/README.md)。[需求到函数的设计审计](investigation_interfaces/design-audit.md)已登记待补合同。V2 当前按[单一应用场景及分步计划](investigation_interfaces/implementation-plan.md)推进。已完成[开源选型](investigation_interfaces/open-source.md)与[同来源双题本地验证](../../../docs/operations/evidence/memory-scope-20261212-01/README.md)，结构校验与模型质量结论分开。[首步按轮读取目录](investigation_interfaces/first-read.md)已通过 17 项直接测试及[隔离 PostgreSQL 读回](../../../docs/operations/evidence/investigation-catalog-20261212-01/postgres.md)。[原题、答案与更正存取](investigation_interfaces/question-storage.md)已接入案级工件，[54 项定向测试及 25 项隔离库检查](../../../docs/operations/evidence/investigation-memory-20261212-01/README.md)通过。[在办事件跟随与逐题待核](investigation_interfaces/incident-inflow.md)已通过 58 项定向测试与 [26 项隔离库检查](../../../docs/operations/evidence/investigation-inflow-20261212-01/README.md)。[自动跟随补验](../../../docs/operations/evidence/investigation-inflow-auto-20261212-01/README.md)另 18 项通过，事件输入拦截后以失败终结。[进度图](alert-investigation-progress.svg)标明本轮 05 和其余待接项。[新轮人工复核与同题更新](investigation_interfaces/recheck.md)已通过 82 项定向测试及[最终批 28 项隔离库核对](../../../docs/operations/evidence/investigation-recheck-20261212-01/README.md)。[原件换版检查](investigation_interfaces/material-revision.md)已通过 99 项定向测试及[最终批 34 项真库核对](../../../docs/operations/evidence/investigation-revision-20261212-01/README.md)。[记忆模块图](investigation-memory-progress.svg)单独展示已验和未接入范围。[替代版复核和只读投影](investigation_interfaces/replacement.md)已与[本机 4177](../../../docs/operations/evidence/investigation-memory-4177-20261212-01/README.md)对接。保留既有告警交接与人工升级，不引入新审批。原任务编号与勾选状态保持。
+
+- [x] [完整单包逐题作答](investigation_interfaces/memory-answers.md)已接内部服务。实际一次生成，两题中一题保留候选、一题退回，原题未改写。[验收记录](../../../docs/operations/evidence/investigation-answers-20261212-01/README.md)。
+- [x] [同题开源接入验证](investigation_interfaces/open-source-trial.md)已在本机验证 Graphiti 嵌入式时序查询、Hindsight 显式撤回后刷新、Lossless Claw 按题压缩和原件展开。[三路读回](../../../docs/operations/evidence/investigation-oss-20261212-01/README.md)按来源对照，实际范围只到隔离验证。
+- [x] [定向补核](investigation_interfaces/memory-followup.md)已接入内部服务，隔离库验证按父分析号只发一次、合格题保留、两项新旧判断可查。原漏项已答，两项仍有异议。[程序验证与模型结果](../../../docs/operations/evidence/investigation-followup-20261212-01/README.md)分列。
+- [x] [Hindsight 固定问题刷新](investigation_interfaces/hindsight-refresh.md)已接内部服务，按题保留更正前后的文档、来源和用量。旧接线两次真实刷新，来源完整但原生文档无法作为题答直接解析。[本机记录](../../../docs/operations/evidence/investigation-hindsight-20261212-01/README.md)。
+- [x] [插件与主调查次数分开](investigation_interfaces/hindsight-refresh.md#插件用量与调查次数分开)。[本机双刷新](../../../docs/operations/evidence/investigation-hindsight-20261212-01/README.md#插件独立计量验收)已验主调查用量、步骤与上限不变，两轮结构化结果均已读回。
+- [x] [Hindsight 每轮调用计划和字段核验](investigation_interfaces/hindsight-refresh.md#本轮先计划再按字段核验)。两轮原题和字段号核对通过。更正后对未变字段的历史分歧已有单独核验，[原记录与离线复核](../../../docs/operations/evidence/investigation-hindsight-20261212-01/README.md#固定题逐字段核验)分列，未自动采用。
+- [x] [人工逐项复核证据方向](investigation_interfaces/direction-review.md)。在[两组隔离库](../../../docs/operations/evidence/investigation-directions-20261212-01/README.md)验证补核和固定题刷新后的提交、保存、读回、下一轮取材与 4177 追溯。未决为模拟意见，真实分歧另列。
+- [ ] 处理[固定题刷新后的证据方向分歧](../../../docs/investigation/current-issues.md#调查-v2-hindsight-结构化题答未完成)和[补核后仍未解决的证据方向冲突](../../../docs/investigation/current-issues.md#调查-v2-单包作答的漏核和方向冲突)，并核实[分批核查的方向分歧](../../../docs/investigation/current-issues.md#调查-v2-分批核查的方向分歧)。真实模型综合质量仍未验，保留现有失败和未执行记录。
+- [x] [调查图谱产品入口](investigation_interfaces/investigation-graph.md#产品页入口和题目来源)。四个只读场景已接原关系图和 War Room。常驻站已核交付资源，[隔离演练浏览器 21 项](../../../docs/operations/evidence/investigation-graph-entry-20261212-01/README.md)通过。
+- [x] [03 调查历史中的重复 IP](investigation_interfaces/investigation-graph.md#调查历史中的重复-ip)。仅原轮图按来源范围折叠，已验筛选计数、方向与角色、逐项来源、切回原图及共享入口隔离。[本步交接](../../../docs/operations/evidence/investigation-v2-p0-live-20261214-01/03-graph.md)记录本机源码、隔离浏览器与定向组件，运行站构建另交 02。
+- [ ] [报告组合图第一步](investigation_interfaces/investigation-graph.md#逐步实施与直接验收)。先按一份已保存报告和一道题只读展示判断、正反引用、实体属性及原材料位置。用更正前后两版核对方向、暂停与历史，不混入其他题或实时匹配。后续当前题、变更对照、活动关系和探索按文中顺序逐步验收。
+- [x] [阶段报告关键实体](investigation_interfaces/report-entities.md)已接内部只读查询，按原版观察列出逐属性引用和范围。[隔离库两版对照](../../../docs/operations/evidence/investigation-report-entities-20261212-01/README.md)原有 18 项和实体 12 项通过，另验跨轮冲突与缺失属性。
+- [x] [阶段报告关键证据与来源](investigation_interfaces/report-evidence.md)已接内部索引和逐字段展开。按答复实际取材轮次回查，同一字段保留各题方向。[隔离库原稿复验](../../../docs/operations/evidence/investigation-report-evidence-20261212-01/README.md)通过 18 项检查。原稿可展开，更正后的新稿拒绝已撤回的引用，未改原稿或案件。
+- [x] [阶段报告草稿与依据覆盖](investigation_interfaces/stage-report.md)已接内部保存及按编号回查。[隔离 PostgreSQL 两版对照](../../../docs/operations/evidence/investigation-stage-report-20261212-01/README.md)通过 31 项检查。撤回一项支持依据后，受影响题在新稿待核，原稿、旁题和独立批次核查保留。未发布完整报告或改写案件判断。
+- [x] [War Room 读取完整性](investigation_interfaces/war-room-product.md)核对空案与缺失记录、题号与序号引用。[7 项组件测试和产品全链读回复验](../../../docs/operations/evidence/investigation-war-room-http-20261212-01/README.md)通过。
+- [x] [War Room 产品读取](investigation_interfaces/war-room-product.md)已接 SpiritHub 案件页、平台转发、原生 GET、CaseService 与 PostgreSQL。[本机联合验收](../../../docs/operations/evidence/investigation-war-room-http-20261212-01/README.md)验证同案默认和指定区间、刷新与原题定位。身份采用合成测试会话。既有全量合同差异保留，未部署至 21。
+- [x] [War Room 首屏交接](investigation_interfaces/war-room-handover.md)已提供变化与分派索引、同题逐次答复方向和待跟进顺序。[服务验收](../../../docs/operations/evidence/investigation-handover-20261212-01/README.md)通过 10 项定向测试与 27 项隔离 PostgreSQL 检查。
+- [x] [4177 首屏变化与下一步](investigation_interfaces/war-room-handover.md)已按同份导出分列进展、分派与待跟进。[页面验收](../../../docs/operations/evidence/4177-war-room-handover-20261212-01/README.md)61 项直接回归、桌面与窄屏通过。
+- [x] [War Room 共享调查视图](investigation_interfaces/war-room.md)已接内部只读服务与 [4177 查阅](http://127.0.0.1:4177/#war-room)。[隔离 PostgreSQL 43 项检查及浏览器核对](../../../docs/operations/evidence/investigation-war-room-20261212-01/README.md)通过。新告警按批计数，逐题可回查正式答复、变化和待核项。直接改派只变更分派记录。未接聊天、在线同步或外部接口。
+- [x] [4177 工作台入口](investigation_interfaces/4177-war-room-navigation.md)按快照识别 War Room，[直达、旧链和无数据边界](../../../docs/operations/evidence/4177-war-room-navigation-20261212-01/README.md)本机通过。
+- [x] [4177 问题阅读路径](investigation_interfaces/4177-war-room-navigation.md)区分当前回答、取材、候选和人工确认，折叠历史。[定向回归、桌面与窄屏实点及旧短链复核](../../../docs/operations/evidence/4177-war-room-navigation-20261212-01/README.md)通过。
+- [x] [同题综合压缩与原件回溯](investigation_interfaces/summary-compression.md)已接实际综合请求与只读展开。[隔离 PostgreSQL 43 项检查](../../../docs/operations/evidence/investigation-compression-20261212-01/README.md)通过，合成案三项支持共享原文、唯一反证单列、四项均可按原版展开。[4177 合成演练](http://127.0.0.1:4177/#compression)可逐项回查。旧计划离线重验通过，未验真实模型质量。
+- [x] [逐题确认候选](investigation_interfaces/confirm-candidate.md)已接内部预览和显式确认。单包与分包均经定向测试。[隔离 PostgreSQL 38 项检查](../../../docs/operations/evidence/investigation-confirm-20261212-01/README.md)通过，模拟逐条核查新增告警后保留未决答复、旧版本及下一步。[4177 可对照原判断和人工意见](http://127.0.0.1:4177/#confirmed)。未验真实人工判定或模型质量。
+- [x] [按原题增量续查](investigation_interfaces/incremental-analysis.md)。[两轮隔离库验证](../../../docs/operations/evidence/investigation-incremental-20261212-01/README.md)通过，第二轮四包沿用三包，新增核查和整题综合共两次替身调用。已验保存、重放、读回及 4177 来源跳转。未验真实增量模型效果。
+- [x] [跨批次核查同一原题](investigation_interfaces/batch-analysis.md)已接显式服务和 4177，逐包留原答，按题综合。两批替身综合生成未决候选，本机模型因两批方向分歧未综合。[程序和读回验证](../../../docs/operations/evidence/investigation-batches-20261212-01/README.md)已完成，未自动采用。
+- [x] **本机题级历史独立取材已通过隔离验证。** [配置与调用](investigation_interfaces/memory-context.md#本机题级历史召回的独立接入)已接上原入口。[40 项定向检查及真实隔离实测](../../../docs/operations/evidence/investigation-v2-history-runtime-20261213-01/README.md#直接验收)核过 LangGraph、本机 Ollama、Qdrant、PostgreSQL、旧版排除及保存读回。临时环境已清理，常驻站未启用。
+- [x] **为原 dispatcher 提供题级历史可选装配。** [`--history-config`](investigation_interfaces/memory-context.md#本机-dispatcher-的可选历史配置)已接入。[3 项定向用例、Ruff 及断网探针](../../../docs/operations/evidence/investigation-v2-history-runtime-20261213-01/06-dispatcher.md#验证)通过，核过默认关闭、显式选择、只读挂载、真实工厂与原策略。常驻站未启用，周期批次配置未改。
+- [x] **本机专用历史来源部署与独立回核。** `investigation-v2-history-local-20261213-01` 的[服务部署](../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/03-service.md#实际部署和核验)与[按清单索引、独立检索及原库回核](../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06-read.md#交接和执行)已验。[52 项检查、Ruff 和断网装配](../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06-read.md#定向验证)通过。有效引用已确认，结果上限截断和适用性排除使库内检索为 `partial`。[验收范围](investigation_interfaces/memory-context.md#本机专用历史来源的部署与回核)不含常驻站切换、真实跨案命中或 Kafka 周期同案。
+
+- [x] [题级调查上下文](investigation_interfaces/memory-context.md)已接入 LangGraph 与 Qdrant。整案和分批保留相同的必查依据，历史卡独立引用，过期提交被拦截。[160 项服务测试、10 项编排测试及两批隔离库验收](../../../docs/operations/evidence/investigation-context-20261212-01/README.md)通过。该步仅验证取材，生成由单包作答步骤验证。
+- [ ] 后置[复杂成员调整](investigation_interfaces/membership.md)，不阻塞本轮调查记忆及开源集成。
+- [x] 在原题逐字段核对替代版，验证写入、退回、幂等和隔离库回放。[121 项定向测试及最终批 32 项 PostgreSQL 检查](../../../docs/operations/evidence/investigation-replacement-20261212-01/README.md)通过。
+- [x] 从冻结导出生成单案记忆的当前态和逐次前后变化，已验旧案、乱序和破损记录。[投影测试](../../../docs/operations/test_processing_audit_memory_data.py)
+
+- [x] 4177 从已签收的题级引用定位本题查询原始行，并显示本题无签收回答的收尾回执。40 项直接测试与浏览器读回通过。硅基流动的单题诊断引用了同一原始行的 8 个字段并保留了认证待核项。[验收记录](../../../docs/operations/evidence/case-question-answer-20261208-01/README.md)
+- [x] 在现行时限内取得正式 C6 的题级签收并核对已存限制。最终批次在 277.7 秒完整返回，已从 PostgreSQL 与 4177 读回。目标题未引用本题查询，认证待核项未通过。[验收与原题](../../../docs/operations/evidence/case-complete-c6-20261208-01/README.md)
+  - [x] 用同一份合成材料定位完整请求的时间消耗，核验首次生成、已闭合部分和本地签收，按实际证据验证正式入口。
+  - [x] C6 聊天流接收已实现。定向用例验证超时前正文、题级字符区间与采用保护。真实完整批次经原题读回，较早的两个未知批次分别留存。
+- [x] 核对 C6 常驻说明与输出合同，按指定历史基线的可用性收束比较说明。四项合同核对、七项证据结构检查通过。结果（本机留存 `../../../docs/operations/evidence/case-task-input-structure-20261208-01/checks.json`）
+- [x] 修正 Deep/C6 的重复分组和 C6 重复的覆盖统计说明。同材料回放消除 7 行重复标题，36 个来源与原答 23 个签收单元逐项一致，两个相关测试文件共 53 项通过。[去重验收](../../../docs/operations/evidence/case-model-input-dedup-20261208-01/README.md)
+- [ ] 按判断职责构造单题输入和输出，以同材料换任务、同任务换业务字段验证选材、引用、反证和待核事项，再评估全案收尾的组合方式。[设计](investigation-optimization-design-20261207.md#按题取证和全案收尾的输入输出设计)
+  - [x] 收紧现有单题调用的补查来源，核验本题直接查询、确有回执的显式复用及跨题字段依赖。同一份冻结材料换题，本题的 8 个查询观察字段在相邻题中为 0。硅基流动签收回答引用其中 7 个，全部对回同一条实际查询行。[本步设计](investigation-optimization-design-20261207.md#单题调用怎样取得本题查询) · [原题及验收](../../../docs/operations/evidence/case-deep-question-evidence-20261208-01/README.md)
+  - [x] 按本题选用的业务行或显式引用关联背景查询回执。两题各移出 6 份无关状态，原件经 HTTP 和 PostgreSQL 核对一致。真实单题回答、3 条限制和所引原行已读回。92 项定向测试及 54 项子测试通过。[本步设计](investigation-optimization-design-20261207.md#单题何时需要全案背景查询的状态) · [验收及回答](../../../docs/operations/evidence/case-deep-background-20261208-01/README.md)
+  - [x] 核对上轮 21 个引用与原句，单题按判断签收支持与反证。最终硅基流动实测 3 句、9 个引用，7 个查询字段核回同一行。6 对同值材料字段在输入中各展示一次，4177 已打开实际引用及同值原路径。163 项定向用例通过。[本步设计](investigation-optimization-design-20261207.md#单题回答怎样说明每个判断的依据) [验收与原题](../../../docs/operations/evidence/case-deep-statements-20261208-01/README.md)
+  - [x] 用同一份三句原答与三项待核实测硅基流动 C6。五题和总判断重复同一组 7 个原路径，前序 9 个引用在交接时失去逐句关联；已核对三项待核的去向及两阶段的原字段入口。[本步设计](investigation-optimization-design-20261207.md#整案收尾怎样沿用已签收的三句判断) · [原题及验收](../../../docs/operations/evidence/case-c6-statement-handoff-20261208-01/README.md)
+  - [x] 将 C4 签收原句、每句支持与反证及原题待核带到 C6。用同一份材料复验了三句的 4、3、2 个字段、题级三项待核及历史兼容。硅基流动本轮三题复用四项材料，两题无引用，五题及总判断 14 句均无句级依据。[实测设计](investigation-optimization-design-20261207.md#整案收尾怎样沿用已签收的三句判断) · [本批原题及验收](../../../docs/operations/evidence/case-c6-signed-statements-20261208-01/README.md)
+  - [x] C6 各题及总判断已逐句签收支持、反证和待核状态。本机硅基流动同材料复验得到 10 句，工作台逐句核对了 10 处支持和 6 句无引用待核。检测事实、行为性质、影响各选 4、0、1 个字段。原答仍有重复编号，保留质量记录。[收尾输出设计](investigation-optimization-design-20261207.md#c6-五题及总判断的逐句交付) · [原句及验收](../../../docs/operations/evidence/case-c6-output-statements-20261208-01/README.md)
+
+- [x] 从原题查回后轮实际执行的直接查询。46 项定向测试与正式批次 21 项核对通过。隔离 ClickHouse 的命中和查空均由 PostgreSQL、正式 HTTP 和本机 4177 读回。另从已落库的两个明确建议核对了同一份回执的复用。[验收及原题入口](../../../docs/operations/evidence/case-question-query-20261208-01/README.md)
+
+- [x] C3 缺节补答只发送待补字段用到的输出规则。两种协议及 77 项定向测试通过，历史真实原答兼容。独立 PostgreSQL 中初答 13 项及补答 1 项均已按原文核对，正式接口读回 9 份工件，工作台已登记。[本步设计](investigation-optimization-design-20261207.md#c3-缺节补答只携带待补字段的输出规则) [验收回执](../../../docs/operations/evidence/case-c3-supplement-schema-20261208-01/README.md)
+- [x] C3 补答按待补章节选择冻结正文及可见来源，并共用完全相同的前序字段。129 项定向通过。同一受控首答分别经两批硅基流动补答，最终 13 项首答和 2 条建议已落库，两题引用可追到同一原字段。[实测及工作台](../../../docs/operations/evidence/case-c3-supplement-material-20261208-02/README.md) [本步设计](investigation-optimization-design-20261207.md#c3-补答按待补章节选择冻结的业务正文)
+- [x] C3 补建议按待核问题关联到冻结材料的对象原字段。138 项定向通过。同材同首答经硅基流动补答一次，两条建议分别引用 10、2 项。Chrome 已逐项核回原材料值及查询回执，事实题引用范围偏宽，正文质量待核。[设计](investigation-optimization-design-20261207.md#c3-补建议时按原题和冻结材料恢复对象字段) · [验收与工作台](../../../docs/operations/evidence/case-c3-question-objects-20261209-01/README.md)
+
+- [x] Deep 查询成功后的选材、签收与原值读回。关系题旧材料 6 个字段降至 5 个，本题新查询保留 8 个字段。67 项定向通过。相同请求的独立受控案签收 3 句，工作台逐项打开 4 处支持与反证。[本步设计](investigation-optimization-design-20261207.md#deep-查回结果后怎样按原题续答) · [双批次验收](../../../docs/operations/evidence/case-deep-continuation-20261209-01/README.md)
+  - [x] 从真实硅基流动续答核对判断与依据。首次等待约 300 秒，未知回执保留。相同请求在新批次 17.41 秒完成，签收 3 句，支持分别为 1、3、2 处，反证均为 0。整题待核、两条限制和两种解释在工作台与原答一致，6 处引用全部打开核回。[真实续答、超时定位及逐句读回](../../../docs/operations/evidence/case-deep-real-continuation-20261209-02/README.md)
+  - [x] 让同一份关系题原答进入真实 C6，核对三句、两条待核和两种解释在五题及总判断的去向。17 句均可从工作台查阅，13 处支持均核回原值。五题两两没有原字段交集。两句复述查询结果却漏引查询字段，同句重复填号也仍存在。[本次收尾与逐句原件](../../../docs/operations/evidence/case-c6-relation-lineage-20261209-01/README.md)
+  - [x] 已验证跨原记录陈述的逐句签收诊断与工作台回查。同材料硅基流动 C6 共 13 句，3 句仍有 6 处漏引。20 处模型支持和 6 处待核字段均逐句点回原值。关系题与影响题仍共用三个字段，生成质量保留未通过。[实测回执](../../../docs/operations/evidence/case-c6-query-field-citations-20261209-01/README.md)
+  - 本批 C6 引用完整性保留未通过，按负责人意见停止为同一原答追加模型采样。后续优先修正可由程序确定的输入问题。
+  - [x] Deep 和 C6 从同轮 C2 冻结回执重新选择 C3 因容量省略的知识。固定回执换序后，相关深查各选入一次，授权依据题排除。C6 可沿两条原路径读回。[本步设计](investigation-optimization-design-20261207.md#按当前问题重选被-c3-预算省略的知识) · [本地核验](../../../docs/operations/evidence/case-knowledge-stage-selection-20261209-01/README.md)
+  - [x] 在同一份受控告警材料上用硅基流动实测一次关系题。指引用于第二句的核查方法，保留一项待核。两句的六处引用已在工作台逐一回查。[本步设计](investigation-optimization-design-20261207.md#单题深查如何使用取证指引) · [验收](../../../docs/operations/evidence/case-deep-guide-use-20261209-01/README.md)
+  - [x] 同材料完成真实嵌入、向量候选、适用性筛选及关系题输入核对。原指引成为 1 个候选，因缺少可比较主题被 C2 排除。工作台已打开原回执。[本步设计](investigation-optimization-design-20261207.md#原指引经过真实向量检索后能否进入关系题) · [实测](../../../docs/operations/evidence/case-live-guide-retrieval-20261209-01/README.md)
+  - [x] 作者声明的调查题及成员参与取证指引选材。同材料两份同文候选只选中带声明的一份，五道 Deep 题仅关系题收到，C6 两种待核状态分别收到 1/0 份。工作台已读回原件。[本步设计](investigation-optimization-design-20261207.md#作者声明取证指引适用于哪道题) · [本机实测](../../../docs/operations/evidence/case-authored-question-guidance-20261209-02/README.md)
+  - [x] 同材料生成一次真实 C6，工作台逐句核对 7 句及 10 处支持原值。原答无指引编号，关系题仍待核，受控 C3 的共用占位不足以验证具体待核继承。已离线复现错题引用可被签收。[本步设计](investigation-optimization-design-20261207.md#带题号的指引在-c6-正文中如何使用) · [本机实测](../../../docs/operations/evidence/case-final-authored-guidance-20261209-01/README.md)
+  - [x] C6 按本轮冻结的题号和成员签收显式指引引用。三组原答回放中，授权题越界引用被拒收，关系题合法引用通过。独立 Run 保留同答的 7 句判断；工作台已打开拒收回执、完整原答、指引原版本和逐句原字段。[设计](investigation-optimization-design-20261207.md#c6-如何签收带题号的指引引用) · [验证记录](../../../docs/operations/evidence/case-final-guide-citation-scope-20261209-01/README.md)
+  - [x] 用含取证指引的真实关系题深查原答完成硅基流动 C6。一条待核逐字成为原题第 2 句，状态保留待核；逐段对读未见转为事实。工作台已打开深查和收尾原答、签收回执及两句深查的六处原值。[本步设计](investigation-optimization-design-20261207.md#真实深查的待核在收尾时是否仍归原题) · [逐项验收](../../../docs/operations/evidence/case-deep-guide-pending-c6-20261209-01/README.md)
+  - [x] 同材料四篇不同正文均经向量召回，C2 选中影响题和关系题指引各一篇。五道题按题取材，实际关系题请求只含关系题指引一次。落库后已核对四篇原行和版本，从工作台逐项打开候选决定、入选原文及实际请求。[本机验收](../../../docs/operations/evidence/case-multidoc-guide-retrieval-20261209-01/README.md)
+  - 上一批关系题在单次 300 秒时限触发 `ReadTimeout`，没有收到正文。该次原答和用量继续记为未知。超时回执（本机留存 `../../../docs/operations/evidence/case-multidoc-guide-retrieval-20261209-01/checks.json`）
+  - [x] 同一请求在独立批次只发送一次，7.762 秒收齐硅基流动原答。唯一一句判断的两条支持各自从工作台点回原值，反证为空。入选指引在请求中出现一次，此句及引用的 C3 前序分析均未显式引用该原行。指引正文、身份与版本已从 C2 核对。[逐句验收](../../../docs/operations/evidence/case-multidoc-guide-deep-answer-20261210-01/README.md)
+  - [x] 用真实 Deep 原答走一次 C6 并核对部分签收。第 1 项在原题保留片段，第 2 项未能确认，第 3 项逐字保留。五题和总判断共 9 句，均未显式引用指引或深查原答。工作台查回 24 处句内原字段。第 2 条建议和严重性意见未签收，本次未生成整案 Result。[本步验收](../../../docs/operations/evidence/case-relation-three-pending-c6-20261210-01/README.md)
+  - [x] C6 对同一材料已证实等价的原始与标准化字段合行。用原批冻结输入复现全部派发正文，修复后 12 行合为 6 行，其余正文逐行相同。离线浏览器逐句核对 24 处原值和等价路径。[本步设计](investigation-optimization-design-20261207.md#收尾怎样展示同一材料的两个等价原字段) · 离线回执（本机留存 `../../../docs/operations/evidence/case-relation-three-pending-c6-20261210-01/mirror-readback.json`）
+  - [x] 合行后用同一份材料向硅基流动派发一次 C6。五题及总判断共 9 句，三句仍引用同样的 7 个原路径。第 1、3 项待核在原题找到改写，第 2 项只能在其他位置明确定位。第 4 条补查建议的知识引用越题被拒，Result 部分交付，21 处原值均从工作台逐句读回。[本步设计](investigation-optimization-design-20261207.md#字段合行后真实收尾是否仍跨题复用同一批依据) · [真实验收](../../../docs/operations/evidence/case-c6-mirror-live-20261210-01/README.md)
+
+- [x] 新 Run 显式承接原题。隔离 PostgreSQL 与正式 HTTP 的 25 项核对、54 项定向用例通过。本机 4177 从第三轮目标题回到第一轮指定原题并返回，普通比较仍指向第二轮。[本步验收与入口](../../../docs/operations/evidence/case-question-continuation-20261207-01/README.md)
+
+- [x] 按原问题接手。Case 快照已按来源 Run 和原题关联回答、补查、依据和人工修订。24 个定向及相关用例通过，本机 4177 浏览器已沿一道已保存的未决问题打开原件。[验收与问题入口](../../../docs/operations/evidence/case-question-handoff-20261207-01/README.md)
+
+- [x] 事件诊断进入已有 Case。42 个定向用例通过。当前接收 Case 的新增成员已在隔离 PostgreSQL 走通分配、受理和冻结，正式 HTTP 读回相同材料，本机 4177 已登记包含前后两轮的快照。[验收回执](../../../docs/operations/evidence/incident-case-handoff-20261207-01/README.md) · [本步设计](design.md#后续工作顺序) · [优化分步顺序](investigation-optimization-design-20261207.md#交付顺序与成效判据)
+- [x] 修复新一轮 C3 的事件研判选材。同一冻结材料下，仅属案外的研判在常规输入及相邻题中为 0 条，点名原件的追问取回 1 条，错误角色在原题待核。已从业务 HTTP 与本机 4177 查回案内、联合、案外及历史原件。[本步设计](investigation-design-roadmap-20261203.md#第一步按本轮范围选择事件研判) · [本地验收](../../../docs/operations/evidence/case-c3-incident-scope-20261210-01/README.md)
+- [x] 中断报告沿用领取时冻结的前轮选择。首次中断与前轮失败的两案已在本机真库走通，C6 明细、JSON 和 Markdown 一致。已从业务 HTTP 和 4177 打开直接前轮并核对原采用来源。[第二步设计](investigation-design-roadmap-20261203.md#第二步实施与验收安排) · [本地验收](../../../docs/operations/evidence/case-interrupted-comparison-fix-20261210-01/README.md)
+- [x] 告警及事件历史读回当轮签收的有效片段与缺口。分别从公共接口和 4177 核对原件，并验证前轮采用指针、旧回执和损坏来源。[第三步设计](investigation-design-roadmap-20261203.md#第三步实施与验收安排) · [本地验收](../../../docs/operations/evidence/stage-partial-history-20261210-01/README.md)
+- [x] C3、单题深查与实际派发按同一冻结绑定筛选可查对象、来源与有效时间窗。混合窗口已落库读回，产品快照用冻结合同验证，来源时长上限及工作台原题跳转通过。[本机验收](../../../docs/operations/evidence/case-query-binding-eligibility-20261210-01/README.md)。[第四步设计](investigation-design-roadmap-20261203.md#第四步实施与验收安排)
+- [x] 模型选中查询后，明确失效的绑定可在原题改选。无可选项或续答无法发出时保留待核及原回执。改选、无可用项、结果未知、模型预算预留均已本机读回。[查询改选与交接验收](../../../docs/operations/evidence/case-query-source-handoff-20261210-01/README.md)
+- [x] C2 在原知识查询预算内优先覆盖新增或更换材料成员及未决题，记录未查范围，验证同主题合并、存储原件与工作台回读。[第五步第一段设计](investigation-design-roadmap-20261203.md#第五步第一段在现有知识查询预算内选择范围) · [本机真库、向量检索、业务回读及 4177 验收](../../../docs/operations/evidence/case-knowledge-query-budget-20261210-01/README.md)。
+- [x] C2 逐项排除索引过期的知识候选，验证同批有效指引进入对应后续问题，并从工作台按来源返回冻结原文。[第五步第二段设计](investigation-design-roadmap-20261203.md#第五步第二段同批知识候选逐篇核对版本) · [同批两篇指引、真实关系题请求及原文回查](../../../docs/operations/evidence/case-stale-guide-isolation-20261210-01/README.md)。
+- [x] C2 PostgreSQL 全文命中按冻结版本、明示用途和实际成员交给 C3。两篇同题命中中一篇进入硅基流动实际请求，另一篇逐行保留原因，二者从 4177 查回原文。旧回执缺字段另经定向回放。[第五步第三段设计](investigation-design-roadmap-20261203.md#第五步第三段让-postgresql-全文命中安全交给-c3) · [本机验收与模型引用结果](../../../docs/operations/evidence/case-fulltext-knowledge-handoff-20261210-01/README.md)
+- [x] 4177 已按单次模型请求核对两种协议的知识引用、原答路径及字段签收。历史硅基流动关系题与同正文的 Responses 回放均定位到第 2 句的支持字段。已核实真实零引用、缺少原答、正文无法解析三种状态，并从浏览器打开原答、签收回执与冻结指引。[第五步第四段设计](investigation-design-roadmap-20261203.md#第五步第四段从两种模型原答读回本次知识引用) · [本地验收](../../../docs/operations/evidence/case-knowledge-response-protocol-20261210-01/README.md)
+- [x] 从日常案件列表不带案号走查已结案的未完人工任务。已核对任务负责人、结案原理由和可打开的编辑表单，定位到列表缺少直接筛选的交班问题。[走查设计](investigation-design-roadmap-20261203.md#不给案号的未完人工任务交班验收) · [浏览器与保存读回](../../../docs/operations/evidence/closed-case-task-handover-20261211-01/README.md)
+- [x] 实施案件列表的「已结案且有未完人工任务」筛选和未完数直达入口。用同一对已结案样本从日常列表无案号验收负责人、结案原理由和编辑表单。[实施与复验](investigation-design-roadmap-20261203.md#不给案号的未完人工任务交班验收) · [两案直接验收](../../../docs/operations/evidence/closed-case-task-entry-20261211-01/README.md)
+- [x] 在 4177 当前判断旁显示采用来源的快照时效、具体反馈版次及原文入口。同案更正前后及缺时效的旧快照已在本机 Chrome 实点通过。[设计和通过条件](investigation-design-roadmap-20261203.md#4177-当前判断的快照提示) · [三份快照和核对结果](../../../docs/operations/evidence/assessment-freshness-4177-20261211-01/README.md)
+- [x] 用带两项待核的关系题真实原答比较 C3、C4 和 C6。新增的是一条查询行的两个字段，关系判断与范围相同，两项待核均在原题。增强原题判断的收益本案未证实。[逐句实点与正式结果](../../../docs/operations/evidence/case-relation-deep-gain-20261212-01/README.md)
+- [x] [正常业务审计修复第 1 步及本地验收](normal-business-audit-repairs-20261202.md)。A/I/C6 拒收错类型的逐项数组，已从隔离 PostgreSQL 读回独立有效内容及相应业务状态。
+- [x] [正常业务审计修复第 2 步](normal-business-audit-repairs-20261202.md)。C3 首次未发送的容量拒绝传到父步骤，现役 Case 任务以原容量原因程序收尾，已独立读回。
+- [x] [正常业务审计修复第 3 步](normal-business-audit-repairs-20261202.md)。旧 Case 已证实止于输入失败时，首次恢复受理一次普通检查，原账本和后续业务变化已独立读回。
+- [x] [正常业务审计修复第 4 步](normal-business-audit-repairs-20261202.md)。已确认后台字段在 A/I/C3/Deep/C6 真实请求和来源目录中排除，厂商同名观察按原件核对通过。
+- [x] [正常业务审计修复第 5 步](normal-business-audit-repairs-20261202.md)。Case 四个入口的来源工件链接已按实际归属生成，正确与错误归属均经 HTTP 验收。
+- [x] [正常业务审计修复第 6 步](normal-business-audit-repairs-20261202.md)。ATT&CK 映射的生成引用与接收角色一致，合法、空、无效及历史缺值均经数据库、列表和详情读回。
+- [x] [正常业务审计修复第 7 步](normal-business-audit-repairs-20261202.md)。证据角色已按路径及类型判定，历史无效引用与新发布角色已在本地数据库和 HTTP 验收。
+- [x] [正常业务审计修复第 8 步](normal-business-audit-repairs-20261202.md)。裸 OCSF 的复数战术和子技术已沿真实湖、告警材料及事件聚合验收。
+- [x] [正常业务审计修复第 9 步](normal-business-audit-repairs-20261202.md)。标准文件哈希与旧指纹数组的单值、冲突和 IOC 均已在独立 ClickHouse 读回。
+- [x] [正常业务审计修复第 11 步](normal-business-audit-repairs-20261202.md)。4177 打包合同和查询代理支持原生多选告警导出，独立数据库和两条真实 HTTP 路径下载一致。
+- [x] [正常业务审计修复第 12 步](normal-business-audit-repairs-20261202.md)。单次湖扫描通过真实 ClickHouse 与 PostgreSQL 登记验收，普通新增、版本选择及不完整时无部分登记均已读回。
+- [x] [审计后续补充：Case 最终模型请求确认未发出](normal-business-audit-repairs-20261202.md)。C6 失败的暂时性分类已沿四处持久记录传到同一任务，现有一次重试、到期及未知不重派均已本机验收及独审。
+
 告警本批交付见[Git 与 21 发布方案](alert-git-21-release-20261125.md)和[实际回执](../../../docs/operations/evidence/alert-git-21-release-20261125-01/README.md)：已审范围、必要构建、模块部署及工程独审完成，Git 目标和父项目引用由固定同步脚本核对。正式页面业务正文未复验；既有 8181 业务证据沿原范围复用。主调查原任务勾选不变，事件/Case 联验及整个 change 不随此批核销。
 
 本轮告警截图补项沿[查询跳过原因与耗时方案](alert-chain-acceptance-plan-20261124.md#11月25日截图复核查询跳过原因与耗时)单步推进：
@@ -489,3 +907,11 @@ Spirit Hub new web 按[逐页联调与完整验收计划](design.md#逐页联调
 - [ ] D4 正式 SpiritHub 平台后端和前端部署，依负责人最新指令直接核正式 8080。平台迁移/API 已通过；报告 07 确认原 Web 恢复且 API 保持。报告 09/10 确认打包权限修正的本机候选与独立读取通过，修正及两边文档已提交并核远端 main；报告 12 已确认正式 Web 切换及 Web/API 实际加载、8080 正式 HTTP 独立核验通过；报告 15 曾确认本机 8080 经既有 Windows SSH 跳板恢复并核健康/静态身份；负责人随后再次反馈不可达，最新恢复回执尚待审阅。后续由「梳理调查服务部署依赖」接续通道、平台访问绑定及正式页面验收，不重复部署/迁移/API，也不切本机 8181。
 - [ ] D5 由「梳理调查服务部署依赖」按最新模拟 OCSF 一轮完整链安排唯一 Case，保存与 HTTP/PG 同源核对；替代此前既有材料额外 rerun 的待办，保留旧 intent/任务及失败，不重发未知请求。
 - [ ] D6 独立实际版本及正式 8080 页面验收、最小报告和当前交接。
+
+## 本机 4177 分层与调查记忆（2026-12-12）
+
+限[运行记录页](investigation_interfaces/4177-memory-view.md)，按步直接验收，不更改服务端和历史批次。
+
+- [x] 4177-M1 展示告警、事件、调查的六步和分流回路，按快照单列本案记录、缺项与原步骤入口，[隔离核对](../../../docs/operations/evidence/4177-memory-view-20261212-01/README.md)通过。
+- [x] 4177-M2 接入按题的本次变化、当前记忆、前后对照与依据。保留旧详情、目录和原件入口。[隔离保存、读回和浏览器验收](../../../docs/operations/evidence/4177-memory-view-20261212-01/README.md)通过。
+- [x] 4177-M3 两份隔离 PostgreSQL 导出已加入本机 4177 静态副本。既有登记与归档保留，Chrome 实点和 92 项页面及读取测试通过。[两案入口和联调记录](../../../docs/operations/evidence/investigation-memory-4177-20261212-01/README.md)

@@ -1,15 +1,15 @@
 """One asynchronous dispatcher; concurrent execution, sequential queue ownership."""
 import asyncio
 import logging
+import os
 import re
 import sys
 from datetime import UTC, datetime
 from uuid import uuid5
 
+from app.core.operational_logging import bind_log_context, log_context, log_exception
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
-
-from app.core.operational_logging import bind_log_context, log_context, log_exception
 
 from .analysis_dispatch_types import (
     Completion,
@@ -34,6 +34,8 @@ class AttemptContext:
 
     async def bind_run(self, run_id, **frozen):
         async with self.repository.service.transaction(self.repository.tenant_id) as store:
+            if "_activity_trigger" in self.attempt:
+                return await self.bind_in_transaction(store, run_id, **frozen)
             result = await store.bind_run(self.attempt["id"], run_id, **frozen)
         bind_log_context(run_id=run_id)
         return result
@@ -44,6 +46,10 @@ class AttemptContext:
             raise StoreError("analysis_attempt_subject_mismatch")
         tasks = AnalysisTaskStore(store.db, store.tenant_id, self.repository.service.policy)
         result = await tasks.bind_run(self.attempt["id"], run_id, **frozen)
+        if "_activity_trigger" in self.attempt:
+            from .investigation_activity_trigger_store import freeze_trigger
+
+            await freeze_trigger(store, self.attempt, run_id, frozen["input_digest"])
         bind_log_context(run_id=run_id)
         return result
 
@@ -57,6 +63,7 @@ class AnalysisDispatcher:
         self.receipts = {}
         self.replenish_all, self.replenish_after = True, None
         self._ticking = False
+        self.history_schedule = None
         self.started = False
         self.last_status = {}
 
@@ -76,7 +83,22 @@ class AnalysisDispatcher:
         await self._flush_receipts()
         await self.repository.interrupt_remaining(exclude_attempt_ids=[r.attempt_id for r in self.receipts.values() if r.attempt_id])
         await self.queues.reset_hints()
+        if schedule_path := os.environ.get("SOCAI2_INVESTIGATION_HISTORY_SCHEDULE"):
+            try:
+                from .investigation_history_jobs import HistoryJob
+                from .investigation_history_schedule import Schedule
+
+                job = HistoryJob(self.executors["case_investigation"].service, self.repository.tenant_id)
+                self.history_schedule = Schedule(schedule_path, self.clock, job, self._history_idle)
+            except Exception:  # noqa: BLE001 - startup of an optional job must not stop business tasks.
+                LOG.warning("analysis_history_schedule_unavailable")
         self.started = True
+
+    def _history_idle(self):
+        return not (self.active or self.receipts or self._ticking or any(
+            self.last_status.get(key) for key in ("pending_examined", "normal_examined",
+                "dependency_unavailable", "periodic_check_unavailable", "invalid_queue_entry")
+        ))
 
     def _busy(self, task):
         key = subject_key(task)
@@ -307,6 +329,8 @@ class AnalysisDispatcher:
         finally:
             self._ticking = False
         self.last_status.update(running=len(self.active), completion_writes_unconfirmed=len(self.receipts))
+        if self.history_schedule is not None:
+            self.last_status["history_maintenance"] = self.history_schedule.poll()
         return dict(self.last_status)
 
     async def serve(self, stop):
@@ -319,6 +343,8 @@ class AnalysisDispatcher:
                 except TimeoutError:
                     pass
         finally:
+            if self.history_schedule is not None:
+                await self.history_schedule.close()
             # Cancellation must finish locally before a slot is reported as released.
             for _, future in self.active.values():
                 future.cancel()

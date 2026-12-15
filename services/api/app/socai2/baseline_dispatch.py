@@ -1,7 +1,5 @@
 """Service-owned C3 choices and deterministic, separately deduplicated routing."""
-from datetime import datetime
-
-from .baseline_evidence_tools import TOOLS, binding_subject
+from .baseline_evidence_tools import TOOLS, binding_option, binding_unavailable_reason
 from .baseline_semantics import EVENT_KINDS
 from .baseline_store import encoded
 from .followup_activity import activity, query_record
@@ -41,22 +39,16 @@ def ranked_bindings(catalog, members):
 def offered_bindings(catalog, limits, now, steps, lake, *, members=None):
     options, mapping, excluded = [], {}, []
     used = sum(s["kind"] == "tool" and s["state"] not in {"planned", "skipped"} for s in steps)
-    available = (lake.configured() and limits.max_tool_calls is not None and used < limits.max_tool_calls
+    available = (limits.max_tool_calls is not None and used < limits.max_tool_calls
         and limits.max_rows_per_query is not None and limits.max_rows_per_query > 0
         and limits.deadline_at is not None and (limits.deadline_at - now).total_seconds() > active_policy().final_reserve_seconds)
     for bid, binding in ranked_bindings(catalog, members):
-        scope = binding["scope"]
-        window = (scope["window_start"] and scope["window_end"]
-            and datetime.fromisoformat(scope["window_start"]) < datetime.fromisoformat(scope["window_end"]))
-        unavailable = getattr(lake, "unavailable_reason", lambda _: None)(binding)
-        reason = ("source_or_remaining_budget_unavailable" if not available else unavailable
-            or ("query_window_unavailable" if binding["tool_name"] != "product_host_details" and not window else None))
+        reason = binding_unavailable_reason(binding, lake) if available else "source_or_remaining_budget_unavailable"
         if reason:
             excluded.append({"binding_id": bid, "reason": reason})
             continue
         alias = "B" + str(len(options) + 1)
-        option = {"binding_id": alias, "tool_name": binding["tool_name"], **binding_subject(binding),
-            "alert_ids": binding["alert_ids"], "object_keys": sorted({o["object_key"] for o in binding["objects"]})}
+        option = binding_option(alias, binding)
         if len(encoded([*options, option])) > active_policy().model.max_prepared_bytes:
             excluded.append({"binding_id": bid, "reason": "binding_catalog_input_limit"})
             continue
@@ -108,7 +100,11 @@ async def dispatch_followups(service, tenant_id, case_id, run_id, followups, bin
         else:
             route["reused"] = qid in by_question
             if qid not in by_question:
-                result = await service.deepen(tenant_id, case_id, run_id, qid, gateway=gateway, lake=lake)
+                # C4.routing is saved after dispatch. A Deep call can already
+                # consume a reuse that actually happened earlier in this loop.
+                reused = [r for r in routes if r["question_id"] == qid and r["mode"] == "query" and r.get("reused")]
+                result = await service.deepen(tenant_id, case_id, run_id, qid, gateway=gateway, lake=lake,
+                                              **({"query_routes": reused} if reused else {}))
                 by_question[qid] = {"state": result["state"], "reason": result["stop_reason"],
                     "deep_artifact_id": result["deep_artifact_id"], "answer_available": result["answer"] is not None,
                     **({"activity": result["activity"]} if "activity" in result else {})}

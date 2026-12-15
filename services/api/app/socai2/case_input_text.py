@@ -4,7 +4,12 @@ import json
 from collections import Counter
 from fnmatch import fnmatchcase
 
-from . import case_context_input, case_incident_material
+from . import (
+    case_activity_projection,
+    case_c3_passages,
+    case_context_input,
+    case_incident_material,
+)
 from .alert_basic_contract import raw_field_role
 from .baseline_context import reference
 from .baseline_model_view import blocked
@@ -14,6 +19,7 @@ from .case_c3_input_selection import (
     OUTSIDE_INCIDENT,
     describe,
     incident_dependencies,
+    incident_reference,
     material_path,
     outside_incident,
     same_json_value,
@@ -22,6 +28,7 @@ from .case_c3_input_selection import (
     unmapped_material,
 )
 from .case_c3_input_selection import semantic as material_semantic
+from .case_c3_question_sources import question_sources
 from .case_input_hierarchy import (
     enrichment,
     fact_projection,
@@ -32,9 +39,9 @@ from .case_input_hierarchy import (
     translate,
 )
 from .case_source_scope import metadata, query_scope
-from .incident_input_text import matches
 from .incident_model_boundary import fields, query_items, query_record_identity
 from .incident_query_receipts import receipts
+from .material_model_boundary import owned_raw_alert, select_material
 from .model_input_view import frozen_items, source_prefix
 from .program_facts import query_result_text
 
@@ -76,11 +83,12 @@ def material_entries(aid, material, config, omissions, candidate=None):
     if material.get("material_state") != "complete":
         return []
     cfg = config["render"]
-    envelope = cfg["raw_alert_envelope"]
-    raw = material.get("raw_json")
-    known_envelope = isinstance(raw, dict) and all(type(raw.get(k)).__name__ == typ
-                                                  for k, typ in envelope["required_fields"].items())
-    selected = unmapped_material(material, candidate["c3_input_selection"], omissions) if candidate else material
+    known_envelope = owned_raw_alert(material, cfg)
+    same_event = (isinstance(material.get("ocsf_json"), dict)
+                  and same_json_value(material.get("raw_json"), material["ocsf_json"]))
+    selected = select_material(material, cfg, omissions)
+    if candidate:
+        selected = unmapped_material(material, candidate["c3_input_selection"], omissions, visible=selected)
     result = []
     for name in ("raw_text", "ocsf_json", "raw_json", "detection", "enrichment", "source_scope"):
         value = material.get(name)
@@ -88,17 +96,10 @@ def material_entries(aid, material, config, omissions, candidate=None):
         for path, original in rows:
             if original is None or original == "":
                 continue
-            administrative = any(matches(pattern, path) for pattern in cfg["metadata_paths"]) or known_envelope and any(
-                path == "$.raw_json." + key or path.startswith("$.raw_json." + key + ".")
-                for key in envelope["backend_fields"])
-            if administrative:
-                omissions.append({"material_id": material["id"], "path": path,
-                                  "reason": "configured_backend_field", "value_sha256": digest(original)})
-                continue
             projected = material_path(selected, path)
             if projected is MISSING:
                 continue
-            unmapped_projected = not same_json_value(projected, original)
+            material_projected = not same_json_value(projected, original)
             if candidate and known_envelope and (path in candidate["material_backend_paths"] or
                     path in candidate["material_optional_paths"] and original in ([], {})):
                 omissions.append({"material_id": material["id"], "path": path,
@@ -120,7 +121,9 @@ def material_entries(aid, material, config, omissions, candidate=None):
             result.append({"ref": reference("alert_material", material["id"], raw_field_role(path), path),
                 "alert_ids": [aid], "value": projected, "original_value": original, "block": "material",
                 "typed_raw_alert_envelope": known_envelope})
-            if unmapped_projected:
+            if same_event and name in {"raw_json", "ocsf_json"} and path.startswith(f"$.{name}."):
+                result[-1]["identical_event_field"] = path.removeprefix(f"$.{name}.")
+            if material_projected:
                 # Program-owned observed statements later become prior prose.
                 # They must not restore fields excluded from this visible source.
                 result[-1]["visible_observation_value"] = copy.deepcopy(projected)
@@ -417,10 +420,31 @@ def prepare(sample, config, business):
     groups.sort(key=lambda g: heading_order[heading(g["row"])])
     presentation.append({"reason": "grouped_by_member_and_role", "groups": [g["ids"] for g in groups]})
     scope = project(alias_scope(context["scope"]), "scope", config, omissions, "context.scope")
-    blocks = [config["task"], "调查范围：" + render(scope, config), "[本轮要回答的问题]"]
-    blocks += [q["id"] + "：" + q["text"] + "；依据要求：" + "；".join(q["evidence_requirements"]) for q in questions]
-    blocks += ["[" + q["id"] + " 的回答边界] " + config["question_instructions"][q["id"]]
-               for q in questions if q["id"] in config["question_instructions"]]
+    blocks, passage_index = [], []
+
+    def add_passage(kind, text, **metadata):
+        blocks.append(text)
+        passage_index.append({"kind": kind, "length": len(text), **metadata})
+        return len(passage_index) - 1
+
+    add_passage("task", config["task"])
+    add_passage("scope", "调查范围：" + render(scope, config))
+    question_text = ["[本轮要回答的问题]"]
+    incident_questions = {}
+    for q in questions:
+        line = q["id"] + "：" + q["text"] + "；依据要求：" + "；".join(q["evidence_requirements"])
+        refs = [ref for ref in q["evidence_refs"] if incident_reference(ref)]
+        linked, missing = resolve_prior_refs(refs)
+        for sid in linked:
+            incident_questions.setdefault(sid, []).append(q["id"])
+        if missing:
+            line += f"；本题有 {len(missing)} 项事件材料引用待核"
+            omissions.extend({"question_id": q["id"], "ref": r, "reason": "question_incident_reference_unavailable"}
+                             for r in missing)
+        question_text.append(line)
+    question_text += ["[" + q["id"] + " 的回答边界] " + config["question_instructions"][q["id"]]
+                      for q in questions if q["id"] in config["question_instructions"]]
+    add_passage("questions", "\n".join(question_text), question_ids=[q["id"] for q in questions])
     if object_aliases:
         objects = {key: [] for key in object_aliases}
         namespaces = {}
@@ -448,21 +472,23 @@ def prepare(sample, config, business):
                         matching["alert_ids"].append(aliases[aid])
                     else:
                         objects[obj["object_key"]].append({"alert_ids": [aliases[aid]], "detail": detail})
-        blocks.append("[可选对象｜同对象不证明因果]")
+        object_text = ["[可选对象｜同对象不证明因果]"]
         for key, items in objects.items():
             for item in items:
-                blocks.append(object_aliases[key] + "：" + render({**item["detail"], "alert_ids": item["alert_ids"]}, config))
+                object_text.append(object_aliases[key] + "：" + render({**item["detail"], "alert_ids": item["alert_ids"]}, config))
+        add_passage("objects", "\n".join(object_text))
     if notices:
-        blocks += ["[实际材料限制与范围｜程序提供]", *dict.fromkeys(notices)]
+        add_passage("limits", "\n".join(["[实际材料限制与范围｜程序提供]", *dict.fromkeys(notices)]))
     shared = []  # Query limitations stay in the ledger, not a shared prompt block.
     shared_scopes, scope_omits = shared_fields(
         [(r["id"], {"scope_limitations": r["value"]["declared_scope"].get("limitations", [])})
          for r in rows if r["block"] in {"finding", "question"}], ["scope_limitations"], presentation)
     if shared_scopes:
-        blocks.append("[已有发现及问题的共同范围限制｜仅适用于所列来源]")
+        shared_heading = add_passage("heading", "[已有发现及问题的共同范围限制｜仅适用于所列来源]")
         for item in shared_scopes:
             value = translate({"limitations": item["value"]}, "scope", config, presentation, item["applies_to"])
-            blocks.append("、".join(item["applies_to"]) + "：" + render(value["limitations"], config))
+            add_passage("shared_limit", "、".join(item["applies_to"]) + "：" + render(value["limitations"], config),
+                        ids=item["applies_to"], heading=shared_heading)
     prose_references = repeated_prose(rows, config, omissions)
     rows_by_ref = {(r["ref"]["id"], r["ref"]["source_path"]): r["id"] for r in rows}
     last = None
@@ -478,8 +504,9 @@ def prepare(sample, config, business):
             elif current_heading[4]:
                 owners = current_heading[4]
             role = "查询结果" if row["ref"]["role"] == "execution_receipt" else cfg['roles'][row['ref']['role']]
-            blocks.append(f"[{config['block_labels'][row['block']]}｜{owners}｜{role}]")
+            source_heading = add_passage("heading", f"[{config['block_labels'][row['block']]}｜{owners}｜{role}]")
             last = current_heading
+        parent = None
         if row["ref"]["role"] == "execution_receipt" and row["block"] in {"query", "background_query"}:
             shown = query_result_text(row["value"], cfg["query_names"])
         else:
@@ -514,10 +541,10 @@ def prepare(sample, config, business):
                 path = row["ref"]["source_path"] or ""
                 parts = path.split(".")
                 if len(parts) >= 3 and parts[0:2] == ["$", "rows"]:
-                    parent = rows_by_ref.get((row["ref"]["id"], ".".join(parts[:3])))
                     if len(parts) == 3:
                         caption = "知识参考" if row.get("knowledge") else "历史记录" if row.get("query_record_identity") else "查询结果"
                     else:
+                        parent = rows_by_ref.get((row["ref"]["id"], ".".join(parts[:3])))
                         caption = (parent + " 的 " if parent else "") + ("人工反馈" if row["ref"]["role"] == "human_statement" else "历史判断")
             shown = caption + "：" + render(value, config)
             if row["block"] == "incident":
@@ -532,18 +559,45 @@ def prepare(sample, config, business):
         meaning = field_hint(row["ref"], config)
         if meaning:
             shown += "（字段含义：" + meaning + "）"
-        blocks.append("[" + ",".join(group["ids"]) + "] " + shown)
+        dependencies = case_c3_passages.visible_links(row, prose_references.get(row["id"], {}), parent)
+        passage_info = {"ids": group["ids"], "heading": source_heading}
+        citing_questions = list(dict.fromkeys(qid for sid in group["ids"] for qid in incident_questions.get(sid, [])))
+        if citing_questions:
+            shown += "（明确引用此事件材料的问题：" + "、".join(citing_questions) + "）"
+            passage_info["citing_questions"] = citing_questions
+        if dependencies:
+            passage_info["requires"] = dependencies
+        if ((row["block"] == "question" and not outside_incident(row, members)) or row["ref"]["role"] == "human_statement"
+                or (row["block"] in {"query", "background_query"} and row["ref"]["role"] == "execution_receipt")):
+            passage_info["gap_context"] = True
+        if row["block"] == "finding" and row["prior_reference_resolution"]["visible"].get("counterevidence"):
+            passage_info["counter_members"] = list(current_heading[1])
+        add_passage("source", "[" + ",".join(group["ids"]) + "] " + shown, **passage_info)
     facts = fact_projection(sample["data"].get("program_facts", {}), rows, aliases, incident_aliases, config, omissions)
     if facts:
-        blocks.append("[补充业务事实｜程序提供]\n" + render(translate(facts, "program_facts", config, presentation, "program_facts"), config))
+        add_passage("facts", "[补充业务事实｜程序提供]\n" + render(translate(facts, "program_facts", config, presentation, "program_facts"), config))
     coverage = {aid: {"included": sum(aid in src["alert_ids"] for src in source_map.values()),
                       "omitted": sum(aid in entry.get("alert_ids", []) for entry in omissions)} for aid in aliases}
-    return {"user": "\n".join(blocks), "source_map": source_map, "records": rows, "omissions": omissions,
+    activity = case_activity_projection.index_for_case(sample)
+    if activity:
+        protected = [*explicit, *case_activity_projection.protected_fields(rows)]
+        passage_index, blocks, shared_ids = case_activity_projection.share_fields(
+            activity, passage_index, blocks, rows, aliases, protected=protected)
+        activity["shared_fields"] = shared_ids
+    user = "\n".join(blocks)
+    passage_metadata = {"version": case_c3_passages.VERSION, "body_sha256": digest(user), "parts": passage_index}
+    if "followup_object_sources" in local:
+        passage_metadata["question_sources"] = question_sources(
+            questions, context, sample["materials"], rows, local["followup_object_sources"])
+    return {"user": user, "source_map": source_map, "records": rows, "omissions": omissions,
+            **({"activity_projection": activity} if activity else {}),
+            "c3_passages": passage_metadata,
             "member_aliases": aliases, "incident_aliases": incident_aliases,
             "external_member_aliases": external, "object_aliases": object_aliases,
             "coverage": coverage, "query_supplement": sample["query_source"], "program_facts": sample["data"].get("program_facts"),
             "presented_program_facts": facts, "shared_receipt_fields": shared,
             "prior_prose_references": prose_references,
             "presentation_ledger": presentation,
-            "record_counts": dict(Counter(r["block"] for r in rows)), "group_count": len(groups),
+            "record_counts": dict(Counter(r["block"] for r in rows)),
+            "group_count": sum(part["kind"] == "source" for part in passage_index),
             "query_supplement_was_in_original_c1": False}

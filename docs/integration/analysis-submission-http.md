@@ -19,7 +19,7 @@
 | 事件检查更新或重新诊断（本地已验） | `/api/v1/socai2/incidents/{incident_id}/diagnose` | 持久受理成功返回202及task_id/status_url；不等待诊断完成 |
 | 案件检查更新或再次调查（本地闭环已验） | `/api/v1/socai2/cases/{case_id}/investigations` | 持久受理成功返回202及task_id/status_url；已验证重复key、参数错误、真实执行/保存/读回；无变化跳过不产生Run，再次调查生成新Run |
 
-case_id和incident_id是已有主体UUID。两种请求体相同：
+case_id 和 incident_id 指向已有主体。普通检查使用以下请求体。
 
 ```json
 {"operation_key":"00000000-0000-4000-8000-000000000701","mode":"check"}
@@ -29,6 +29,16 @@ case_id和incident_id是已有主体UUID。两种请求体相同：
 | --- | --- |
 | operation_key | 必填UUID，表示本次操作；相同操作重放沿用原key。换对象或mode但复用同key返回409 |
 | mode | 必填check或rerun。check要求调查核心检查当前材料是否变化，无变化可跳过；rerun明确要求重新分析，仍遵守主体状态和统一调度 |
+| question_continuation | 本地候选的可选对象，适用于 Case 的 `mode=rerun`。调用方选定原题与本轮目标后提交下表四个必填字段。 |
+
+| 选题字段 | 取值来源 |
+| --- | --- |
+| `source_run_id` | 原题所在的本案基础调查 Run ID。 |
+| `source_context_artifact_id` | 原 Run 输入清单所指的 C1 冻结工件 ID。 |
+| `source_question_id` | 该工件 `questions[].id` 中的原题键。 |
+| `target_question_id` | 当前 C1 问题模板中承担接续的目标键。 |
+
+原题路径、原文和原范围由服务端核验并冻结。提交后按回执的 `status_url` 读取 `request.question_continuation`。取得实际 Run 后，沿 `run.input_artifact_id` 读清单，在 `source_materials` 内定位该 Run 的 `socai2.baseline-context.v1` 工件，再读 `update_context.question_continuation`。前、后轮问题分别按 `source_question_path` 和 `target_question_path` 打开。原题 Run 和用于常规结果比较的 Run 可各自独立。[本地验收及快照入口](../operations/evidence/case-question-continuation-20261207-01/README.md)
 
 不接收额外请求字段或查询参数。业务来源固定user、记录人来自服务配置；调用方不传tenant、actor、kind、source、队列、模型参数、比较对象或自选时间窗。
 
@@ -78,7 +88,10 @@ Case 本轮真实受理示例（隔离开发数据，不是21可运行样本）�
 | HTTP / code | 含义和处理 |
 | --- | --- |
 | 404 / subject_not_found | 路径中的对象不存在 |
-| 409 / operation_conflict | 同kind、同操作编号已用于不同主体或mode；保留原任务，勿盲目换key重复操作 |
+| 409 / operation_conflict | 同一类任务的操作键已用于不同主体、模式或选题。按原任务回执读取。 |
+| 404 / baseline_not_found、case_question_not_found | 该案查不到来源轮次，或原工件缺少指定的问题键。 |
+| 409 / case_question_source_mismatch、case_question_ambiguous、frozen_c1_context_not_available、frozen_c1_context_invalid | 来源工件不匹配、原题键重复，或冻结清单与工件无法核验。 |
+| 422 / case_question_target_invalid | 本轮模板未定义所选目标键。 |
 | 409 / subject_closed | 对象已关闭，按原管理流程重开后再明确发起新操作 |
 | 409 / empty_scope | 事件或案件没有可分析成员 |
 | 422 / 字段校验detail数组 | UUID、mode、必填字段不合法，或额外请求字段 |

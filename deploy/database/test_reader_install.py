@@ -78,6 +78,15 @@ def test_initial_task_ingress_requires_explicit_role_and_same_new_install_grants
         install_reader.execute(cfg, "analysis-ingress")
 
 
+def test_human_assessment_increment_shared_by_upgrade_and_fresh_install():
+    increment = install_reader.render(install_reader.HUMAN_MIGRATION)
+    for entry in (install_reader.ENTRIES["human-assessment"], "init_socai2_current.sql",
+                  "init_socai2_current_reader.sql"):
+        assert install_reader.render(entry).count(increment) == 1
+    assert "human_verdict" in install_reader.render(install_reader.ENTRIES["verify"])
+    assert "human_verdict" not in install_reader.render("init_socai2_v1.sql")
+
+
 def test_task_times_use_same_additive_migration_for_upgrade_and_fresh_install():
     increment = install_reader.render(install_reader.TASK_TIMES_MIGRATION)
     for entry in ("analysis_task_times.sql", "init_socai2_current.sql", "init_socai2_current_reader.sql"):

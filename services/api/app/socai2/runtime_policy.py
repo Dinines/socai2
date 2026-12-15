@@ -213,6 +213,12 @@ def load_case_profile(selection):
     validate_material_backend_paths(c3_selection)
     validate_material_mirrors(c3_selection.get("material_mirrors", []))
     validate_material_unmapped_paths(c3_selection)
+    question_sources = c3_selection.get("followup_object_sources", {})
+    if (not isinstance(question_sources, dict) or any(
+            not isinstance(qid, str) or not qid.strip() or not isinstance(kinds, list) or not kinds
+            or any(k not in ("registered_objects", "shared_objects", "record_participants") for k in kinds)
+            or len(set(kinds)) != len(kinds) for qid, kinds in question_sources.items())):
+        raise ValueError("case_followup_object_sources_invalid")
     if (any(key in c3_selection and type(c3_selection[key]) is not bool
             for key in ("omit_unusable_prior_results", "prefer_incident_conclusion"))
             or "defer_prior_context" in c6_selection and type(c6_selection["defer_prior_context"]) is not bool
@@ -238,6 +244,9 @@ def load_case_profile(selection):
                        for k, v in question_purposes.items())):
             raise ValueError("case_knowledge_question_purposes_invalid")
     if (not isinstance(followup, dict) or followup.get("version") != "socai2.case-followup.v1"
+            or ("deep_answer_format" in followup and followup["deep_answer_format"] != "statements_v1")
+            or ("final_answer_format" in followup and followup["final_answer_format"] != "statements_v1")
+            or type(followup.get("stream_c6_chat", False)) is not bool
             or any(not isinstance(followup.get(k), str) or not followup[k].strip() for k in ("Deep", "C6", "common"))
             or any(not isinstance(followup.get(k), list) or any(not isinstance(v, str) for v in followup[k])
                    for k in ("query_omit", "execution_omit", "comparison_omit", "comparison_source_omit", "prior_followup_omit"))
@@ -275,6 +284,8 @@ class InvestigationPolicy:
     version: str
     sha256: str
     single_model_timeout_seconds: int
+    c3_read_timeout_seconds: int
+    c6_stream_timeout_seconds: int
     final_reserve_seconds: int
     case: StagePolicy
     alert_basic: StagePolicy
@@ -328,7 +339,9 @@ class InvestigationPolicy:
 def load_policy(path):
     raw = Path(path).read_bytes()
     data = tomllib.loads(raw.decode("utf-8"))
-    if set(data) - {"incident_io", "alert_io", "case_io", "query_transport"} != {"version", "single_model_timeout_seconds", "final_reserve_seconds", "case", "alert_basic", "incident_diagnosis", "model", "tools", "labels", "views"}:
+    optional = {"incident_io", "alert_io", "case_io", "query_transport",
+                "c3_read_timeout_seconds", "c6_stream_timeout_seconds"}
+    if set(data) - optional != {"version", "single_model_timeout_seconds", "final_reserve_seconds", "case", "alert_basic", "incident_diagnosis", "model", "tools", "labels", "views"}:
         raise ValueError("investigation_policy_configuration_incomplete")
     if not isinstance(data["version"], str) or not data["version"].strip() or len(data["version"]) > 100:
         raise ValueError("investigation_policy_version_invalid")
@@ -345,6 +358,13 @@ def load_policy(path):
         stages[name] = StagePolicy(**values)
     if not data["single_model_timeout_seconds"] <= data["final_reserve_seconds"] < stages["case"].deadline_seconds:
         raise ValueError("investigation_policy_final_reservation_invalid")
+    read_timeout = data.get("c3_read_timeout_seconds", data["single_model_timeout_seconds"])
+    if type(read_timeout) is not int or not 0 < read_timeout <= stages["case"].deadline_seconds:
+        raise ValueError("investigation_policy_c3_read_timeout_invalid")
+    # The reservation protects a minimum for C6. It is not a per-call ceiling.
+    stream_timeout = data.get("c6_stream_timeout_seconds", data["single_model_timeout_seconds"])
+    if type(stream_timeout) is not int or not 0 < stream_timeout <= stages["case"].deadline_seconds:
+        raise ValueError("investigation_policy_c6_stream_timeout_invalid")
     tools = data["tools"]
     if not isinstance(tools, dict) or not tools:
         raise ValueError("investigation_policy_tool_catalog_missing")
@@ -381,6 +401,8 @@ def load_policy(path):
     return InvestigationPolicy(version=data["version"], sha256=hashlib.sha256(raw).hexdigest(), incident_io=incident_io, alert_io=alert_io, case_io=case_io,
         query_transport=MappingProxyType(transport) if transport is not None else None,
         single_model_timeout_seconds=data["single_model_timeout_seconds"],
+        c3_read_timeout_seconds=read_timeout,
+        c6_stream_timeout_seconds=stream_timeout,
         final_reserve_seconds=data["final_reserve_seconds"], model=ModelPolicy.parse(data["model"]),
         views=MappingProxyType(views), raw=raw,
         tools=MappingProxyType({k: MappingProxyType(v) for k, v in tools.items()}),
@@ -400,12 +422,25 @@ class ModelPolicy:
     output_tokens: object
     tokenizer: object
     incident_max_structure_whitespace: int | None = None
+    case_context_tokens: int | None = None
+
+    def context_for(self, stage: str) -> int:
+        """The caller supplies the meter stage, including for a correction or synthesis."""
+        if self.case_context_tokens is not None and stage in {"C3", "Deep", "C6"}:
+            return self.case_context_tokens
+        return self.context_tokens
+
+    @property
+    def serving_context_tokens(self) -> int:
+        """Both tokenization responses must match the same declared service capacity."""
+        return max(self.context_tokens, self.context_for("C3"))
 
     @classmethod
     def parse(cls, values):
         whitespace_key = "incident_max_structure_whitespace"
-        required = set(cls.__dataclass_fields__) - {whitespace_key}
-        if not isinstance(values, dict) or set(values) - {whitespace_key} != required:
+        optional = {whitespace_key, "case_context_tokens"}
+        required = set(cls.__dataclass_fields__) - optional
+        if not isinstance(values, dict) or set(values) - optional != required:
             raise ValueError("model_policy_configuration_incomplete")
         for key in ("alias", "protocol", "schema_profile"):
             if not isinstance(values[key], str) or not values[key].strip():
@@ -415,11 +450,14 @@ class ModelPolicy:
         if whitespace_key in values and (type(values[whitespace_key]) is not int
                 or values[whitespace_key] < 0 or values["schema_profile"] != "vllm_grammar_v1"):
             raise ValueError("model_policy_incident_whitespace_invalid")
-        for key in ("context_tokens", "max_prepared_bytes", "final_reserved_input_tokens", "final_reserved_calls"):
+        capacities = {"context_tokens", "max_prepared_bytes", "final_reserved_input_tokens", "final_reserved_calls"}
+        if "case_context_tokens" in values:
+            capacities.add("case_context_tokens")
+        for key in capacities:
             if type(values[key]) is not int or values[key] <= 0:
                 raise ValueError("model_policy_capacity_invalid")
         outputs, tokenizer = values["output_tokens"], values["tokenizer"]
-        if not isinstance(outputs, dict) or set(outputs) != {"A", "I", "C3", "Deep", "C6"} or any(type(v) is not int or not 0 < v < values["context_tokens"] for v in outputs.values()):
+        if not isinstance(outputs, dict) or set(outputs) != {"A", "I", "C3", "Deep", "C6"}:
             raise ValueError("model_policy_outputs_invalid")
         if not isinstance(tokenizer, dict) or set(tokenizer) != {"endpoint", "served_model", "timeout_seconds", "safety_tokens", "authentication"}:
             raise ValueError("model_policy_tokenizer_incomplete")
@@ -430,9 +468,16 @@ class ModelPolicy:
             raise ValueError("model_policy_tokenizer_identity_invalid")
         if any(type(tokenizer[k]) is not int or tokenizer[k] <= 0 for k in ("timeout_seconds", "safety_tokens")):
             raise ValueError("model_policy_tokenizer_allowance_invalid")
-        if values["final_reserved_input_tokens"] + outputs["C6"] + tokenizer["safety_tokens"] > values["context_tokens"]:
+        model = cls(**{**values, "output_tokens": MappingProxyType(outputs), "tokenizer": MappingProxyType(tokenizer)})
+        if any(type(v) is not int or not 0 < v < model.context_for(stage) for stage, v in outputs.items()):
+            raise ValueError("model_policy_outputs_invalid")
+        if model.case_context_tokens is not None and any(
+                outputs[stage] + tokenizer["safety_tokens"] >= model.context_for(stage)
+                for stage in ("C3", "Deep", "C6")):
+            raise ValueError("model_policy_outputs_invalid")
+        if values["final_reserved_input_tokens"] + outputs["C6"] + tokenizer["safety_tokens"] > model.context_for("C6"):
             raise ValueError("model_policy_final_reservation_invalid")
-        return cls(**{**values, "output_tokens": MappingProxyType(outputs), "tokenizer": MappingProxyType(tokenizer)})
+        return model
 
 
 @lru_cache(maxsize=1)

@@ -83,8 +83,9 @@ def freshness_sql(kind, subject_sql, run_sql):
         source = f"SELECT CASE WHEN sf.content_json->>'triage_citation_quality_version'='{TRIAGE_CITATION_VERSION}' THEN CASE WHEN sf.content_json ? 'query_receipts_version' THEN ({incident_source_sql(with_queries=True, with_citation_quality=True)}) ELSE ({incident_source_sql(with_citation_quality=True)}) END ELSE {legacy} END"
     selected_freshness = ""
     if kind == "incident_diagnosis":
-        from .incident_inputs import SELECTION_VERSION
-        selected = incident_source_sql(selection_limit="CAST(sf.content_json->'input_selection'->>'limit' AS integer)")
+        from .incident_inputs import SELECTION_VERSION, frozen_priority_sql
+        selected = incident_source_sql(selection_limit="CAST(sf.content_json->'input_selection'->>'limit' AS integer)",
+                                       priority_sql=frozen_priority_sql("sf.content_json"))
         selected = selected.replace(":kind", "'incident_diagnosis'").replace(":id", "st.sid").replace(":version", "'" + VERSION + "'")
         selected_freshness = f"WHEN sf.content_json->>'selection_version'='{SELECTION_VERSION}' THEN CASE WHEN sf.content_json->'change_view'=(({selected})->'change_view') THEN 'current' ELSE 'stale' END"
     source = source.replace(":kind", "'" + kind + "'").replace(":id", "st.sid").replace(":version", "'" + VERSION + "'")
@@ -108,7 +109,7 @@ def freshness_sql(kind, subject_sql, run_sql):
       WHERE sr.tenant_id=:tenant AND sr.kind='{kind}'), 'unavailable')"""
 
 
-def incident_source_sql(*, with_queries=False, with_citation_quality=False, selection_limit=None):
+def incident_source_sql(*, with_queries=False, with_citation_quality=False, selection_limit=None, priority_sql=None):
     """Freeze paired A validity and I members in the same statement snapshot.
 
     No Alert locks: publication retains the established Alert -> Incident order.
@@ -118,7 +119,7 @@ def incident_source_sql(*, with_queries=False, with_citation_quality=False, sele
     source_sql = SOURCE_SQL
     if selection_limit is not None:
         from .incident_inputs import selected_source_sql
-        source_sql = selected_source_sql(SOURCE_SQL, selection_limit)
+        source_sql = selected_source_sql(SOURCE_SQL, selection_limit, priority_sql)
         # I consumes the completed A as historical analysis of the same material.
         # Operator metadata and a later human statement do not invalidate it.
         fresh = "CASE WHEN r.state='completed' AND t.input_material_id=a.latest_material_id THEN 'current' ELSE 'unavailable' END"

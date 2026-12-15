@@ -1,12 +1,15 @@
 """A deployment boundary against frozen originals and structural edge cases."""
 import copy
 import json
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from app.socai2 import alert_attck, alert_model_boundary, alert_output_adapter, runtime_policy
 from app.socai2.baseline_model_view import blocked
 from app.socai2.baseline_store import StoreError
+from app.socai2.model_protocol import DEEPSEEK_PROTOCOL, prepare_request
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -26,6 +29,102 @@ def sample(monkeypatch):
 
 def build(sample):
     return alert_model_boundary.build(*sample)[-1]
+
+
+@pytest.mark.parametrize(("provider", "profile"), [
+    ("chat_completions", "standard"), ("chat_completions", "vllm_grammar_v1"), (DEEPSEEK_PROTOCOL, "standard"),
+])
+@pytest.mark.parametrize("has_behavior", [False, True])
+def test_attck_wire_schema_uses_only_behavior_sources(provider, profile, has_behavior):
+    roles = {"label": "source_label", "prior": "prior_analysis", "receipt": "execution_receipt"}
+    if has_behavior:
+        roles.update(observed="observation", human="human_statement")
+    sources = {alias: {"ref": {"role": role}} for alias, role in roles.items()}
+    wire = prepare_request(SimpleNamespace(provider=provider, schema_profile=profile), {
+        "model": "fixture", "messages": [], "temperature": 0, "max_tokens": 100,
+        "response_format": alert_output_adapter.schema(sources),
+    })
+    schema = wire["text"]["format"]["schema"] if "text" in wire else wire["response_format"]["json_schema"]["schema"]
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    if not has_behavior:
+        assert all(branch["properties"]["attck_mappings"]["maxItems"] == 0 for branch in schema["anyOf"])
+    review = {"verdict": "needs_review", "confidence": None, "rationale": "review",
+              "evidence_ids": ["label"], "recommendations": [{"reason": "review", "source_ids": ["prior"]}]}
+    assert validator.is_valid({**review, "attck_mappings": []})
+    assert not validator.is_valid(review)
+    for alias in (*roles, "unknown"):
+        mapping = {"tactic_id": "TA0001", "technique_id": None, "evidence_ids": [alias]}
+        assert validator.is_valid({**review, "attck_mappings": [mapping]}) == (alias in {"observed", "human"})
+    mapping = {"tactic_id": "TA0001", "technique_id": None, "evidence_ids": []}
+    assert not validator.is_valid({**review, "attck_mappings": [mapping]})
+    assert not validator.is_valid({**review, "attck_mappings": [{**mapping, "evidence_ids": ["observed"] * 31}]})
+    decisive = {**review, "verdict": "benign", "attck_mappings": []}
+    assert not validator.is_valid(decisive)
+    assert validator.is_valid({**decisive, "evidence_ids": ["observed"]}) == has_behavior
+
+
+@pytest.mark.parametrize("stage", ["A", "I"])
+def test_material_ownership_reaches_model_messages_and_citation_values(sample, stage):
+    from app.socai2 import incident_model_boundary, incident_output_adapter, material_json
+    from app.socai2.baseline_store import digest
+    from test_socai2_incident_model_boundary import frozen_sample
+
+    source, input_id = sample[:2] if stage == "A" else frozen_sample()
+    member = source["members"][0]
+    material = member["material"]
+    hidden = "backend-only-projection-marker"
+    vendor = "vendor-source-observation"
+    # The connector stores an array. Only its first element is a typed transport.
+    array = [{"schema_version": "v1", "tenant_id": hidden, "connector_type": hidden,
+              "ocsf_event": {"tenant_uid": hidden, "event_id": vendor}},
+             {"source": vendor, "tenant_id": vendor, "values": [0, False, []]}]
+    native = {"tenant_uid": hidden, "source": vendor}
+    envelope = {"raw_event": {"schema_version": "v1", "tenant_id": hidden, "connector_type": hidden,
+                              "ocsf_event": native, "source_ocsf_json": json.dumps(native)},
+                "tenant_id": hidden, "field_metadata": {"lake_ingress": {"receipt": hidden},
+                                                        "dotted.observation": vendor}}
+    version = sample[3].config["render"]["enrichment_schema"]
+    exact = Decimal("1720000000.123456789")
+    precise_record = {"schema_version": "v1", "tenant_id": hidden, "connector_type": hidden,
+                      "ocsf_event": {"timestamp": exact}}
+    material.update(raw_json=envelope, raw_text=material_json.dumps([native, precise_record]),
+                    ocsf_json={**native, "raw_data": json.dumps(array)})
+    if stage == "A":
+        material.update(source_version=version, enrichment={})
+    else:
+        material.update(source_version=None, enrichment={"schema_version": version, "items": []})
+        other = source["members"][1]["material"]
+        other.update(source_version=None, enrichment={}, raw_json={"id": vendor, "source": vendor})
+    original = digest(source)
+    if stage == "A":
+        messages, mapping, _, prepared = alert_model_boundary.build(source, input_id, *sample[2:])
+        schema = alert_output_adapter.schema(mapping)
+        values = prepared["selected_values"]
+    else:
+        profile = runtime_policy.load_incident_profile({"profile": "incident-input-v1.json"})
+        messages, mapping, _, prepared = incident_model_boundary.build(source, input_id, profile)
+        schema = incident_output_adapter.candidate_schema(prepared)
+        values = {sid: record["value"] for record in prepared["records"] for sid in record["source_ids"]}
+        assert any(ref["ref"]["source_path"] == "$.raw_json.id" and ref["ref"]["id"] == other["id"]
+                   and ref["alert_ids"] == [source["members"][1]["alert"]["id"]] for ref in mapping.values())
+    assert digest(source) == original and messages[1]["content"] == prepared["user"]
+    assert hidden not in messages[1]["content"] and vendor in messages[1]["content"]
+    assert hidden not in json.dumps(values)
+    citations = [(sid, src) for sid, src in mapping.items() if src["ref"]["id"] == material["id"]]
+    assert citations and all(src["visible_value_sha256"] == digest(values[sid]) for sid, src in citations)
+    assert all(sid in messages[1]["content"] and sid in json.dumps(schema) for sid, _ in citations)
+    assert all(src["ref"]["source_path"] != "$.ocsf_json.tenant_uid" for _, src in citations)
+    selected_text = next(values[sid] for sid, src in citations if src["ref"]["source_path"] == "$.raw_text")
+    assert material_json.loads(selected_text)[1] == {"ocsf_event": {"timestamp": exact}}
+    assert str(exact) in messages[1]["content"]
+    # The dotted vendor key keeps this entire original source address.
+    parent = next(values[sid] for sid, src in citations if src["ref"]["source_path"] == "$.raw_json.field_metadata")
+    assert parent == {"dotted.observation": vendor}
+    visible = next(values[sid] for sid, src in citations if src["ref"]["source_path"] == "$.ocsf_json.raw_data")
+    assert visible["0.ocsf_event.event_id"] == vendor and visible["1.tenant_id"] == vendor
+    assert type(visible["1.values.0"]) is int and visible["1.values.0"] == 0
+    assert visible["1.values.1"] is False and visible["1.values.2"] == []
 
 
 def answer(prepared):
@@ -64,7 +163,6 @@ def test_unknown_nested_ids_zero_false_empty_and_prose_survive(sample):
 
 
 def test_configured_input_checks_actual_messages_not_unused_legacy_prompt(sample, monkeypatch):
-    from types import SimpleNamespace
 
     from app.socai2 import alert_basic_contract as legacy
 

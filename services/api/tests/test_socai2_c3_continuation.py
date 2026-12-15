@@ -5,6 +5,7 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -77,7 +78,42 @@ def test_supplement_conflict_does_not_replace_first_finding(mother):
     assert [f["id"] for f in result["analysis"]["findings"]] == ["F1", "F2"]
 
 
-@pytest.mark.parametrize("mode", ["disabled", "budget_skip", "invalid_reply", "second_truncation", "complete"])
+@pytest.mark.parametrize(("reason", "expected_stage_error"), [
+    ("model_context_capacity_exceeded", "model_context_capacity_exceeded"),
+    ("model_token_budget_insufficient", "model_token_budget_insufficient"),
+    ("model_not_configured", None),
+    ("final_model_call_reserved", None),
+])
+def test_initial_unsent_c3_preserves_receipt_and_only_propagates_capacity(
+        mother, monkeypatch, reason, expected_stage_error):
+    _, prepared, context = mother
+    prepared = {**prepared, "citation_review": new_review()}
+    store = AsyncMock()
+    store.now.return_value = datetime.now(timezone.utc)
+
+    @asynccontextmanager
+    async def transaction(_tenant):
+        yield store
+
+    monkeypatch.setattr(flow.ModelSteps, "locked", AsyncMock(return_value={"requested_by": None}))
+    monkeypatch.setattr(flow.ModelSteps, "save", AsyncMock(return_value=uuid4()))
+    supplement = AsyncMock()
+    monkeypatch.setattr(flow.ModelSteps, "call", supplement)
+    analysis, stage_error, model_id, receipt_id = asyncio.run(flow.complete_sections(
+        SimpleNamespace(transaction=transaction), uuid4(), uuid4(), uuid4(), uuid4(), prepared,
+        context, prepared["binding_map"], None, None, (None, reason, None, None),
+        schema="socai2.baseline-analysis.v3"))
+    supplement.assert_not_awaited()
+    assert analysis is None and model_id is None and stage_error == expected_stage_error
+    _, _, saved_id, receipt = store.save_input_artifact.await_args.args
+    assert saved_id == receipt_id
+    assert receipt["execution"]["error"]["code"] == reason
+    assert receipt["execution"]["request_dispatched"] is False
+    assert receipt["execution"]["call_state"] == "skipped" and receipt["originals"] == []
+    assert receipt["parse"]["state"] == "no_response" and receipt["delivery"]["state"] == "none"
+
+
+@pytest.mark.parametrize("mode", ["disabled", "budget_skip", "supplement_capacity", "invalid_reply", "second_truncation", "complete"])
 def test_live_completion_controller_is_bounded_and_saves_receipt(mother, configured, monkeypatch, mode):
     text, prepared, context = mother
     prepared = copy.deepcopy(prepared)
@@ -125,6 +161,8 @@ def test_live_completion_controller_is_bounded_and_saves_receipt(mother, configu
             calls.append(copy.deepcopy(extra))
             if mode == "budget_skip":
                 return None, "final_model_call_reserved", None, None
+            if mode == "supplement_capacity":
+                return None, "model_context_capacity_exceeded", None, None
             sid, rid, oid = uuid4(), uuid4(), uuid4()
             body = json.dumps(remainder(text, prepared["unit_delivery"])) if mode == "complete" else (
                 '{"findings":[{"id":' if mode == "second_truncation" else " ")
@@ -151,11 +189,15 @@ def test_live_completion_controller_is_bounded_and_saves_receipt(mother, configu
     assert value["delivery"]["state"] == ("complete" if mode == "complete" else "partial")
     assert value["retained_units"][:6] == prepared["unit_delivery"]["retained_units"]
     assert result[0].model_dump()["findings"][0]["id"] == "F1"
+    assert result[1] is None
     assert prepared["stage_delivery_result"]["artifact_id"] == str(result[3])
     record = prepared["section_completion_result"]
-    assert record["attempts"] == (0 if mode in {"disabled", "budget_skip"} else 1)
+    assert record["attempts"] == (0 if mode in {"disabled", "budget_skip", "supplement_capacity"} else 1)
     if mode == "budget_skip":
         assert record["reason"] == "final_model_call_reserved" and record["state"] == "skipped"
+    if mode == "supplement_capacity":
+        assert record["reason"] == "model_context_capacity_exceeded" and record["state"] == "skipped"
+        assert record["supplement_request_dispatched"] is False
 
 
 @pytest.mark.parametrize("none", [False, True])

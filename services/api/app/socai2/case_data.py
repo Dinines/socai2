@@ -54,9 +54,7 @@ OCSF_OBSERVATION_PATHS = {
 }
 
 
-def material_role(parts, row, value):
-    if parts == ["raw_json", "event"] and (row.get("raw_json") or {}).get("record_kind") == "synthetic_page_data":
-        return "observation" if isinstance(value, str) else "source_label"
+def material_role(parts, value):
     ocsf_path = parts[1:] if parts[0] == "ocsf_json" else parts[2:] if parts[:2] in (
         ["raw_json", "ocsf_event"], ["raw_json", "raw_event"]) else []
     if tuple(ocsf_path) in OCSF_OBSERVATION_PATHS and isinstance(value, (str, int, float)) and not isinstance(value, bool):
@@ -73,7 +71,7 @@ def source_binding(ref, row):
     value = pointer(row, path)
     if ref.type == "alert_material":
         if parts[0] in {"raw_json", "ocsf_json"}:
-            role = material_role(parts, row, value)
+            role = material_role(parts, value)
         elif parts[0] in {"detection", "source_scope"}:
             role = "source_label"
         else:
@@ -251,6 +249,13 @@ async def object_map(store, index):
     return {(str(r["material_id"]), r["object_key"]): r["alert_id"] for r in rows}
 
 
+def assessment_fields(row):
+    fields = {k: row[k] for k in ("id", "conclusion", "origin", "validity", "scope_revision", "formed_at", "adopted_at")}
+    # An older export has no structured verdict or predecessor. Never infer one.
+    return {**fields, "human_verdict": row.get("human_verdict"),
+            "previous_assessment_id": row.get("previous_assessment_id")}
+
+
 async def read_page_data(store, cas):
     members = await store.members(cas["id"])
     lookup = Lookup(store)
@@ -268,7 +273,7 @@ async def read_page_data(store, cas):
         if row is None or row["case_id"] != cas["id"]:
             raise StoreError("current_assessment_reference_invalid")
         cover, source = m.CaseAssessmentMembers.__table__, m.CaseAssessmentSources.__table__
-        assessment = {k: row[k] for k in ("id", "conclusion", "origin", "validity", "scope_revision", "formed_at", "adopted_at")}
+        assessment = assessment_fields(row)
         covered = await store.db.execute(select(cover.c.alert_id).where(
             *store.where(cover, cover.c.assessment_id == row["id"], cover.c.case_id == cas["id"])))
         assessment["alert_ids"] = sorted(covered.scalars(), key=str)
@@ -308,7 +313,7 @@ async def export_page_data(tables):
             row = await lookup("assessment", cas["current_assessment_id"])
             if not row or str(row["case_id"]) != str(cid):
                 raise StoreError("export_assessment_reference_invalid", 422)
-            assessment = {k: row[k] for k in ("id", "conclusion", "origin", "validity", "scope_revision", "formed_at", "adopted_at")}
+            assessment = assessment_fields(row)
             assessment["alert_ids"] = sorted([r["alert_id"] for r in owned("case_assessment_members") if str(r["assessment_id"]) == str(row["id"])], key=str)
             assessment["sources"] = sorted([r for r in owned("case_assessment_sources") if str(r["assessment_id"]) == str(row["id"])], key=lambda r: str(r["id"]))
             projected_sources = []

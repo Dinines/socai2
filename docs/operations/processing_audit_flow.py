@@ -19,6 +19,87 @@ TOOLS = {"process_activity": "进程活动", "network_connections": "网络连�
          "product_host_details": "产品主机详情"}
 
 
+OVERVIEW_STYLE = """
+.case-path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 20px;font-size:14px}
+.case-layer{position:relative;min-width:0;border:1px solid #d6e2da;border-radius:6px;padding:8px 12px;overflow-wrap:anywhere}
+.case-layer b{display:block;color:#234f42;font-size:16px}.case-design .case-layer{background:#f2f7f4}
+.case-design .case-layer:not(:last-child)::after{content:"→";position:absolute;left:100%;top:36%;width:20px;text-align:center;color:#387660}
+.case-path p,.case-path details{margin:.25em 0}.case-path small{display:block;font-size:13px;color:#50645d}
+.case-path .path-run{display:block}.case-path .path-run a{font-weight:600}
+.case-path .is-failed a{color:var(--ink)}.case-path summary{padding:0}
+@media(max-width:670px){.case-path{grid-template-columns:1fr}.case-design{gap:18px}
+.case-design .case-layer:not(:last-child)::after{content:"↓";top:100%;line-height:18px;left:calc(50% - 10px)}}
+"""
+
+
+def case_overview(data, modules, steps_by_run, run_ids, *, memory=None):
+    """Separate the six business steps from actual Run states in this scoped export."""
+    if len(data.get("cases", ())) != 1:
+        return ""
+    case = data["cases"][0]
+
+    def rows(table):
+        return [row for row in data.get(table, ()) if row.get("tenant_id") == case.get("tenant_id")]
+
+    def links(table, key):
+        return {r[key] for r in rows(table) if r.get("case_id") == case["id"] and r.get(key)}
+
+    alerts = {r["id"] for r in rows("alerts")}
+    incidents = links("case_incidents", "incident_id")
+    members = [r for r in rows("incident_alerts") if r.get("incident_id") in incidents and r.get("alert_id")]
+    responses = [r for r in rows("response_links") if r.get("case_id") == case["id"]]
+
+    def count(label, items, unit):
+        if not items:
+            return f'<span class="path-run quiet">{label}未记录</span>'
+        return f'<a href="#database-rows">{label} {len(items)} {unit}</a>'
+
+    def runs(kind, field, subjects, label):
+        entries = []
+        ordered = sorted(modules.get(kind, ()), key=lambda r: (r.get("requested_at") or "", r["id"]))
+        for number, run in reversed(list(enumerate(ordered, 1))):
+            if run.get("tenant_id") != case.get("tenant_id") or run.get(field) not in subjects:
+                continue
+            rid = run["id"]
+            steps = [s for s in steps_by_run.get(rid, ()) if s.get("tenant_id") == case.get("tenant_id")]
+            state = run.get("state")
+            word, color = STATES.get(state, (state or "状态未记录", "idle"))
+            detail = f"{len(steps)} 条步骤" if steps else "步骤未记录"
+            prefix = f"第 {number} 轮 " if len(ordered) > 1 else ""
+            entries.append(f'<span class="path-run is-{color}"><a href="#{run_ids[rid]}" data-path-run>{prefix}'
+                           f'{label} · {html.escape(word)}</a> · {detail}</span>')
+        if not entries:
+            return f'<span class="quiet">{label}未记录</span>'
+        if len(entries) == 1:
+            return entries[0]
+        return (entries[0] + f'<details><summary>其余 {len(entries)-1} 轮{label}</summary>'
+                + "".join(entries[1:]) + "</details>")
+
+    status = {"new": "新建", "in_progress": "办理中", "resolved": "已结案",
+              "unknown": "状态未知"}.get(case.get("handling_status"), "状态未记录")
+    inflows = memory["inflows"] if memory else []
+    arrivals = (f'<small><a href="#memory-change-{inflows[-1]["sequence"]}">'
+                f'在办调查新增告警 · {len(inflows)} 次</a></small>' if inflows else "")
+    history = (f'<small><a href="#memory-changes">调查记忆 · {len(memory["changes"])} 条变化</a></small>'
+               if memory else "")
+    return (
+        '<section id="case-path"><h2>告警 → 事件 → 调查</h2>'
+        '<div class="case-path case-design">'
+        '<div class="case-layer"><b>告警</b>01 接收与辨重 → 02 单条分诊<small>补充背景、对照历史，判断去向</small></div>'
+        '<div class="case-layer"><b>事件</b>03 关联诊断 → 04 办理分流<small>首次升级、更新在办调查，或本次办结</small></div>'
+        '<div class="case-layer"><b>调查</b>05 持续调查 → 06 处置与结案<small>补证或处置效果待核时，回到原题复核</small></div>'
+        '</div><h3>本案记录</h3><div class="case-path case-trace">'
+        f'<div class="case-layer"><b>01 · 02　告警</b>{count("快照告警", alerts, "条")}'
+        f'{runs("alert_basic", "alert_id", alerts, "分诊")}<small>辨重结果未记录</small></div>'
+        f'<div class="case-layer"><b>03 · 04　事件</b>{count("成员关系", members, "条")}'
+        f'{runs("incident_diagnosis", "incident_id", incidents, "诊断")}'
+        f'{count("本案关联事件", incidents, "个")}{arrivals}</div>'
+        f'<div class="case-layer"><b>05 · 06　调查</b>{runs("baseline", "case_id", {case["id"]}, "调查")}'
+        f'{count("处置关联", responses, "条")} · <a href="#case-results">{status}</a>{history}</div></div>'
+        '<p class="quiet">点击轮次查看该轮步骤与输入输出。未记录仅指本快照未见相应记录。</p></section>'
+    )
+
+
 def node(label, state=None, anchor=None, *, reason=None, note=None):
     state = state or "missing"
     word, color = STATES.get(state, (state, "idle"))

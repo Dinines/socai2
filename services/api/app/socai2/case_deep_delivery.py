@@ -1,7 +1,6 @@
 """Deep closed fields, independent answers, and immutable per-call receipts."""
 import copy
 import hashlib
-import json
 from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter, ValidationError
@@ -30,9 +29,12 @@ def receive(content, prepared, original_id, *, finish_reason="stop", original_co
         review = new_review()
         try:
             raw = normalized({key: copy.deepcopy(raw_unit["value"])}, review)[key]
-            value = TypeAdapter(contract.Decision.model_fields[key].rebuild_annotation()).validate_python(raw)
-            if key == "answer" and value is not None:
-                contract.validate_answer(value, prepared["source_map"], citation_review=review)
+            if key == "answer" and raw is not None and contract.uses_statements(prepared):
+                value = contract.assemble_statements(raw, prepared["source_map"], review)
+            else:
+                value = TypeAdapter(contract.Decision.model_fields[key].rebuild_annotation()).validate_python(raw)
+                if key == "answer" and value is not None:
+                    contract.validate_answer(value, prepared["source_map"], citation_review=review)
             if key == "binding_id" and value is not None and value not in prepared["binding_map"]:
                 raise contract.AnalysisRejected("unoffered_query_binding")
             start, end = raw_unit["value_span"]
@@ -55,9 +57,9 @@ def receive(content, prepared, original_id, *, finish_reason="stop", original_co
     decision = None
     if set(values) == set(FIELDS) and not invalid:
         try:
-            decision = contract.parse(json.dumps({"question_id": prepared["case_boundary"]["question_id"], **values}),
-                prepared["source_map"], prepared["binding_map"], prepared["case_boundary"]["question_id"],
-                citation_review=quality)
+            qid = prepared["case_boundary"]["question_id"]
+            decision = contract.validate_control(contract.Decision.model_validate({"question_id": qid, **values}),
+                                                 prepared["binding_map"], qid)
         except contract.AnalysisRejected as exc:
             invalid.append({"path": "$", "reason_code": str(exc)})
     complete = decision is not None and scanned["parse_state"] == "complete_json" and not scanned["missing_units"]

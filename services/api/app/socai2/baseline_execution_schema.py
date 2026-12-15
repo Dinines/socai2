@@ -65,16 +65,15 @@ def execution_format(response_format, bindings):
     return output
 
 
-def compact_definitions(schema):
+def compact_definitions(schema, *, reachable_only=False):
     """Inline single-use definitions and give shared definitions short names.
 
     Call after provider transformations, which may need semantic definition
     names. Output fields, enum strings and all validation constraints are kept.
-    C3 has no recursive types; a recursive/missing/external ref is a hard error.
+    A supplement can discard definitions unreachable from the requested fields.
+    Recursive, missing and external references in the selected schema are errors.
     """
     definitions = schema.get("$defs", {})
-    aliases = {name: ascii_letters[i] if i < len(ascii_letters) else "d" + str(i)
-        for i, name in enumerate(sorted(definitions))}
 
     def ref_name(value):
         if not isinstance(value, str) or not value.startswith("#/$defs/"):
@@ -110,8 +109,7 @@ def compact_definitions(schema):
         return found
 
     root = {key: value for key, value in schema.items() if key != "$defs"}
-    graph = {name: references(value) for name, value in definitions.items()}
-    references(root)
+    roots = references(root)
     visited = set()
 
     def check(name, active):
@@ -119,12 +117,15 @@ def compact_definitions(schema):
             raise ValueError("execution_schema_ref_cycle")
         if name in visited:
             return
-        for child in graph[name]:
+        for child in references(definitions[name]):
             check(child, active | {name})
         visited.add(name)
-    for name in graph:
+
+    for name in (roots if reachable_only else definitions):
         check(name, set())
 
+    aliases = {name: ascii_letters[i] if i < len(ascii_letters) else "d" + str(i)
+        for i, name in enumerate(sorted(visited))}
     inline = {name for name, count in uses.items() if count == 1 and name not in keep}
 
     def rewrite(node):
@@ -139,15 +140,43 @@ def compact_definitions(schema):
             return [rewrite(value) for value in node]
         return node
     output = rewrite(root)
-    shared = {aliases[name]: rewrite(value) for name, value in definitions.items() if name not in inline}
+    shared = {
+        aliases[name]: rewrite(value)
+        for name, value in definitions.items()
+        if name in visited and name not in inline
+    }
     if shared:
         output["$defs"] = shared
     return output
 
 
-def compact_execution_wire(body):
+def compact_execution_wire(body, *, reachable_only=False):
     """Apply only to a new C3 execution request, after prepare_request."""
     output = deepcopy(body)
     fmt = output["text"]["format"] if "text" in output else output["response_format"]["json_schema"]
-    fmt["schema"] = compact_definitions(fmt["schema"])
+    fmt["schema"] = compact_definitions(fmt["schema"], reachable_only=reachable_only)
     return output
+
+
+def initial_source_wire(original, output_format, assemble):
+    """Share only equivalent source sets, before provider-specific schema rewrites.
+
+    Local refs in anyOf can be expanded again by a provider. Check both
+    representations, keeping the original request if either does not shrink.
+    The selected wire is the only one that proceeds to token accounting.
+    """
+    from .baseline_store import encoded
+    from .case_group_contract import _share_sources
+
+    candidate = deepcopy(output_format)
+    try:
+        schema = candidate["json_schema"]["schema"]
+        _share_sources(schema)
+        if len(encoded(schema)) >= len(encoded(output_format["json_schema"]["schema"])):
+            return original
+        wire = assemble(candidate)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        # The ordinary wire already passed the canonical provider builder.
+        # A non-applicable optional representation cannot weaken it.
+        return original
+    return wire if len(encoded(wire)) < len(encoded(original)) else original

@@ -1,5 +1,6 @@
 """S3 direct call-boundary checks using the existing ledger; no provider/database."""
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -252,20 +253,46 @@ def test_known_failure_without_dispatch_evidence_is_not_reported_as_sent():
     assert classify_failure(failure, stage="execute").outcome == "unknown"
 
 
-def case_call(monkeypatch):
+def case_call(monkeypatch, stage="C3"):
     ledger = Ledger("case", "local-end-test")
     owner = ledger.put(models.RunSteps.__table__, {"id": uuid4(), "run_id": ledger.run["id"], "kind": "stage",
-        "stage_code": "C3", "state": "running", "seq": 1, "question_id": None})
+        "stage_code": stage, "state": "running", "seq": 1, "question_id": None})
     caller = ModelSteps(ledger, "local-end-test")
     monkeypatch.setattr(ModelSteps, "locked", AsyncMock(return_value=ledger.run))
     prepared = {"ready": True, "messages": [{"role": "user", "content": "{}"}], "source_map": {},
         "binding_map": {}, "input_artifact_ids": [str(ledger.run["input_artifact_id"])], "omissions": []}
 
     async def call(value):
-        return await caller.call(ledger.tenant_id, ledger.run["case_id"], ledger.run["id"], owner["id"], "C3",
+        return await caller.call(ledger.tenant_id, ledger.run["case_id"], ledger.run["id"], owner["id"], stage,
             prepared, value, lambda _: pytest.fail("no response to parse"), output_format=FORMAT)
 
     return ledger, call
+
+
+@pytest.mark.parametrize("stage", ["C3", "C6"])
+def test_only_final_known_unsent_temporary_error_preserves_task_retry_evidence(setup, monkeypatch, stage):
+    from app.socai2.baseline_delivery import closing_error
+
+    ledger, call = case_call(monkeypatch, stage)
+    retry_after = datetime.now(UTC) + timedelta(minutes=1)
+    failure = ExecutionFailure("service_unavailable", stage="execute", not_executed=True,
+                               temporary=True, retry_after=retry_after)
+    transport = gateway()
+    monkeypatch.setattr(transport, "complete", AsyncMock(side_effect=failure))
+    outcome = asyncio.run(call(transport))
+    assert outcome[1] == failure.code
+    model = next(row for row in ledger.tables[models.RunSteps.__tablename__] if row["kind"] == "model")
+    saved = next(row["content_json"] for row in ledger.tables[models.Artifacts.__tablename__] if row["schema_version"] == VERSION)
+    assert model["error"]["request_dispatched"] is False
+    assert model["error"]["retryable"] is (stage == "C6")
+    assert model["error"].get("retry_after") == (retry_after.isoformat() if stage == "C6" else None)
+    assert saved["execution"]["error"]["retryable"] is (stage == "C6")
+    assert saved["execution"]["retry_allowed"] is False
+    parent = model["parent_step_id"]
+    assert closing_error(failure.code, ledger.clock, parent, model["id"], [model])["retryable"] is (stage == "C6")
+    assert not closing_error(failure.code, ledger.clock, uuid4(), model["id"], [model])["retryable"]
+    assert not closing_error(failure.code, ledger.clock, parent, uuid4(), [model])["retryable"]
+    assert not closing_error("invalid_input", ledger.clock, parent, model["id"], [model])["retryable"]
 
 
 def test_case_zero_deadline_saves_receipt_without_unknown_token_charge(setup, monkeypatch):

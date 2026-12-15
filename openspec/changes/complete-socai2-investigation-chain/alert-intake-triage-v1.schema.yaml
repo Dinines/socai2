@@ -1,0 +1,231 @@
+# 内部业务端口的设计合同。每个操作按文档选择 $defs 下的具体入口。
+$schema: https://json-schema.org/draft/2020-12/schema
+title: 告警接收与分诊 v1
+oneOf:
+  - $ref: '#/$defs/AcceptAlert'
+  - $ref: '#/$defs/GetReceipt'
+  - $ref: '#/$defs/Receipt'
+  - $ref: '#/$defs/GetAlert'
+  - $ref: '#/$defs/Snapshot'
+  - $ref: '#/$defs/FindHistory'
+  - $ref: '#/$defs/HistoryPage'
+  - $ref: '#/$defs/TriageJob'
+  - $ref: '#/$defs/GetAttempt'
+  - $ref: '#/$defs/TriageResult'
+  - $ref: '#/$defs/AlertChanged'
+  - $ref: '#/$defs/Error'
+$defs:
+  Key: {type: string, pattern: '\S'}
+  OptionalKey: {anyOf: [{$ref: '#/$defs/Key'}, {type: 'null'}]}
+  Keys: {type: array, items: {$ref: '#/$defs/Key'}, uniqueItems: true}
+  Time: {type: string, format: date-time, pattern: '(Z|[+-][0-9]{2}:[0-9]{2})$'}
+  OptionalTime: {anyOf: [{$ref: '#/$defs/Time'}, {type: 'null'}]}
+  Seq: {type: integer, minimum: 1}
+  Version:
+    type: object
+    additionalProperties: false
+    required: [alert_id, material_id]
+    properties:
+      alert_id: {$ref: '#/$defs/Key'}
+      material_id: {$ref: '#/$defs/Key'}
+  AcceptAlert:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, delivery_id, source, record_key, source_revision, replaces_revision, raw_ref, raw_digest, received_at, occurred_at]
+    properties:
+      kind: {const: accept_alert.v1}
+      scope: {$ref: '#/$defs/Key'}
+      delivery_id: {$ref: '#/$defs/Key'}
+      source: {$ref: '#/$defs/Key'}
+      record_key: {$ref: '#/$defs/OptionalKey'}
+      source_revision: {$ref: '#/$defs/OptionalKey'}
+      replaces_revision: {$ref: '#/$defs/OptionalKey'}
+      raw_ref: {$ref: '#/$defs/Key'}
+      raw_digest: {type: string, minLength: 64, maxLength: 64, pattern: '^[0-9a-f]{64}$'}
+      received_at: {$ref: '#/$defs/Time'}
+      occurred_at: {$ref: '#/$defs/OptionalTime'}
+  GetReceipt:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, source, delivery_id]
+    properties:
+      kind: {const: get_receipt.v1}
+      scope: {$ref: '#/$defs/Key'}
+      source: {$ref: '#/$defs/Key'}
+      delivery_id: {$ref: '#/$defs/Key'}
+  Receipt:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, delivery_id, receipt_id, outcome, version, first_change_no, reason]
+    properties:
+      kind: {const: receipt.v1}
+      scope: {$ref: '#/$defs/Key'}
+      delivery_id: {$ref: '#/$defs/Key'}
+      receipt_id: {$ref: '#/$defs/Key'}
+      outcome: {enum: [created, duplicate, revised, held]}
+      version: {anyOf: [{$ref: '#/$defs/Version'}, {type: 'null'}]}
+      first_change_no: {anyOf: [{$ref: '#/$defs/Seq'}, {type: 'null'}]}
+      reason: {enum: [null, missing_identity, immutable_conflict, missing_predecessor, revision_conflict, invalid_material, scope_conflict]}
+    if: {properties: {outcome: {const: held}}}
+    then: {properties: {version: {type: 'null'}, first_change_no: {type: 'null'}, reason: {type: string}}}
+    else: {properties: {version: {$ref: '#/$defs/Version'}, first_change_no: {$ref: '#/$defs/Seq'}, reason: {type: 'null'}}}
+  GetAlert:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, alert_id, change_no]
+    properties:
+      kind: {const: get_alert.v1}
+      scope: {$ref: '#/$defs/Key'}
+      alert_id: {$ref: '#/$defs/Key'}
+      change_no: {anyOf: [{$ref: '#/$defs/Seq'}, {type: 'null'}]}
+  Risk:
+    type: object
+    additionalProperties: false
+    required: [state, policy_ref, score, level, factors, missing]
+    properties:
+      state: {enum: [pending, unconfigured, insufficient, scored]}
+      policy_ref: {$ref: '#/$defs/OptionalKey'}
+      score: {type: [number, 'null'], minimum: 0, maximum: 100}
+      level: {enum: [low, medium, high, null]}
+      factors: {$ref: '#/$defs/Keys'}
+      missing: {$ref: '#/$defs/Keys'}
+    allOf:
+      - if: {properties: {state: {const: scored}}}
+        then: {properties: {policy_ref: {type: string}, score: {type: number}, level: {type: string}, factors: {minItems: 1}}}
+        else: {properties: {level: {type: 'null'}, score: {type: 'null'}}}
+      - if: {properties: {state: {const: insufficient}}}
+        then: {properties: {policy_ref: {type: string}, missing: {minItems: 1}}}
+      - if: {properties: {state: {const: unconfigured}}}
+        then: {properties: {policy_ref: {type: 'null'}}}
+  Snapshot:
+    type: object
+    additionalProperties: false
+    required: [kind, change, occurred_at, received_at, facts_ref, group_ids, risk, feedback_ref, published, review_refs]
+    properties:
+      kind: {const: snapshot.v1}
+      change: {$ref: '#/$defs/AlertChanged'}
+      occurred_at: {$ref: '#/$defs/OptionalTime'}
+      received_at: {$ref: '#/$defs/Time'}
+      facts_ref: {$ref: '#/$defs/Key'}
+      group_ids: {$ref: '#/$defs/Keys'}
+      risk: {$ref: '#/$defs/Risk'}
+      feedback_ref: {$ref: '#/$defs/OptionalKey'}
+      published:
+        anyOf:
+          - {type: 'null'}
+          - type: object
+            additionalProperties: false
+            required: [run_id, input_material_id, assessment_ref, freshness]
+            properties:
+              run_id: {$ref: '#/$defs/Key'}
+              input_material_id: {$ref: '#/$defs/Key'}
+              assessment_ref: {$ref: '#/$defs/Key'}
+              freshness: {enum: [current, stale, unchecked]}
+      review_refs: {$ref: '#/$defs/Keys'}
+  FindHistory:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, version, query_id, as_of, from_time, until_time, entity_refs, activity_ref, limit]
+    properties:
+      kind: {const: find_history.v1}
+      scope: {$ref: '#/$defs/Key'}
+      version: {$ref: '#/$defs/Version'}
+      query_id: {$ref: '#/$defs/Key'}
+      as_of: {$ref: '#/$defs/Time'}
+      from_time: {$ref: '#/$defs/Time'}
+      until_time: {$ref: '#/$defs/Time'}
+      entity_refs: {$ref: '#/$defs/Keys'}
+      activity_ref: {$ref: '#/$defs/OptionalKey'}
+      limit: {$ref: '#/$defs/Seq'}
+    anyOf:
+      - properties: {entity_refs: {minItems: 1}}
+      - properties: {activity_ref: {type: string}}
+  HistoryPage:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, query_id, status, coverage_ref, hits]
+    properties:
+      kind: {const: history_page.v1}
+      scope: {$ref: '#/$defs/Key'}
+      query_id: {$ref: '#/$defs/Key'}
+      status: {enum: [matched, empty, partial, failed, unknown, not_queried]}
+      coverage_ref: {$ref: '#/$defs/Key'}
+      hits:
+        type: array
+        uniqueItems: true
+        items:
+          type: object
+          additionalProperties: false
+          required: [version, occurred_at, comparison_ref, disposition_ref]
+          properties:
+            version: {$ref: '#/$defs/Version'}
+            occurred_at: {$ref: '#/$defs/OptionalTime'}
+            comparison_ref: {$ref: '#/$defs/Key'}
+            disposition_ref: {$ref: '#/$defs/OptionalKey'}
+    allOf:
+      - if: {properties: {status: {const: matched}}}
+        then: {properties: {hits: {minItems: 1}}}
+      - if: {properties: {status: {enum: [empty, failed, unknown, not_queried]}}}
+        then: {properties: {hits: {maxItems: 0}}}
+  TriageJob:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, version, job_id, basis_ref, policy_ref]
+    properties:
+      kind: {const: triage_job.v1}
+      scope: {$ref: '#/$defs/Key'}
+      version: {$ref: '#/$defs/Version'}
+      job_id: {$ref: '#/$defs/Key'}
+      basis_ref: {$ref: '#/$defs/Key'}
+      policy_ref: {$ref: '#/$defs/Key'}
+  GetAttempt:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, job_id, run_id]
+    properties:
+      kind: {const: get_attempt.v1}
+      scope: {$ref: '#/$defs/Key'}
+      job_id: {$ref: '#/$defs/Key'}
+      run_id: {$ref: '#/$defs/Key'}
+  TriageResult:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, version, job_id, run_id, status, assessment_ref, audit_ref]
+    properties:
+      kind: {const: triage_result.v1}
+      scope: {$ref: '#/$defs/Key'}
+      version: {$ref: '#/$defs/Version'}
+      job_id: {$ref: '#/$defs/Key'}
+      run_id: {$ref: '#/$defs/Key'}
+      status: {enum: [complete, partial, failed, unknown, unsent]}
+      assessment_ref: {$ref: '#/$defs/OptionalKey'}
+      audit_ref: {$ref: '#/$defs/Key'}
+    if: {properties: {status: {const: complete}}}
+    then: {properties: {assessment_ref: {type: string}}}
+    else:
+      if: {properties: {status: {enum: [failed, unknown, unsent]}}}
+      then: {properties: {assessment_ref: {type: 'null'}}}
+  AlertChanged:
+    type: object
+    additionalProperties: false
+    required: [kind, scope, change_id, change_no, version, previous_material_id, cause, changed_at]
+    properties:
+      kind: {const: alert_changed.v1}
+      scope: {$ref: '#/$defs/Key'}
+      change_id: {$ref: '#/$defs/Key'}
+      change_no: {$ref: '#/$defs/Seq'}
+      version: {$ref: '#/$defs/Version'}
+      previous_material_id: {$ref: '#/$defs/OptionalKey'}
+      cause: {enum: [created, revised, assessed, feedback, invalidated, regrouped, rescored, review_updated]}
+      changed_at: {$ref: '#/$defs/Time'}
+    if: {properties: {cause: {const: revised}}}
+    then: {properties: {previous_material_id: {type: string}}}
+    else: {properties: {previous_material_id: {type: 'null'}}}
+  Error:
+    type: object
+    additionalProperties: false
+    required: [kind, code, correlation_id]
+    properties:
+      kind: {const: error.v1}
+      code: {enum: [invalid_contract, invalid_profile, delivery_conflict, not_found, dependency_unavailable, commit_unknown, stale_basis]}
+      correlation_id: {$ref: '#/$defs/Key'}

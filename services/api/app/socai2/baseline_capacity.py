@@ -25,7 +25,7 @@ def final_reservation(gateway, context, limits=None):
         "model_calls": calls, "reserved_tokens": per_call * calls,
         "input_tokens_per_call": model.final_reserved_input_tokens, "output_tokens": model.output_tokens["C6"],
         "margin_tokens": model.tokenizer["safety_tokens"], "seconds": policy.final_reserve_seconds,
-        "context_tokens": model.context_tokens,
+        "context_tokens": model.context_for("C6"),
         "limitations": ["minimum_final_allowance_not_a_fixed_message_byte_cap",
             "actual_final_request_measured_again_against_context_and_remaining_total",
             "correction_requires_remaining_call_time_and_token_allowances"]}

@@ -4,8 +4,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import AwareDatetime
-
+from investigation_http.analysis_submission_contracts import (
+    AnalysisTaskReceipt,
+    InvestigateBody,
+)
 from investigation_http.case_allocation_contracts import (
     CaseAllocationReceipt,
     CaseMoveReceipt,
@@ -14,8 +16,10 @@ from investigation_http.case_allocation_contracts import (
 )
 from investigation_http.case_info_contracts import CaseInfoSummary
 from investigation_http.contracts import (
+    ActionReceipt,
     ArtifactContent,
     AssessmentHistory,
+    AssignBody,
     AssignmentState,
     AssociationRequest,
     CaseCloseRequest,
@@ -33,19 +37,36 @@ from investigation_http.contracts import (
     CaseQueueQuery,
     CaseSort,
     Classification,
+    ConfirmBody,
+    DirectionReviewBody,
+    DirectionReviewPage,
     EvidencePublish,
     HistoryPage,
+    HumanAssessmentReceipt,
+    HumanAssessmentRequest,
     MemberChange,
     MoveMembers,
+    OpenBody,
+    OpenReceipt,
     RecordPage,
+    Reply,
+    ReplyBody,
+    ReplyPage,
     ResultAdoptionPreview,
     ResultAdoptionReceipt,
     ResultAdoptionRequest,
     Severity,
     SortOrder,
+    StageReportPage,
+    WarRoom,
+    WarRoomActions,
     WorkStatus,
 )
-from investigation_http.dependencies import CurrentUser, require_permission
+from investigation_http.dependencies import (
+    CurrentUser,
+    analysis_submission_service,
+    require_permission,
+)
 from investigation_http.dependencies import case_service as get_service
 from investigation_http.errors import (
     actor,
@@ -54,7 +75,7 @@ from investigation_http.errors import (
     invoke_record,
     query_input,
 )
-from investigation_http.ports import CaseOperations
+from investigation_http.ports import AnalysisSubmissions, CaseOperations
 from investigation_http.record_links import comparison_links, directory_links
 from investigation_http.run_record_contracts import (
     RecordError,
@@ -62,6 +83,7 @@ from investigation_http.run_record_contracts import (
     ResultDetailWithComparison,
     RunDetailWithDirectories,
 )
+from pydantic import AwareDatetime
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("cases:read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("cases:write"))]
@@ -121,6 +143,155 @@ async def case_queue(
 @router.get("/{case_id}", response_model=CaseDetail)
 async def case_detail(case_id: UUID, user: ReadUser, service: Service):
     return await invoke(service.read_case(user.tenant_id, case_id))
+
+
+@router.get("/{case_id}/war-room", response_model=WarRoom, responses={
+    404: {"model": RecordError, "description": "案件或指定记忆位置不存在"},
+    409: {"model": RecordError, "description": "案内记忆未通过核对"},
+    422: {"model": RecordError | RecordValidationError, "description": "查询参数或比较区间无效"},
+    503: {"model": RecordError, "description": "调查记忆读取服务不可用"},
+}, summary="读取本案 War Room 的判断、变化与待跟进问题")
+async def case_war_room(
+    request: Request, case_id: UUID, user: ReadUser, service: Service,
+    sequence: Annotated[int | None, Query(ge=1, description="截止的案内记忆序号，省略时读取最新位置")] = None,
+    since_sequence: Annotated[int | None, Query(ge=0, description="不含起点，0 表示从头查看，省略时按最近正式回答确定")] = None,
+):
+    check_query(request, {"sequence", "since_sequence"})
+    return await invoke_record(service.read_investigation_war_room(
+        user.tenant_id, case_id, sequence=sequence, since_sequence=since_sequence,
+    ))
+
+
+ACTION_RESPONSES = {
+    404: {"model": RecordError, "description": "案件、原题或办理人不可用"},
+    409: {"model": RecordError, "description": "操作键冲突、案件已结、选项或版本已变化"},
+    422: {"model": RecordError | RecordValidationError, "description": "请求或逐项核查不符合要求"},
+    503: {"model": RecordError, "description": "服务或人员配置不可用，提交结果未知时先回读"},
+}
+
+
+@router.get("/{case_id}/war-room/actions", response_model=WarRoomActions,
+            responses=ACTION_RESPONSES, summary="读取本案可提问题、办理人与当前可核准的候选")
+async def war_room_actions(request: Request, case_id: UUID, user: ReadUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.read_war_room_actions(user.tenant_id, case_id, actor=actor(user)))
+
+
+@router.get("/{case_id}/war-room/stage-reports", response_model=StageReportPage, responses={
+    404: {"model": RecordError, "description": "案件或指定阶段稿不存在"},
+    409: {"model": RecordError, "description": "冻结目录或阶段稿校验失败"},
+    422: {"model": RecordError | RecordValidationError, "description": "查询参数无效"},
+    503: {"model": RecordError, "description": "调查记忆读取服务不可用"},
+}, summary="查阅本案已保存的最近一份或指定阶段稿")
+async def war_room_stage_reports(
+    request: Request, case_id: UUID, user: ReadUser, service: Service, report_id: UUID | None = None,
+):
+    check_query(request, {"report_id"})
+    return await invoke_record(service.read_war_room_stage_reports(
+        user.tenant_id, case_id, report_id=report_id,
+    ))
+
+
+@router.get("/{case_id}/war-room/direction-reviews", response_model=DirectionReviewPage,
+            responses=ACTION_RESPONSES, summary="读取本案原题的证据方向分歧和历史复核")
+async def war_room_direction_reviews(
+    request: Request, case_id: UUID, user: ReadUser, service: Service, question_id: UUID | None = None,
+):
+    check_query(request, {"question_id"})
+    return await invoke_record(service.read_war_room_direction_reviews(
+        user.tenant_id, case_id, question_id=question_id,
+    ))
+
+
+@router.post("/{case_id}/war-room/questions/{question_id}/direction-reviews",
+             response_model=ActionReceipt, responses=ACTION_RESPONSES,
+             summary="逐项复核原题证据方向并保存人工答复")
+async def war_room_apply_direction_review(
+    request: Request, case_id: UUID, question_id: UUID, body: DirectionReviewBody,
+    user: WriteUser, service: Service,
+):
+    check_query(request, set())
+    return await invoke_record(service.apply_war_room_direction_review(
+        user.tenant_id, case_id, question_id, body, actor=actor(user),
+    ))
+
+
+@router.post("/{case_id}/war-room/questions/{question_id}/investigate", response_model=AnalysisTaskReceipt,
+             status_code=202, responses=ACTION_RESPONSES, summary="受理本案原题调查，返回原任务查询地址")
+async def war_room_investigate(
+    request: Request, case_id: UUID, question_id: UUID, body: InvestigateBody, user: WriteUser,
+    service: Annotated[AnalysisSubmissions, Depends(analysis_submission_service)],
+):
+    """仅受理本题。实际尝试读同案任务，核查范围与候选读最新办理视图，正式答复另行确认。"""
+    check_query(request, set())
+    return await invoke_record(service.investigate_question(
+        user.tenant_id, case_id, question_id, body, actor_id=actor(user).user_id))
+
+
+@router.post("/{case_id}/war-room/questions", response_model=OpenReceipt,
+             responses=ACTION_RESPONSES, summary="在本案提问并登记首任跟进人")
+async def war_room_open(
+    request: Request, case_id: UUID, body: OpenBody, user: WriteUser, service: Service,
+):
+    """可直接提问、选择基础题或按原题版追问。省略跟进人时由提出人跟进。登记不启动调查。"""
+    check_query(request, set())
+    return await invoke_record(service.apply_war_room_action(
+        user.tenant_id, case_id, body, actor=actor(user),
+    ))
+
+
+@router.post("/{case_id}/war-room/questions/{question_id}/assign", response_model=ActionReceipt,
+             responses=ACTION_RESPONSES, summary="分派、改派或清空本题办理人")
+async def war_room_assign(
+    request: Request, case_id: UUID, question_id: UUID, body: AssignBody, user: WriteUser, service: Service,
+):
+    check_query(request, set())
+    return await invoke_record(service.apply_war_room_action(
+        user.tenant_id, case_id, body, actor=actor(user), question_id=question_id,
+    ))
+
+
+@router.post("/{case_id}/war-room/questions/{question_id}/confirm", response_model=ActionReceipt,
+             responses=ACTION_RESPONSES, summary="按题版和逐项人工核查确认本案原题候选")
+async def war_room_confirm(
+    request: Request, case_id: UUID, question_id: UUID, body: ConfirmBody, user: WriteUser, service: Service,
+):
+    check_query(request, set())
+    return await invoke_record(service.apply_war_room_action(
+        user.tenant_id, case_id, body, actor=actor(user), question_id=question_id,
+    ))
+
+
+REPLY_RESPONSES = {
+    404: {"model": RecordError, "description": "案件或原题不存在"},
+    409: {"model": RecordError, "description": "操作键冲突、案件已结或回应目标已换版"},
+    422: {"model": RecordError | RecordValidationError, "description": "分页、回应目标或正文不符合要求"},
+    503: {"model": RecordError, "description": "回应服务不可用，提交结果未知时先回读"},
+}
+
+
+@router.get("/{case_id}/war-room/replies", response_model=ReplyPage,
+            responses=REPLY_RESPONSES, summary="按本案读取整案判断和原题各版的人工回应")
+async def war_room_replies(
+    request: Request, case_id: UUID, user: ReadUser, service: Service,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+):
+    check_query(request, {"limit", "offset"})
+    return await invoke_record(service.read_war_room_replies(
+        user.tenant_id, case_id, actor=actor(user), limit=limit, offset=offset,
+    ))
+
+
+@router.post("/{case_id}/war-room/replies", response_model=Reply,
+             responses=REPLY_RESPONSES, summary="向本案当前判断或指定原题的当前版本追加人工回应")
+async def war_room_reply(
+    request: Request, case_id: UUID, body: ReplyBody, user: WriteUser, service: Service,
+):
+    check_query(request, set())
+    return await invoke_record(service.reply_to_war_room(
+        user.tenant_id, case_id, body, actor=actor(user),
+    ))
 
 
 @router.get("/{case_id}/info-summary", response_model=CaseInfoSummary, responses={
@@ -254,6 +425,17 @@ async def preview_result_adoption(request: Request, case_id: UUID, result_id: UU
 async def adopt_result(case_id: UUID, result_id: UUID, body: ResultAdoptionRequest,
     user: WriteUser, service: Service):
     return await invoke(service.adopt_result(user.tenant_id, case_id, result_id, body, actor=actor(user)))
+
+
+@router.post("/{case_id}/assessments", response_model=HumanAssessmentReceipt,
+    summary="Record an independent human judgment on the current case and scope",
+    responses={404: {"description": "Case not found in this scope"},
+               409: {"description": "Case closed, assessment or scope changed, or operation conflict"}})
+async def create_human_assessment(request: Request, case_id: UUID, body: HumanAssessmentRequest,
+    user: WriteUser, service: Service):
+    if request.query_params:
+        raise HTTPException(422, "human_assessment_query_parameter_not_supported")
+    return await invoke(service.create_human_assessment(user.tenant_id, case_id, body, actor=actor(user)))
 
 
 @router.get("/{case_id}/assessments", response_model=AssessmentHistory,

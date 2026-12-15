@@ -13,9 +13,20 @@ class AnalysisSubmissionBackend:
         kinds = {"case": "case_investigation", "incident": "incident_diagnosis"}
         if subject_type not in kinds:
             raise StoreError("invalid_input", 422)
+        payload = request.model_dump(mode="json", exclude={"mode", "operation_key"}, exclude_none=True)
+        return await self._accepted(self.service.submit(
+            tenant, kind=kinds[subject_type], subject_id=subject_id, intent=request.mode, source="user",
+            operation_key=request.operation_key, submitted_by=actor_id, request_payload=payload))
+
+    async def investigate_question(self, tenant, case_id, question_id, request, *, actor_id):
+        return await self._accepted(self.service.investigate_question(
+            tenant, case_id, question_id, operation_key=request.operation_key,
+            expected_version=request.expected_version, actor_id=actor_id))
+
+    @staticmethod
+    async def _accepted(submission):
         try:
-            receipt = await self.service.submit(tenant, kind=kinds[subject_type], subject_id=subject_id,
-                intent=request.mode, source="user", operation_key=request.operation_key, submitted_by=actor_id)
+            receipt = await submission
         except StoreError as exc:
             code = {"operation_key_conflict": "operation_conflict", "subject_scope_empty": "empty_scope"}.get(exc.code, exc.code)
             raise StoreError(code, exc.status) from None

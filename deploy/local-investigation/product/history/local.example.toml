@@ -1,0 +1,43 @@
+# Configuration for one offline, local-only history source.
+[local]
+project = "socai2-investigation-history"
+listen = "127.0.0.1"
+container_host = "host.docker.internal"
+# 0 reserves a fresh loopback port at preparation. Assigned ports stay in the private profile.
+embedding_port = 0
+vector_port = 0
+startup_timeout_seconds = 60
+request_timeout_seconds = 10
+probe_timeout_seconds = 125
+retry_interval_seconds = 1
+source_profile = "deploy/local-investigation/investigation-history-profile.example.json"
+site = "deploy/local-investigation/product/service/local-sf.toml"
+dispatcher = "deploy/local-investigation/product/dispatcher/local-sf.toml"
+selector = "deploy/local-investigation/product/dispatcher/history.example.toml"
+
+[embedding]
+executable = "/opt/homebrew/bin/ollama"
+model_cache = "~/.ollama/models"
+keep_alive = "5m"
+parallel = 1
+queue = 8
+restart = true
+restart_delay_seconds = 15
+log_level = "WARN"
+
+[vector]
+image = "qdrant/qdrant:v1.7.0"
+platform = "linux/arm64"
+http_port = 6333
+restart = "unless-stopped"
+max_request_size_mb = 16
+max_workers = 2
+key_file = "vector.key"
+key_target = "/run/investigation-history/vector.key"
+collection_prefix = "investigation_history_"
+
+
+[manifest]
+source = "../06-read/manifest.json"
+target = "/run/investigation-history/manifest.json"
+environment = "SOCAI2_INVESTIGATION_HISTORY_MANIFEST"

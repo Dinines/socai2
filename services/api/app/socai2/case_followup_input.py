@@ -1,16 +1,17 @@
 """Frozen business sources and explicit prior dependencies for Deep/C6."""
 
 import copy
+import re
 from collections import Counter
 
-from . import case_context_input
+from . import case_activity_projection, case_context_input
 from . import case_followup_selection as selection
 from . import knowledge_model_input as knowledge
-from .baseline_context import reference
+from .baseline_context import reference, statement_support_binding
 from .baseline_delivery_contract import comparable_source_ids
 from .baseline_evidence import SCHEMA as EVIDENCE_SCHEMA
 from .baseline_evidence import citation_roles
-from .baseline_evidence_tools import binding_subject
+from .baseline_evidence_tools import binding_subject, confirmed_binding_unavailable
 from .baseline_final_evidence import query_candidates
 from .baseline_model_view import blocked, blocked_message, draft_limit
 from .baseline_store import StoreError, digest, encoded
@@ -26,16 +27,71 @@ from .case_c3_input_selection import describe as business_provenance
 from .case_c3_input_selection import semantic as material_semantic
 from .case_input_hierarchy import project, render, render_tools, shared_fields
 from .case_input_text import field_hint, incident_heading, project_context, select
-from .case_model_boundary import selected_profile
+from .case_model_boundary import (
+    background_entries,
+    instruction_clause,
+    selected_profile,
+    validate_boundary,
+)
 from .case_program_output import enabled, observation_literals
 from .case_source_scope import describe, frozen_query_scope
 from .case_source_scope import metadata as query_metadata
-from .knowledge_content import project_content
+from .knowledge_config import business_question_scopes
+from .knowledge_content import project_content, project_entry
+from .material_model_boundary import MATERIAL_BACKEND_REASON
 from .model_input_view import source_prefix
 from .program_facts import query_result_text
 
 SCHEMA = "socai2.case-followup-input.v1"
 REFERENCES = {"evidence_ids", "source_ids", "support_ids", "counter_ids"}
+C3_KNOWLEDGE_CAPACITY = {"knowledge_optional_budget", "knowledge_input_capacity"}
+FINAL_STATEMENT_GUIDE = (
+    "逐题和总判断先核对是否有待核点。有任一句待核，父问题选 unresolved，父结论选 uncertain，"
+    "保留同项中已经证实的 supported 句。answered、not_applicable 和 supported 父项下只能写有依据的 supported 句。"
+    "每个 statements 元素的 text 只写一句，不换行。句末还有说明或待核事项时另起一个元素，分别填写状态、支持与反向引用。"
+)
+
+
+def final_statement_guide(boundary):
+    if not statement_support_binding(boundary):
+        return FINAL_STATEMENT_GUIDE
+    return (FINAL_STATEMENT_GUIDE
+            + "每个 supported 句的 support_ids 必须包含本句的有效支持。反向依据和其他句不能代替。"
+              "只有来源标签时写 unresolved，并说明还缺什么依据。")
+
+
+def deferred_knowledge(context, base, artifacts, profile, omissions):
+    """Reopen only the exact C2 fields that C3 set aside for capacity."""
+    prior = base["omissions"]
+    expected = {encoded(o["ref"]): o for o in prior
+                if o.get("knowledge_identity") and o["reason"] in C3_KNOWLEDGE_CAPACITY}
+    if not expected:
+        return []
+    duplicates = {encoded(o["ref"]): o for o in prior if o.get("reason") == "duplicate_knowledge_version"
+                  and encoded(o["canonical_ref"]) in expected}
+    expected.update(duplicates)
+    found = {}
+    for identity in dict.fromkeys(o["ref"]["id"] for o in expected.values()):
+        artifact = artifacts.get(identity, {})
+        body = artifact.get("content_json") or {}
+        if (artifact.get("kind") != "tool_response" or body.get("tool_name") != "knowledge"
+                or body.get("state") != "completed" or digest(body) != artifact.get("sha256")):
+            continue
+        for entry in background_entries(context, identity, body, profile.business["render"]):
+            key = encoded(entry["ref"])
+            if (key in expected and entry.get("knowledge", {}).get("identity") == expected[key]["knowledge_identity"]
+                    and not blocked(entry["original_value"])):
+                found[key] = entry
+    unavailable = {expected[key]["knowledge_identity"] for key in expected.keys() - found.keys()}
+    for item in expected.values():
+        if item["knowledge_identity"] in unavailable:
+            omissions.append({**item, "reason": "frozen_knowledge_candidate_unavailable"})
+    # Canonical fields precede their duplicate retrieval paths, in the same order as C3's ledger.
+    rows, _ = knowledge.coalesce([found[key] for key, item in expected.items()
+                                  if item["knowledge_identity"] not in unavailable])
+    for row in rows:
+        row["value"] = project_entry(row["value"], row["ref"]["role"], profile.config, omissions, row["ref"])
+    return rows
 
 
 def scope_metadata(row):
@@ -93,8 +149,8 @@ def identities(value, boundary):
 
 
 class Sources:
-    def __init__(self, context, base, artifacts, extra, records=None, field_selection=False,
-                 comparison_id=None, incident_refs=()):
+    def __init__(self, context, base, artifacts, extra, records=None, field_selection=False, comparison_id=None,
+                 incident_refs=()):
         self.artifacts, self.context = artifacts, context
         self.field_selection = field_selection
         self.comparison_id = comparison_id
@@ -104,6 +160,8 @@ class Sources:
         # C3 source IDs belong to its own view. C6 rebuilds coverage below;
         # Deep has no program-owned coverage answer.
         self.boundary.pop("coverage_facts", None)
+        self.boundary.pop("human_replies", None)
+        self.boundary.pop("predecessor_reference", None)
         self.base_ids = {}
         self.query_numbers = {}
         records = base["input_ledger"]["records"] if records is None else records
@@ -122,26 +180,28 @@ class Sources:
         number = self.query_numbers.setdefault(str(ref["id"]), len(self.query_numbers) + 1)
         return f"Q{number}R{ref['source_path'].split('.')[2]}"
 
-    def unmapped_dependency(self, ref, source):
-        """Frozen C1/C4 paths cannot resurrect material excluded from the base."""
+    def excluded_material_dependency(self, ref, source):
+        """A frozen artifact cannot expose an excluded field or its unfiltered parent."""
         path = ref.get("source_path") or "$"
         policy = selected_profile(self.context).config["c3_input_selection"]
-        excluded = any(within(path, root) for root in policy.get("material_unmapped_paths", []))
+        reason = UNMAPPED_REASON if any(within(path, root) for root in policy.get("material_unmapped_paths", [])) else None
         for item in self.omissions:
-            if item.get("reason") != UNMAPPED_REASON:
+            if item.get("reason") not in {UNMAPPED_REASON, MATERIAL_BACKEND_REASON}:
                 continue
-            original = item.get("original_reference", item.get("ref", {}))
+            # An unavailable derived parent need not make its visible siblings
+            # unavailable. Only actual material omissions establish this boundary.
+            original = item.get("ref", {})
             if "material_id" not in item and original.get("type") != "alert_material":
                 continue
             identity = item.get("material_id", original.get("id"))
             omitted = item.get("path", original.get("source_path"))
             if str(identity) == str(ref["id"]) and omitted and (within(path, omitted) or within(omitted, path)):
-                excluded = True
+                reason = item["reason"]
                 break
-        if excluded:
-            self.omissions.append({"ref": copy.deepcopy(source), "reason": UNMAPPED_REASON,
+        if reason:
+            self.omissions.append({"ref": copy.deepcopy(source), "reason": reason,
                                    "original_reference": copy.deepcopy(ref)})
-        return excluded
+        return bool(reason)
 
     def add(self, ref, value, owners, block, *, original=None, **extra):
         ref, owners = copy.deepcopy(ref), list(map(str, owners))
@@ -233,7 +293,7 @@ class Sources:
                 return self.add(ref, projected, [], "dependency", original=value, original_scope=item["original_scope"])
             if path and path.startswith("$.incidents."):
                 if ".analysis_material.units." in path or ".diagnosis." in path:
-                    # Only admit units checked against the original frozen coverage.
+                    # Only the rebound ledger or a verified outside dependency can admit this unit.
                     return None
                 if path.endswith(".diagnosis"):
                     from .model_input_view import source_members
@@ -267,7 +327,7 @@ class Sources:
             parts = path.split(".")
             if len(parts) > 4 and parts[:2] == ["$", "alerts"] and parts[3] == "material":
                 member = payload.get("alerts", {}).get(parts[2], {}).get("material") or {}
-                if member.get("id") and self.unmapped_dependency(
+                if member.get("id") and self.excluded_material_dependency(
                         reference("alert_material", member["id"], ref["role"], "$." + ".".join(parts[4:])), ref):
                     return None
             kind = "triage" if path.endswith(".triage") else "incident" if path.endswith(".diagnosis") else None
@@ -288,7 +348,7 @@ class Sources:
             basis = "frozen_material"
             member = payload["members"][owners[0]]
             raw_ref = reference("alert_material", member["material_id"], ref["role"], value["source_path"])
-            if self.unmapped_dependency(raw_ref, ref):
+            if self.excluded_material_dependency(raw_ref, ref):
                 return None
             raw = self.base_records.get(encoded(raw_ref))
             # Only exact, unchanged scalars share a source number. Mapped enums,
@@ -318,6 +378,7 @@ class Sources:
             for key, child in item.items():
                 if key in REFERENCES:
                     current = []
+                    missing_before = len(missing)
                     for old in child:
                         source = mapping.get(old)
                         sid = self.resolve(source) if source else None
@@ -330,12 +391,15 @@ class Sources:
                         else:
                             missing.append(receipt)
                     result[key] = current
+                    if path[:1] == ["statements"] and len(missing) > missing_before:
+                        count_key = "unavailable_support_count" if key == "support_ids" else "unavailable_counter_count"
+                        result[count_key] = len(missing) - missing_before
                 else:
                     result[key] = walk(child, [*path, key])
             return result
 
         result = walk(value, [])
-        if missing:
+        if missing and "statements" not in result:
             result["unavailable_prior_reference_count"] = len(missing)
             result["reference_limitation"] = "部分旧依据当前不可见，不能仅沿用原判断。"
         return identities(result, self.boundary)
@@ -385,6 +449,26 @@ class Sources:
                 row["prior_reference_resolution"] = {"visible": [s for s in resolved if s],
                     "unavailable_count": len(prior["not_visible"]) + resolved.count(None)}
 
+    def add_background_receipts(self, receipts):
+        """Keep an explicitly cited C2 receipt or the receipt of a visible C2 result."""
+        visible_results = {
+            row["ref"]["id"] for row in self.rows
+            if row["ref"]["type"] == "artifact"
+            and self.base_records.get(encoded(row["ref"]), {}).get("block") == "background_query"
+            and re.match(r"^\$\.rows\.[0-9]+(?:\.|$)", row["ref"].get("source_path") or "")
+        }
+        for row in receipts:
+            ref = row["ref"]
+            restored = self.by_ref.get(encoded(ref))
+            if restored is not None:
+                # A retained judgment has already restored this exact receipt.
+                restored["business_block"] = row["block"]
+            elif ref["id"] in visible_results:
+                self.add(ref, row["value"], row["alert_ids"], "base", original=row.get("original_value"),
+                         business_block=row["block"], **scope_metadata(row))
+            else:
+                self.omissions.append({"ref": ref, "reason": "background_receipt_not_used_by_question"})
+
 
 def query_records(registry, material, projections, *, final, excluded_fields=(), required_refs=()):
     facts = []
@@ -426,13 +510,27 @@ def query_records(registry, material, projections, *, final, excluded_fields=(),
     return facts, required_missing
 
 
+def followup_instructions(stage, boundary, cfg):
+    policy = cfg["followup"]
+    routing_instruction = boundary.get("followup_routing", {}).get(stage, "")
+    from .business_verdict import CASE_RULE
+    from .severity_opinion import PROMPT as RISK_PROMPT
+    common = instruction_clause(policy["common"], stage, boundary)
+    return (policy[stage] + "\n" + common + "\n" + routing_instruction
+                + ("\n" + RISK_PROMPT if stage == "C6" else "")
+                + ("\n" + CASE_RULE if stage == "C6" else "")
+                + ("\n" + cfg["program_output"]["instruction"] if stage == "C6" else "")
+                + ("\n" + final_statement_guide(boundary) if stage == "C6" and boundary.get("final_answer_format") == "statements_v1" else "")
+                + ("\n" + cfg["citation_instruction"] if stage == "C6" else ""))
+
+
 def build(stage, context, base, artifacts, *, previous=None, prior_id=None, question_id=None,
-          material=None, projections=(), options=(), binding_map=None, extra=None, lead=(), graphs=(), _excluded_knowledge=()):
+          material=None, projections=(), reused_projections=(), options=(), binding_map=None, extra=None,
+          lead=(), graphs=(), returned_projection_id=None, _excluded_knowledge=()):
     profile = selected_profile(context)
     cfg, policy = profile.config, profile.config["followup"]
-    if base["case_boundary"]["profile"] != profile.identity:
-        raise StoreError("case_input_profile_changed", 422)
-    from .case_citation_quality import accepted, with_note
+    validate_boundary(context, base["case_boundary"], profile)
+    from .case_citation_quality import accepted, query_field_labels, with_note
     if previous and previous.get("analysis") and not accepted(previous):
         raise StoreError("unaccepted_prior_analysis", 422)
     delivery = (previous or {}).get("basis", {}).get("stage_delivery") or {}
@@ -444,6 +542,12 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     selected_analysis, selection_omissions = None, []
     base = selection.rebind_incidents(base, context)
     selected_records = base["input_ledger"]["records"]
+    deep_answers = {}
+    if stage == "C6":
+        for aid, artifact in artifacts.items():
+            payload = artifact.get("content_json") or {}
+            if payload.get("type") == "deep_summary" and payload.get("answer"):
+                deep_answers[aid] = selection.deep_answer(payload, artifacts)
     required = []
     declared = [ref.model_dump(mode="json") for q in ([question] if question else context.questions)
                 for ref in q.evidence_refs]
@@ -469,24 +573,30 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         else:
             required.extend(selection.references(analysis, previous["source_map"]))
     if stage == "C6":
-        for artifact in artifacts.values():
-            payload = artifact.get("content_json") or {}
-            if payload.get("type") == "deep_summary" and payload.get("answer"):
-                required.extend(selection.references(payload["answer"], payload["source_map"]))
+        for answer, sources, _ in deep_answers.values():
+            required.extend(selection.references(answer, sources))
         for row in lead:
             plan = artifacts.get(str(row["source"]["ref"]["id"]), {}).get("content_json", {})
             required.extend(selection.references(row["original"], plan.get("source_map", {})))
     if task_selection:
         selected_records = selection.records(base, context, cfg, profile.business, required, selection_omissions)
     comparison = (extra or {}).get("comparison", {})
+    deferred = deferred_knowledge(context, base, artifacts, profile, selection_omissions)
     members = set(context.alerts)
     incident_refs = incident_dependencies(selected_records, members,
         question_dependencies if question else [*declared, *required])
-    reg = Sources(context, base, artifacts, [previous, extra, lead, graphs], records=selected_records,
+    reg = Sources(context, base, artifacts, [previous, extra, lead, graphs], records=[*selected_records, *deferred],
                   field_selection=task_selection, comparison_id=comparison.get("result_id")
                   if stage == "C6" and comparison.get("state") == "eligible" else None, incident_refs=incident_refs)
+    for item in reg.omissions:
+        if item.get("knowledge_identity") and item["reason"] in C3_KNOWLEDGE_CAPACITY:
+            item["stage"] = "C3"
     reg.omissions.extend(selection_omissions)
     boundary, ledger = reg.boundary, base["input_ledger"]
+    if question and policy.get("deep_answer_format"):
+        boundary["deep_answer_format"] = policy["deep_answer_format"]
+    if stage == "C6" and policy.get("final_answer_format"):
+        boundary["final_answer_format"] = policy["final_answer_format"]
     required_missing = False
     prior_visible = None
     # Prior result comparisons may include members no longer in this Case.
@@ -494,6 +604,23 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     for aid in external:
         boundary["member_aliases"][aid] = "X" + str(len([v for v in boundary["member_aliases"].values() if v.startswith("X")]) + 1)
     allowed = set(map(str, question.scope.alert_ids)) if question else set(context.alerts)
+    deferred_objects = set()
+    if question:
+        options = [r for r in options if not r.get("alert_ids") or allowed.intersection(map(str, r["alert_ids"]))]
+        offered = {r["binding_id"] for r in options}
+        binding_map = {k: v for k, v in (binding_map or {}).items() if k in offered}
+    if task_selection and question:
+        projections = [row for row in projections if (row["content_json"]["question_id"] == question.id
+                       or str(row["id"]) in reused_projections) and (not row["content_json"].get("alert_ids")
+                       or allowed.intersection(map(str, row["content_json"]["alert_ids"])))]
+        if returned_projection_id is not None:
+            current = next((r["content_json"] for r in projections if str(r["id"]) == returned_projection_id), None)
+            if current and current["state"] == "completed":
+                deferred_objects = selection.other_question_objects(base, selected_records, context.questions,
+                    question.id, current, required, cfg["followup_input_selection"].get("query_backend_fields", ()))
+            elif current is None or not confirmed_binding_unavailable(current):
+                raise StoreError("deep_returned_projection_unavailable", 422)
+    background_receipts = []
     # Retain cross-member/common/unknown-scope and all human material. The
     # current frozen questions usually cover the whole Case; no pretend filter.
     for row in selected_records:
@@ -502,6 +629,12 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
             continue
         if row.get("knowledge"):
             continue  # Restore prior dependencies first, then select optional knowledge.
+        if row["id"] in deferred_objects:
+            reg.omissions.append({"ref": row["ref"], "reason": "object_indexed_to_other_question"})
+            continue
+        if task_selection and question and row["block"] == "background_query" and row["ref"]["role"] == "execution_receipt":
+            background_receipts.append(row)
+            continue  # A retained source or returned business row determines whether its status belongs here.
         if (stage == "C6" and selected_analysis is not None
                 and cfg["followup_input_selection"].get("defer_prior_context") and selection.deferred_context(row, cfg)):
             # Keep the guarded row in reg.base_records for exact dependencies
@@ -515,14 +648,16 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         sid = reg.add(row["ref"], row["value"], row["alert_ids"], "base",
                       original=row.get("original_value"), business_block=row["block"], **scope_metadata(row))
         reg.base_ids[row["id"]] = sid
-    if task_selection and question:
-        projections = [r for r in projections if not r["content_json"].get("alert_ids")
-                       or allowed.intersection(map(str, r["content_json"]["alert_ids"]))]
-        options = [r for r in options if not r.get("alert_ids") or allowed.intersection(map(str, r["alert_ids"]))]
-        binding_map = {k: v for k, v in (binding_map or {}).items() if any(o["binding_id"] == k for o in options)}
     queries, query_missing = query_records(reg, material, projections, final=stage == "C6",
         excluded_fields=cfg["followup_input_selection"].get("query_backend_fields", ()) if task_selection else (),
         required_refs=required) if projections else ([], False)
+    if task_selection and question:
+        for fact in queries:
+            fact["question_relation"] = "direct" if fact["question_id"] == question.id else "explicit_reuse"
+            if fact["artifact_id"] == returned_projection_id:
+                fact["returned_this_iteration"] = True
+                if fact["state"] in {"skipped", "failed"} and not fact["receipt_source_id"]:
+                    query_missing = True
     material_source = None
     if stage == "C6" and enabled(boundary) and material is not None:
         material_artifact = next((aid for aid, row in artifacts.items() if row.get("content_json") == material), None)
@@ -570,16 +705,15 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
                           "plan" if is_plan else "comparison", original=original, **context_meta)
         required_missing |= bool(row.get("required") and visible is None)
     if stage == "C6":
-        for aid, row in artifacts.items():
-            payload = row.get("content_json") or {}
-            if payload.get("type") != "deep_summary" or not payload.get("answer"):
-                continue
+        for aid, (answer, sources, receipt_id) in deep_answers.items():
+            payload = artifacts[aid]["content_json"]
             q = next((q for q in context.questions if q.id == payload["question_id"]), None)
             if q is None:
                 raise StoreError("question_outside_frozen_scope", 422)
-            value = with_note(reg.rebind(payload["answer"], payload["source_map"], aid), payload)
+            value = with_note(reg.rebind(answer, sources, aid), payload)
             reg.add(reference("artifact", aid, "prior_analysis", "$.answer"),
-                    {"question_id": q.id, **value}, q.scope.alert_ids, "Deep", original=payload["answer"])
+                    {"question_id": q.id, **value}, q.scope.alert_ids, "Deep", original=payload["answer"],
+                    **({"deep_answer_receipt_id": receipt_id} if receipt_id else {}))
         for row in graphs:
             if (task_selection and row["entry"]["value"].get("relation") in
                     cfg["followup_input_selection"].get("graph_directory_relations", [])
@@ -588,6 +722,21 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
                 continue
             reg.add(row["source"]["ref"], row["entry"]["value"], row["source"]["alert_ids"], "graph", original=row["original"],
                     membership_basis=row["source"].get("membership_basis", "source_label"))
+    question_incidents, missing_incidents = [], []
+    if question:
+        for ref in declared:
+            if not incident_reference(ref):
+                continue
+            # The question names an exact registered source, never an arbitrary field of C1.
+            key = encoded(ref)
+            sid = (reg.resolve({"ref": ref, "alert_ids": []})
+                   if key in reg.base_records or key in reg.deferred_incidents else None)
+            if sid:
+                question_incidents.append(sid)
+            else:
+                missing_incidents.append(ref)
+                reg.omissions.append({"question_id": question.id, "ref": ref,
+                                      "reason": "question_incident_reference_unavailable"})
     reg.rebind_base(base)
     dependencies = {r["knowledge"]["identity"] for r in reg.rows if r.get("knowledge")}
     knowledge_scope = allowed
@@ -603,17 +752,27 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         knowledge_scope = {aid for members in knowledge_questions.values() for aid in members}
     elif question.id == "coverage":
         knowledge_scope = set()
-    selected, knowledge_omissions = knowledge.choose([r for r in selected_records if r.get("knowledge")],
-        stage, knowledge_scope, cfg["knowledge_selection"], dependencies=dependencies, excluded=_excluded_knowledge,
-        question_id=question.id if question else None, question_scopes=knowledge_questions)
+    candidates = [r for r in selected_records if r.get("knowledge")]
+    if deferred:
+        candidates.extend(deferred)
+        receipt_order = {row["ref"]["id"]: i for i, row in enumerate(ledger["records"])
+                         if row["block"] == "background_query" and row["ref"]["role"] == "execution_receipt"}
+        candidates.sort(key=lambda r: (receipt_order.get(r["ref"]["id"], len(receipt_order)), r["ref"]["id"],
+                                       int(r["ref"]["source_path"].split(".")[2])))
+    selected, knowledge_omissions = knowledge.choose(candidates, stage, knowledge_scope, cfg["knowledge_selection"],
+        dependencies=dependencies, excluded=_excluded_knowledge, question_id=question.id if question else None,
+        question_scopes=knowledge_questions)
     reg.omissions.extend(knowledge_omissions)
     for row in selected:
         if row["knowledge"]["identity"] in dependencies:
             continue
         reg.add(row["ref"], row["value"], row["alert_ids"], "base", original=row.get("original_value"),
                 business_block=row["block"], **scope_metadata(row))
+    if background_receipts:
+        reg.add_background_receipts(background_receipts)
     omissions = [r for r in reg.omissions if r["reason"] not in {
-        "outside_frozen_question_scope", "c6_prior_context_dependency_only"} or encoded(r["ref"]) not in reg.by_ref]
+        "outside_frozen_question_scope", "c6_prior_context_dependency_only", "object_indexed_to_other_question"
+    } or encoded(r["ref"]) not in reg.by_ref]
     metadata = copy.deepcopy(extra or {})
     comparison = metadata.get("comparison")
     fixed_policy = cfg.get("fixed_comparison")
@@ -638,6 +797,10 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
               "调查范围：" + render(scope, cfg)]
     if question:
         blocks.append("依据要求：" + "；".join(question.evidence_requirements))
+        if question_incidents:
+            blocks.append("本题引用的事件材料：" + "、".join(dict.fromkeys(question_incidents)))
+        if missing_incidents:
+            blocks.append(f"本题有 {len(missing_incidents)} 项事件材料引用待核。")
     else:
         blocks += ["[要复核的业务问题]", *[q.id + "：" + q.text for q in context.questions
                                         if not enabled(boundary) or q.id != "coverage"]]
@@ -648,6 +811,10 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     if ledger.get("presented_program_facts") and not (task_selection and question):
         blocks += ["[必要程序事实]", render(ledger["presented_program_facts"], cfg)]
     query_names = {row["artifact_id"]: row["tool_name"] for row in queries}
+    question_relations = {row["artifact_id"]: row["question_relation"] for row in queries if "question_relation" in row}
+    final_questions = {q.id for q in context.questions} if stage == "C6" else set()
+    query_questions = {row["artifact_id"]: row["question_id"] for row in queries
+                       if row["question_id"] in final_questions or row.get("question_relation") == "explicit_reuse"}
     tool_labels = {**profile.business["render"]["query_names"], **cfg["c3_input_selection"]["query_names"]}
     execution = metadata.get("followup_execution")
     if execution and not task_selection:
@@ -678,6 +845,8 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         blocks.append("[共同限制｜仅适用于所列来源]")
         blocks += [",".join(item["applies_to"]) + "：" + render({item["field"]: item["value"]}, cfg) for item in shared]
     groups, seen = [], {}
+    equivalent_paths = {}
+    group_identical_fields = boundary.get("deep_answer_format") or boundary.get("final_answer_format") == "statements_v1"
     for row in reg.rows:
         key = (row["ref"]["id"], tuple(row["query_record_identity"]), row["block"], row["ref"]["role"],
                tuple(row["alert_ids"]), digest(scope_metadata(row)), digest(row["value"])) if row.get("query_record_identity") else None
@@ -690,6 +859,12 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
             semantic = material_semantic(reg.base_records.get(encoded(row["ref"]), row), profile.business["render"], cfg)
         if row["ref"]["type"] == "alert_material" and semantic:
             key = ("material", row["ref"]["id"], row["ref"]["role"], tuple(row["alert_ids"]), semantic, digest(row["value"]))
+        same_field = None
+        if group_identical_fields and row["ref"]["type"] == "alert_material":
+            same_field = reg.base_records.get(encoded(row["ref"]), {}).get("identical_event_field")
+        if same_field:
+            key = ("identical_material_field", row["ref"]["id"], row["ref"]["role"], tuple(row["alert_ids"]),
+                   digest(scope_metadata(row)), tuple(row["ref"].get("row_keys", [])), same_field, digest(row["value"]))
         if task_selection and row.get("record_key") and not row["value"].get("conflict"):
             key = ("query_field", row["ref"]["id"], row["ref"]["role"], tuple(row["alert_ids"]),
                    digest(scope_metadata(row)), digest({k: v for k, v in row["value"].items() if k != "record_key"}))
@@ -698,28 +873,41 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
             seen[key]["ids"].append(row["id"])
             seen[key]["rows"].append(row)
             continue
-        group = {"row": row, "ids": [row["id"]], "rows": [row]}
+        group = {"row": row, "ids": [row["id"]], "rows": [row], "identical_event_field": same_field}
         groups.append(group)
         if key is not None:
             seen[key] = group
-    last = None
+    if question_relations:
+        groups.sort(key=lambda group: (group["row"]["ref"]["id"] != returned_projection_id,
+                                       group["row"]["ref"]["id"] not in question_relations))
+    sections = {}
     for group in groups:
         designated = [r for r in group["rows"] if r["id"] in comparison_ids]
         row = designated[0] if designated else group["row"]
-        original_members = row.get("original_scope", {}).get("alert_ids", row["alert_ids"])
+        original_scope = row.get("original_scope", {})
+        original_members = original_scope.get("alert_ids", row["alert_ids"])
         members = "、".join(boundary["member_aliases"].get(a, "案件外成员") for a in original_members) or "共同背景/范围不明"
         block = ("case_record" if row["ref"]["type"] == "artifact" and row["ref"]["source_path"] == "$.case"
                  else "query_receipt" if row["ref"]["role"] == "execution_receipt" else row["block"])
+        origin_question = query_questions.get(row["ref"]["id"]) if row["block"] in {"query", "query_receipt"} else None
+        relation = question_relations.get(row["ref"]["id"])
+        binding_only = row.get("membership_basis") == "query_binding_only"
+        scope_key = {**original_scope, "alert_ids": sorted(original_members)}
         scope_label = "原范围=" + members
         if "analyzed_alert_ids" in row:
+            scope_key.update(analyzed_alert_ids=row["analyzed_alert_ids"], case_alert_ids=row["alert_ids"])
             scope_label = incident_heading(row, lambda aid: boundary["member_aliases"].get(
                 aid, ledger.get("external_member_aliases", {}).get(aid, "案件外成员")))
-        heading = block, scope_label, row["ref"]["role"], row.get("membership_basis")
-        if heading != last:
+        just_returned = bool(relation and row["ref"]["id"] == returned_projection_id)
+        section_key = block, encoded(scope_key), row["ref"]["role"], origin_question, relation, binding_only, just_returned
+        if section_key not in sections:
             role = "" if task_selection and row["ref"]["role"] == "execution_receipt" else "｜" + row["ref"]["role"]
-            blocks.append(f"[{policy['labels'][block]}｜{scope_label}{role}"
-                          + ("｜仅查询绑定，非逐行归属" if row.get("membership_basis") == "query_binding_only" else "") + "]")
-            last = heading
+            heading = (f"[{policy['labels'][block]}｜{scope_label}{role}"
+                       + (f"｜补查发起问题={origin_question}" if origin_question else "")
+                       + ("｜本题补查" if relation == "direct" else "｜本题明确复用" if relation == "explicit_reuse" else "")
+                       + ("｜本轮新返回" if just_returned else "")
+                       + ("｜仅查询绑定，非逐行归属" if binding_only else "") + "]")
+            sections[section_key] = (heading, [])
         path = row["ref"]["source_path"] or ""
         caption = path.removeprefix("$.ocsf_json.").removeprefix("$.raw_json.") if row.get("business_block") == "material" else ""
         if row.get("context_label"):
@@ -730,6 +918,11 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         shown = ({k: v for k, v in row["value"].items() if k not in shared_omits.get(row["id"], set())}
                  if isinstance(row["value"], dict) else row["value"])
         citations = "[" + ",".join(group["ids"]) + "]"
+        if group["identical_event_field"] and len(group["rows"]) == 2:
+            first, second = group["rows"]
+            equivalent_paths[first["id"]] = second["ref"]["source_path"]
+            equivalent_paths[second["id"]] = first["ref"]["source_path"]
+            citations = "[" + " / ".join(group["ids"]) + "]"
         if designated:
             citations = "[" + ",".join(r["id"] for r in designated) + "]"
             background_ids = [sid for sid in group["ids"] if sid not in comparison_ids]
@@ -751,15 +944,34 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
             else:
                 shown = query_result_text(row["value"], tool_labels,
                                           tool_name=query_names.get(row["ref"]["id"]))
-        blocks.append(citations + " " + (provenance + " " if provenance else "")
-                      + (caption + "=" if caption else "") + render(shown, cfg)
-                      + ("（字段含义：" + meaning + "）" if meaning else ""))
+        display = (selection.render_deep_statements(shown, cfg)
+                   if block == "Deep" and "statements" in shown else render(shown, cfg))
+        line = (citations + " " + (provenance + " " if provenance else "")
+                + (caption + "=" if caption else "") + display
+                + ("（字段含义：" + meaning + "）" if meaning else ""))
         if row.get("prior_reference_resolution"):
             resolution = row["prior_reference_resolution"]
             if resolution["visible"]:
-                blocks[-1] += "；依据=" + render(resolution["visible"], cfg)
+                line += "；依据=" + render(resolution["visible"], cfg)
             if resolution["unavailable_count"]:
-                blocks[-1] += f"；{resolution['unavailable_count']}条原依据当前不可见"
+                line += f"；{resolution['unavailable_count']}条原依据当前不可见"
+        sections[section_key][1].append((group["ids"], line))
+    partitions, lines = [], []
+    for heading, entries in sections.values():
+        h = len(partitions)
+        partitions.append({"kind": "heading"})
+        lines.append(heading)
+        for source_ids, line in entries:
+            partitions.append({"kind": "source", "heading": h, "ids": source_ids})
+            lines.append(line)
+    activity = ledger.get("activity_projection") if stage == "C6" else None
+    if activity:
+        protected = [*declared, *required, *case_activity_projection.protected_fields(ledger["records"])]
+        partitions, lines, shared_ids = case_activity_projection.share_fields(
+            activity, partitions, lines, reg.rows, boundary["member_aliases"], protected=protected)
+    header_length = len(blocks)
+    blocks.extend(lines)
+    presented_groups = [part["ids"] for part in partitions if part["kind"] == "source"]
     # Keep the original receipts and source IDs; this is a direct field projection,
     # not a model summary or a reconstruction from prior analysis prose.
     background = [{"source_id": row["id"], **{k: row["value"][k] for k in
@@ -792,14 +1004,7 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
                                    for aid in context.alerts},
                 "material_source_ids": [material_source] if material_source else [],
                 "execution_states": dict(Counter(row["state"] for row in (execution or {}).get("routes", [])))}
-    routing_instruction = boundary.get("followup_routing", {}).get(stage, "")
-    from .business_verdict import CASE_RULE
-    from .severity_opinion import PROMPT as RISK_PROMPT
-    messages = [{"role": "system", "content": policy[stage] + "\n" + policy["common"] + "\n" + routing_instruction
-                + ("\n" + RISK_PROMPT if stage == "C6" else "")
-                + ("\n" + CASE_RULE if stage == "C6" else "")
-                + ("\n" + cfg["program_output"]["instruction"] if stage == "C6" else "")
-                + ("\n" + cfg["citation_instruction"] if stage == "C6" else "")},
+    messages = [{"role": "system", "content": followup_instructions(stage, boundary, cfg)},
                 {"role": "user", "content": "\n".join(blocks)}]
     presentation = None
     if stage == "Deep":
@@ -809,8 +1014,17 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         if task_selection and not options:
             presentation["text"] = cfg["followup_input_selection"]["no_tools_text"]
         messages.append({"role": "user", "content": presentation["text"]})
+    if stage == "C6":
+        from .case_successor_view import add_reference
+        from .investigation_reply_context import add_case_replies
+        add_case_replies(context, messages, boundary, draft_limit(), stage=stage)
+        add_reference(context, messages, boundary, draft_limit(), stage=stage)
     sources = {r["id"]: {"ref": r["ref"], "alert_ids": r["alert_ids"], "visible_value_sha256": digest(r["value"]),
                             **scope_metadata(r), **{k: r[k] for k in ("record_key",) if k in r}} for r in reg.rows}
+    citation_scopes = (knowledge.final_citation_scopes(reg.rows, cfg["knowledge_selection"], knowledge_questions,
+                                                       business_question_scopes(context.questions)) if stage == "C6" else {})
+    for alias, path in equivalent_paths.items():
+        sources[alias]["equivalent_material_path"] = path
     coverage = copy.deepcopy(base["coverage"])
     for aid, row in coverage.items():
         row["included"] = sum(aid in r["alert_ids"] for r in reg.rows)
@@ -819,22 +1033,45 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
                 and r["knowledge"]["identity"] not in dependencies]
     if why and optional:
         return build(stage, context, base, artifacts, previous=previous, prior_id=prior_id, question_id=question_id,
-            material=material, projections=projections, options=options, binding_map=binding_map, extra=extra,
-            lead=lead, graphs=graphs, _excluded_knowledge=(*_excluded_knowledge, optional[-1]))
+            material=material, projections=projections, reused_projections=reused_projections,
+            options=options, binding_map=binding_map, extra=extra,
+            lead=lead, graphs=graphs, returned_projection_id=returned_projection_id,
+            _excluded_knowledge=(*_excluded_knowledge, optional[-1]))
     if any(blocked_message(m["content"]) for m in messages):
         why = "case_followup_input_guard"
-    if not base["ready"]:
+    if not base["ready"] and not (activity and base.get("case_group_trigger")):
         why = base["reason"]
     if required_missing:
         why = "required_followup_input_unavailable"
     if query_missing:
         why = "required_query_evidence_unavailable"
+    group = {}
+    if activity:
+        from .case_group_plan import capacity_only
+        if (why in {"case_followup_input_exceeds_prepared_limit", "case_followup_input_guard"}
+                and (trigger := capacity_only(messages, stage))):
+            group["case_group_trigger"] = trigger
+        if not why or group:
+            header = "\n".join(blocks[:header_length])
+            prefix = "\n".join(blocks[:header_length + len(lines)])
+            footer = messages[1]["content"][len(prefix):].removeprefix("\n")
+            group["case_group_data"] = {"records": reg.rows, "activity": activity, "messages": messages,
+                "required": [*declared, *required],
+                "passages": [({"kind": "common"}, header), *zip(partitions, lines, strict=True),
+                             ({"kind": "common"}, footer)]}
     return {"schema_version": SCHEMA, "ready": why is None, "reason": why, "messages": messages if why is None else [],
+        **group,
+        **({"stream_c6_chat": True} if stage == "C6" and policy.get("stream_c6_chat") else {}),
         "source_map": sources, "coverage": coverage, "omissions": omissions,
         "case_boundary": {**boundary, "stage": stage, "question_id": question_id},
         "followup_boundary": {"version": policy["version"], "records": reg.rows, "dependencies": reg.dependencies,
+                              **({"activity_projection": {"fingerprint": activity["fingerprint"],
+                                                          "shared_fields": shared_ids}} if activity else {}),
+                              **({"knowledge_citation_scopes": citation_scopes} if citation_scopes else {}),
+                              **({"query_field_labels": query_field_labels(reg.rows, profile.config)}
+                                 if stage == "C6" and boundary.get("final_answer_format") == "statements_v1" else {}),
                               "query_facts": queries, "background_status": background, "program_metadata": metadata,
-                              "presentation": {"groups": [g["ids"] for g in groups], "shared_fields": shared, "ledger": presentation}},
+                              "presentation": {"groups": presented_groups, "shared_fields": shared, "ledger": presentation}},
         "binding_map": binding_map or {}, "tool_presentation": presentation,
         "source_states": base.get("source_state_ledger", []), "program_facts": ledger.get("program_facts"),
         "bytes": len(encoded(messages))}

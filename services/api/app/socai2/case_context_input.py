@@ -19,6 +19,15 @@ def kind(ref):
     return "current_assessment" if path == ["$", "current_assessment"] else None
 
 
+def assessment_omissions(value):
+    """Older input profiles predate the two nullable assessment columns."""
+    yield "previous_assessment_id", "context_field_not_needed_for_model_task"
+    if value.get("human_verdict") in (None, ""):
+        yield "human_verdict", "empty_context_optional"
+    elif value.get("origin") != "human":
+        yield "human_verdict", "assessment_origin_mismatch"
+
+
 def select(ref, value, config, omissions):
     category = kind(ref)
     if category is None or not isinstance(value, dict):
@@ -35,6 +44,9 @@ def select(ref, value, config, omissions):
     for key in rule["empty"]:
         if result.get(key) is None or result.get(key) == "":
             remove(key, "empty_context_optional")
+    if category == "current_assessment":
+        for key, reason in assessment_omissions(value):
+            remove(key, reason)
     if category == "prior_result" and (value.get("validation_state", "accepted") != "accepted"
             or value.get("conclusion_state") == "unavailable" or not value.get("conclusion")):
         remove("conclusion", "no_accepted_historical_conclusion")

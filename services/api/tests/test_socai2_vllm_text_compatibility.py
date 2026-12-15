@@ -67,7 +67,7 @@ def test_layout_limit_policy_accepts_legacy_profiles_and_validates_explicit_sett
     config = ROOT / "deploy/local-investigation/investigation-policy-case-v1.toml"
     values = tomllib.loads(config.read_text())["model"]
     policy = ModelPolicy.parse(values)
-    assert policy.incident_max_structure_whitespace == 8 and policy.output_tokens["I"] == 8192
+    assert policy.incident_max_structure_whitespace == 8 and policy.output_tokens["I"] == 12288
     legacy = {key: value for key, value in values.items() if key != "incident_max_structure_whitespace"}
     assert ModelPolicy.parse(legacy).incident_max_structure_whitespace is None
     assert ModelPolicy.parse({**values, "incident_max_structure_whitespace": 0}).incident_max_structure_whitespace == 0

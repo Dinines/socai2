@@ -111,22 +111,42 @@ async def explicit_run_sources(store, case_row):
                     continue
                 link(kind, identity, "task_revision", row["id"], row["task_id"])
 
-    relation_by_run = defaultdict(set)
-    for kind, table, run_column, filters in (
-        ("result", RES, RES.c.source_run_id, (RES.c.case_id == case_id,)),
-        ("artifact", F, F.c.run_id, (or_(F.c.case_id == case_id, F.c.case_id.is_(None)),
-                                   F.c.case_id.is_not_distinct_from(R.c.case_id),
-                                   F.c.alert_id.is_not_distinct_from(R.c.alert_id),
-                                   F.c.incident_id.is_not_distinct_from(R.c.incident_id))),
-    ):
-        identities = [identity for target, identity in targets if target == kind]
-        if not identities:
-            continue
-        statement = select(table.c.id, run_column).join(R, and_(
-            R.c.id == run_column, R.c.tenant_id == table.c.tenant_id,
-        )).where(*store.where(table, table.c.id.in_(identities), *filters))
+    # The evidence index can prove a relation to a different artifact's Run.
+    # Resolve both ends from the saved rows; a Case-owned index may have no Run.
+    artifact_ids = {identity for kind, identity in targets if kind == "artifact"}
+    artifact_ids.update(identity for refs in targets.values() for kind, identity, _ in refs if kind == "artifact")
+    artifact_owners, target_runs = {}, {}
+    if artifact_ids:
+        aligned_run = and_(R.c.id == F.c.run_id, R.c.tenant_id == F.c.tenant_id,
+                           F.c.case_id.is_not_distinct_from(R.c.case_id),
+                           F.c.alert_id.is_not_distinct_from(R.c.alert_id),
+                           F.c.incident_id.is_not_distinct_from(R.c.incident_id))
+        statement = select(F.c.id, F.c.run_id, F.c.case_id, F.c.alert_id, F.c.incident_id).select_from(
+            F.outerjoin(R, aligned_run),
+        ).where(*store.where(F, F.c.id.in_(artifact_ids), or_(F.c.case_id == case_id, F.c.case_id.is_(None)),
+                             or_(R.c.id.is_not(None), and_(F.c.run_id.is_(None), F.c.case_id == case_id))))
+        for row in (await store.db.execute(statement)).mappings():
+            owner = subject(row)
+            artifact_owners[row["id"]] = (owner["subject_type"], owner["subject_id"], row["run_id"])
+            if row["run_id"] is not None:
+                target_runs["artifact", row["id"]] = row["run_id"]
+
+    result_ids = [identity for kind, identity in targets if kind == "result"]
+    if result_ids:
+        statement = select(RES.c.id, RES.c.source_run_id).join(R, and_(
+            R.c.id == RES.c.source_run_id, R.c.tenant_id == RES.c.tenant_id,
+        )).where(*store.where(RES, RES.c.case_id == case_id, RES.c.id.in_(result_ids)))
         for identity, run_id in (await store.db.execute(statement)).all():
-            relation_by_run[run_id].update(targets[kind, identity])
+            target_runs["result", identity] = run_id
+
+    relation_by_run = defaultdict(set)
+    for target, sources in targets.items():
+        if target not in target_runs:
+            continue
+        for kind, identity, task_id in sources:
+            owner = artifact_owners.get(identity) if kind == "artifact" else None
+            if kind != "artifact" or owner is not None:
+                relation_by_run[target_runs[target]].add((kind, identity, task_id, owner))
     return relation_by_run
 
 
@@ -260,17 +280,18 @@ class StoryRelations:
             run_id = row["id"]
             proofs = []
             if row["case_id"] == self.case_id and row["kind"] == "baseline":
-                proofs.append(("case_owned", "case", self.case_id, None))
-            proofs.extend(("saved_result", "result", result["id"], None) for result in results[run_id]
+                proofs.append(("case_owned", "case", self.case_id, None, None))
+            proofs.extend(("saved_result", "result", result["id"], None, None) for result in results[run_id]
                           if result["result_type"] == "case_result" and row["case_id"] == self.case_id)
             proofs.extend(("explicit_reference", *source) for source in self.proofs.get(run_id, ()))
             if row["overlap"]:
-                proofs.append(("frozen_member_overlap", "run", run_id, None))
+                proofs.append(("frozen_member_overlap", "run", run_id, None, None))
             refs[run_id] = {
                 "run_id": run_id, **subject(row), "run_kind": row["kind"], "title": row["title"],
                 "state": row["state"], "delivery_state": row["delivery_state"], "requested_at": row["requested_at"],
                 "result_refs": results[run_id],
-                "relations": [{"kind": kind, "source_type": source, "source_id": identity, "task_id": task_id}
-                              for kind, source, identity, task_id in sorted(set(proofs))],
+                "relations": [{"kind": kind, "source_type": source, "source_id": identity, "task_id": task_id,
+                               "_artifact_owner": owner}
+                              for kind, source, identity, task_id, owner in sorted(set(proofs))],
             }
         return refs

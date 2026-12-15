@@ -1,15 +1,31 @@
 """Generic alias-grammar fix plus unmodified, completed live I answers."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 from app.socai2 import incident_model_boundary, incident_output_adapter, runtime_policy
 from app.socai2.answer_validation import Checks
-from app.socai2.baseline_store import StoreError
+from app.socai2.baseline_store import StoreError, digest, encoded
+from app.socai2.case_followup_input import path_value
 
 ROOT = Path(__file__).resolve().parents[3]
 BATCH = ROOT / 'docs/operations/evidence/incident-integration-validation-20261108-01'
+
+
+def frozen_names(source, source_map):
+    """The literal-name exception may use only values visible in the old request."""
+    materials = {m["material"]["id"]: m["material"] for m in source["members"] if m["material"]}
+    for sid, binding in source_map.items():
+        ref = binding["ref"]
+        path = ref["source_path"]
+        if not path.endswith((".name", ".hostname", ".username", ".user_name", ".host_name")):
+            continue
+        assert ref["type"] == "alert_material"
+        value = path_value(materials[ref["id"]], path)
+        assert digest(value) == binding["visible_value_sha256"]
+        yield {"id": sid, "field": path, "role": ref["role"], "alert_ids": binding["alert_ids"], "value": value}
 
 
 def recorded(key, monkeypatch, *, original=False):
@@ -17,19 +33,50 @@ def recorded(key, monkeypatch, *, original=False):
     monkeypatch.setattr(runtime_policy, 'active_policy', lambda: policy)
     data = json.loads((BATCH / 'readback' / key / 'database.json').read_text())
     run = data['runs'][0]
-    source = next(a['content_json'] for a in data['artifacts'] if a['id'] == run['input_artifact_id'])
-    request = next(a['content_json'] for a in data['artifacts'] if a['kind'] == 'model_request')
-    response = next(a['content_json'] for a in data['artifacts'] if a['kind'] == 'model_response')
-    profile = policy.incident_io
-    if original:
-        import hashlib
-        raw = (BATCH / 'frozen-incident-profile.json').read_bytes()
-        profile = runtime_policy.IncidentProfile(profile.version, hashlib.sha256(raw).hexdigest(), raw)
-    messages, _, _, prepared = incident_model_boundary.build(source, run['input_artifact_id'], profile,
-        execution_time=run['started_at'])
+    def body(row):
+        assert row["run_id"] == run["id"]
+        assert row["sha256"] == digest(row["content_json"])
+        assert row["size_bytes"] == len(encoded(row["content_json"]))
+        return row["content_json"]
+
+    source = body(next(a for a in data["artifacts"] if a["id"] == run["input_artifact_id"]))
+    request_row = next(a for a in data["artifacts"] if a["kind"] == "model_request")
+    request = body(request_row)
+    response = body(next(a for a in data["artifacts"] if a["kind"] == "model_response"))
+
+    # A historical answer is bound to its sent request, never to today's renderer.
+    intent = json.loads((BATCH / "calls" / key / "model-intent.json").read_text())
+    messages = intent["body"]["messages"]
+    assert intent["body"] == request["body"]
+    api = json.loads((BATCH / "readback" / key / "api-responses.json").read_text())
+    frozen, = [r["body"]["content_json"] for r in api if r["status"] == 200
+               and isinstance(r["body"], dict) and r["body"].get("metadata", {}).get("id") == request_row["id"]]
+    assert frozen == request
+    raw = (BATCH / "frozen-incident-profile.json").read_bytes()
+    boundary = frozen["incident_boundary"]
+    assert hashlib.sha256(raw).hexdigest() == boundary["profile_sha256"]
+    profile = json.loads(raw)
+    aliases = {member["alert"]["id"]: profile["render"]["member_prefix"] + str(i)
+               for i, member in enumerate(source["members"], 1)}
+    assert set(aliases) == {m["alert_id"] for m in frozen["member_coverage"]}
+    validation = (profile if original else policy.incident_io.config).get(
+        "output_validation", {"prose_alias_format": "legacy_v1"})
+    prepared = {
+        "source_map": frozen["source_map"], "member_aliases": aliases,
+        "boundary": {**boundary, "output_validation": validation},
+        "data": {"members": frozen["member_coverage"], "omissions": frozen["input_omissions"],
+                 "view_limitations": frozen["view_limitations"], "citations": "structured_v3",
+                 "items": list(frozen_names(source, frozen["source_map"])), **validation},
+    }
     assert messages == request['body']['messages']  # No prompt or input changes to make a replay pass.
     assert prepared['source_map'] == request['source_map']
     assert prepared['member_aliases'] == request['incident_boundary']['member_aliases']
+    if not original:
+        # Check the deployed alias policy separately from the immutable replay.
+        _, _, _, current = incident_model_boundary.build(source, run["input_artifact_id"], policy.incident_io,
+                                                         execution_time=run["started_at"])
+        assert current["member_aliases"] == aliases
+        assert current["boundary"]["output_validation"] == validation
     return prepared, response['raw']['choices'][0]['message']['content'], response['validation_error']
 
 

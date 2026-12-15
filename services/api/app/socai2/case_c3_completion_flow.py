@@ -1,12 +1,15 @@
 """C3 unit delivery and at most one supplement, on the existing Run and budget."""
 import copy
+from functools import partial
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from . import case_c3_completion as completion
 from . import case_c3_delivery as units
+from . import case_output_adapter
 from .baseline_analysis_contract import AnalysisRejected
+from .baseline_capacity import CAPACITY_FAILURES
 from .baseline_context import reference
 from .baseline_enrichment import S, error
 from .baseline_execution_schema import compact_execution_wire
@@ -89,7 +92,9 @@ async def complete_sections(service, tenant, case_id, run_id, stage_id, prepared
         "initial_invalid_units": copy.deepcopy(received["invalid_units"]),
         "state": "not_needed", "attempts": 0, "missing_fields": missing}
     if missing:
-        if policy["max_attempts"] == 0:
+        if prepared.get("case_group_result"):
+            record.update(state="skipped", reason="case_group_synthesis_not_supplemented")
+        elif policy["max_attempts"] == 0:
             record.update(state="disabled", reason="c3_supplement_disabled")
         elif request is None or "unit_delivery" not in prepared or first["state"] == "unknown":
             record.update(state="skipped", reason=reason or "initial_response_not_admitted")
@@ -102,11 +107,14 @@ async def complete_sections(service, tenant, case_id, run_id, stage_id, prepared
                         [reference("artifact", response_id, "execution_receipt")])
                 extra["section_completion"]["plan_artifact_id"] = str(plan_id)
                 extra["input_artifact_ids"].append(str(plan_id))
+                offered = extra["binding_map"]
+                supplement_format = (case_output_adapter.output_format(extra, context, offered)
+                                     if "c3_passages" in request["case_boundary"] else fmt)
                 _, failure, second_id, second_response = await steps.call(
                     tenant, case_id, run_id, stage_id, "C3", extra, gateway,
-                    units.parser(extra, context, bindings, prefix="$.supplement", prior_analysis=received["analysis"]),
-                    output_format=completion.unit_format(fmt, received, missing),
-                    wire_transform=compact_execution_wire, allow_correction=False)
+                    units.parser(extra, context, offered, prefix="$.supplement", prior_analysis=received["analysis"]),
+                    output_format=completion.unit_format(supplement_format, received, missing),
+                    wire_transform=partial(compact_execution_wire, reachable_only=True), allow_correction=False)
                 record.update(attempts=int(second_id is not None), reason=failure,
                     supplement_response_artifact_id=str(second_response) if second_response else None)
                 second, more, _ = await originals_for(service, steps, tenant, case_id, run_id, second_id, second_response)
@@ -115,7 +123,8 @@ async def complete_sections(service, tenant, case_id, run_id, stage_id, prepared
                 originals.update(more)
                 supplement = extra.get("unit_delivery")
                 if supplement is not None:
-                    received = units.combine(received, supplement, missing, prepared, context, bindings)
+                    received = units.combine(received, supplement, missing, prepared, context, bindings,
+                                             supplement_prepared=extra)
                     record.update(state="completed" if received["delivery"]["state"] == "complete" else "incomplete",
                         supplement_delivery=copy.deepcopy(supplement["delivery"]))
                 else:
@@ -154,4 +163,8 @@ async def complete_sections(service, tenant, case_id, run_id, stage_id, prepared
     prepared["citation_review"].update(received["quality"])
     prepared["citation_review"]["stage_delivery_artifact_id"] = str(identity)
     analysis = units.RetainedAnalysis(received["analysis"]) if received["retained_units"] else None
-    return analysis, None, model_id, identity
+    # Only the initial, unsent request can stop this stage for capacity.
+    # A skipped supplement leaves previously received units available to C6.
+    stage_reason = reason if prepared.get("case_group_result") or (
+        model_id is None and reason in CAPACITY_FAILURES) else None
+    return analysis, stage_reason, model_id, identity

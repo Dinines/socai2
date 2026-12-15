@@ -219,13 +219,15 @@ class Reader:
             start = self.pos
             result[key] = self.value((*path, key))
             selected = (*path, key)
-            if selected in self.targets:
+            if selected in self.arrays and not isinstance(result[key], list):
+                self.invalid.append({"path": unit_path(selected), "reason_code": "container_type_invalid"})
+            elif selected in self.targets:
                 label = unit_path(selected)
                 if not self.rejected(label):
                     if not any(root.startswith((label + "[", label + ".")) for root in self.rejected_paths):
                         self.values[label], self.spans[label] = result[key], [start, self.pos]
                     self.closed_sections.append(label)
-                if selected in self.fields or not isinstance(result[key], list):
+                if selected in self.fields:
                     self.emit(selected, result[key], start, str(key))
             elif any(target[:len(selected)] == selected for target in self.targets):
                 if not isinstance(result[key], dict):
@@ -267,9 +269,12 @@ def read_units(content, *, fields, arrays):
         reasons.append(reason)
         reader.invalid.append({"path": unit_path(reader.affected_branch()), "reason_code": reason})
         complete = False
+    invalid_containers = {item["path"] for item in reader.invalid if item["reason_code"] == "container_type_invalid"}
     for target in (*fields, *arrays):
         key = unit_path(target)
-        if key not in reader.closed_sections and not any(u["path"].startswith(key) for u in missing):
+        if key in reader.closed_sections or key in invalid_containers:
+            continue
+        if not any(u["path"].startswith(key) for u in missing):
             missing.append({"path": key, "reason_code": "section_not_complete"})
     reasons = list(dict.fromkeys([*reasons, *(item["reason_code"] for item in reader.invalid)]))
     return {"units": reader.units, "closed_sections": reader.closed_sections, "missing_units": missing,

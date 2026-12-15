@@ -2,6 +2,9 @@
 import copy
 from collections import Counter
 
+from app._vendor.llm_contract_rules import _MAX_MESSAGE_CHARS
+from app.services.llm_safety import classify_message
+
 from .alert_basic_contract import raw_field_role, retain_omission_details
 from .baseline_context import reference
 from .baseline_enrichment import citation_roles
@@ -9,6 +12,11 @@ from .baseline_model_view import blocked, draft_limit
 from .baseline_store import StoreError, digest, encoded
 from .incident_input_text import prepare
 from .incident_query_receipts import receipts
+from .material_model_boundary import (
+    owned_raw_alert,
+    select_material,
+    visible_material_items,
+)
 from .model_input_view import LIMITATIONS, source_prefix
 from .program_facts import query_statuses, stage_facts
 
@@ -39,6 +47,8 @@ def query_items(aid, row, cfg):
     args = body.get("actual_args") or {}
     projection = {k: copy.deepcopy(body[k]) for k in cfg["query_receipt_fields"] if k in body}
     projection.update(outcome=fact["outcome"], statement=fact["statement"])
+    if body.get("query_scope_complete") is False:
+        projection["query_scope_complete"] = False
     projection["scope"] = {k: v for k, v in args.get("scope", {}).items() if k not in cfg["query_scope_backend_fields"]}
     parameters = args.get("parameters") or {}
     projection["selectors"] = [{k: v for k, v in selector.items() if k not in cfg["query_selector_backend_fields"]}
@@ -47,7 +57,8 @@ def query_items(aid, row, cfg):
         projection["source_scope"] = parameters["source_scope"]
     if "limit" in args:
         projection["limit"] = args["limit"]
-    projection["other_parameters"] = {k: v for k, v in parameters.items() if k not in {"selectors", "source_scope"}}
+    projection["other_parameters"] = {k: v for k, v in parameters.items()
+                                      if k not in {"selectors", "source_scope", "knowledge_query_plan"}}
     yield reference("artifact", row["id"], "execution_receipt"), projection, projection, [aid]
     for path, role in citation_roles(body).items():
         cursor = body
@@ -92,7 +103,8 @@ def query_record_identity(body, path):
     return str(row["record_id"]), digest(record), ".".join(parts[3:])
 
 
-def build(source, input_id, profile, *, execution_time=None):
+def project(source, input_id, profile, *, execution_time=None):
+    """Construct the full business projection before indivisible request admission."""
     if len(source["members"]) > source.get("input_selection", {}).get("limit", 200):
         raise StoreError("incident_member_directory_too_large", 422)
     validation = source.get("triage_validation")
@@ -139,10 +151,14 @@ def build(source, input_id, profile, *, execution_time=None):
         "omissions": {}, "view_limitations": LIMITATIONS, "citations": "structured_v3",
         "prose_alias_format": cfg.get("output_validation", {}).get("prose_alias_format", "legacy_v1"),
         "program_facts": stage_facts(source, input_id, execution_time)}
-    envelope = cfg["render"]["raw_alert_envelope"]
-    data["raw_alert_envelopes"] = [m["alert"]["id"] for m in source["members"]
-        if isinstance((m.get("material") or {}).get("raw_json"), dict)
-        and all(type(m["material"]["raw_json"].get(k)).__name__ == typ for k, typ in envelope["required_fields"].items())]
+    material_omissions, material_views = [], {}
+    data["raw_alert_envelopes"] = []
+    for member in source["members"]:
+        material = member.get("material")
+        if material and material["material_state"] == "complete":
+            material_views[material["id"]] = select_material(material, cfg["render"], material_omissions)
+            if owned_raw_alert(material, cfg["render"]):
+                data["raw_alert_envelopes"].append(member["alert"]["id"])
     # Preserve explicitly cited history even when it is only catalog context.
     # Old source numbers inside prose are not resolvable evidence references.
     data["required_history_rows"] = []
@@ -178,6 +194,7 @@ def build(source, input_id, profile, *, execution_time=None):
     for aid, member in coverage.items():
         member["queries_available"] = any(item["alert_ids"] == [aid] and item["role"] == "execution_receipt"
                                            for item in data["items"])
+    data["items"] = visible_material_items(data["items"], source_map, material_views)
     prepared = prepare(data, source_map, cfg)
     for item in prepared["source_map"].values():
         for aid in item["alert_ids"]:
@@ -197,14 +214,55 @@ def build(source, input_id, profile, *, execution_time=None):
     prepared["boundary"] = {"version": profile.version, "profile_sha256": profile.sha256,
         "output_validation": {"prose_alias_format": data["prose_alias_format"]},
         "render_revision": cfg["render"]["revision"], "member_aliases": prepared["member_aliases"],
-        "structural_omissions": structural, "full_source": reference("artifact", input_id, "execution_receipt")}
+        "structural_omissions": material_omissions + structural, "full_source": reference("artifact", input_id, "execution_receipt")}
     from .business_verdict import INCIDENT_RULE
     from .severity_opinion import PROMPT, VERSION
     prepared["severity_opinion_version"] = VERSION
     messages = [{"role": "system", "content": cfg["system_prompt"] + PROMPT + INCIDENT_RULE},
                 {"role": "user", "content": prepared["user"]}]
-    if not prepared["source_map"] or blocked(messages):
-        raise StoreError("incident_model_view_unavailable", 422)
-    if len(encoded(messages)) > draft_limit():
-        raise StoreError("incident_required_input_view_size", 422)
     return messages, prepared["source_map"], data, prepared
+
+
+def message_capacity(messages, source_map):
+    """Distinguish a protected message from a capacity-only rejection.
+
+    The original guard checks encoded containers as well as leaf values. A long
+    container masks other classifications, so inspect its content before allowing
+    planning. Every final request must still pass the unmodified guard.
+    """
+    if not source_map or not messages:
+        raise StoreError("incident_model_view_unavailable", 422)
+    wire = encoded(messages)
+    if blocked(messages):
+        if len(wire.decode()) <= _MAX_MESSAGE_CHARS:
+            raise StoreError("incident_model_view_unavailable", 422)
+        for message in messages:
+            if (not isinstance(message, dict) or set(message) != {"role", "content"}
+                    or message["role"] not in ("system", "user")
+                    or not isinstance(message["content"], str)):
+                raise StoreError("incident_model_view_unavailable", 422)
+            value = message["content"]
+            if len(encoded(message).decode()) <= _MAX_MESSAGE_CHARS and blocked(message):
+                raise StoreError("incident_model_view_unavailable", 422)
+            for text in (value, encoded(value).decode()):
+                if len(text) <= _MAX_MESSAGE_CHARS and classify_message(text):
+                    raise StoreError("incident_model_view_unavailable", 422)
+                if any(classify_message(text[i:i + 4000]) for i in range(0, len(text), 3500)):
+                    raise StoreError("incident_model_view_unavailable", 422)
+        return "incident_message_too_large"
+    if len(wire) > draft_limit():
+        return "incident_required_input_view_size"
+    return None
+
+
+def build(source, input_id, profile, *, execution_time=None):
+    projected = project(source, input_id, profile, execution_time=execution_time)
+    reason = message_capacity(projected[0], projected[1])
+    if reason:
+        # Preserve the public single-request error while exposing a checked
+        # capacity reason internally. No second read or re-numbering of sources.
+        error = StoreError("incident_model_view_unavailable" if reason == "incident_message_too_large" else reason, 422)
+        error.capacity_reason = reason
+        error.projected = projected
+        raise error
+    return projected

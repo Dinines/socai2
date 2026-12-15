@@ -10,12 +10,27 @@ from app.socai2.baseline_store import digest, encoded
 from app.socai2.case_data_contracts import KIND as EVIDENCE_INDEX_KIND
 from app.socai2.case_data_contracts import SCHEMA as EVIDENCE_INDEX_SCHEMA
 from httpx import ASGITransport, AsyncClient
-from investigation_http.adapters.case_story import CaseStoryBackend
+from investigation_http.adapters.case_story import CaseStoryBackend, investigation_urls
 from investigation_http.adapters.identity import BusinessContext
 from investigation_http.dependencies import story_service
 from investigation_http.main import app
 from sqlalchemy import insert, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
+
+
+def test_proof_artifact_links_use_source_ownership():
+    case_id, related_run, source_run, run_artifact, direct_artifact = (uuid4() for _ in range(5))
+    ref = {"subject_type": "case", "subject_id": case_id, "run_id": related_run, "result_refs": [],
+           "relations": [{"kind": "explicit_reference", "source_type": "artifact", "source_id": artifact,
+                          "task_id": None, "_artifact_owner": ("case", case_id, owner_run)}
+                         for artifact, owner_run in [(run_artifact, source_run), (direct_artifact, None)]]}
+    card = investigation_urls(ref, case_id)
+    case_path = f"/api/v1/socai2/cases/{case_id}"
+    assert card["detail_url"] == f"{case_path}/runs/{related_run}"
+    linked, direct = card["relations"]
+    assert linked["source_url"] == f"{case_path}/runs/{source_run}/artifacts/{run_artifact}"
+    assert direct["source_url"] == f"{case_path}/artifacts/{direct_artifact}"
+    assert all(set(row) == {"kind", "source_type", "source_id", "source_url"} for row in card["relations"])
 
 
 async def add(store, model, *, id=None, **values):
