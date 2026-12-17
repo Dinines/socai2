@@ -8,10 +8,12 @@
 
 **事件综合 V5 修订 3 部署到 21** · [实施与验收](investigation_interfaces/implementation-plan.md#事件综合-v5-修订-3-部署到-21) · [本批结果](../../../docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)
 
-- [ ] 00、09 · 核新旧协议、范围与独立验收，提交候选，保留未提交工作和回退版本。
-- [ ] 07 · 核对 21 调查 HTTP 服务、调度器、加载的修订与非计费验证。
-- [ ] 08 · 仅一件合成小案，检查 Kafka 增量、分诊、事件、升级、首次调查、记忆及读取。
-- [ ] 00 · 核验实测边界与交接，核对 main、V1.1 及 SpiritHub 的 server 引用。
+- [x] 00、09 · 核新旧协议、范围与独立验收，提交候选，保留未提交工作和回退版本。
+- [x] 07 · 核对 21 调查 HTTP 服务、调度器、加载的修订与非计费验证。
+- [x] 08 · 仅一件合成小案，检查 Kafka 增量、分诊、事件、升级、首次调查、记忆及读取。
+- [x] 00 · 核验[实测边界与交接](../../../docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)，分开记录 21 真实单案、隔离分批检验与尚未验证的真实大案。
+
+远端核对随本批提交执行，以快进后 main、V1.1 与 SpiritHub 的 server 引用三方读回为准。
 
 **事件综合 V5** · [分工、合同与验收](investigation_interfaces/incident-synthesis-v5.md) · [实施次序](investigation_interfaces/implementation-plan.md#事件综合-v5-实施次序)
 

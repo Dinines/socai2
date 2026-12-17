@@ -1,16 +1,18 @@
 # 调查 V2 与记忆模块待跟进事项
 
-2026-12-16 · [当前进度](../../PROGRESS.md) · [产品和服务交接](../../FRONTEND_BACKEND_HANDOFF.md) · [原变更任务](../../openspec/changes/complete-socai2-investigation-chain/tasks.md#当前范围与顺序) · [问题原记录](current-issues.md)
+2026-12-17 · [当前进度](../../PROGRESS.md) · [产品和服务交接](../../FRONTEND_BACKEND_HANDOFF.md) · [原变更任务](../../openspec/changes/complete-socai2-investigation-chain/tasks.md#当前范围与顺序) · [问题原记录](current-issues.md)
 
-**本次交付按[发布步骤](../../openspec/changes/complete-socai2-investigation-chain/design.md#调查-v2-完整版本交付到-21)执行。** [远端引用与正式包](../operations/evidence/investigation-v2-release-21-20261215-01/receipt.md)已核对。21 原生、平台与 Web 已切换，旧案与实际桥接读回通过。隧道登录页和用户登录后的同案页面只读核验通过，War Room 现场办理写入待核。[21 真实单案首查](../operations/evidence/investigation-v2-live-model-20261215-01/09.md)已保存报告和当前判断，仍为部分交付。完整变更未结束审计。
+**12 月 15 日整版交付按[发布步骤](../../openspec/changes/complete-socai2-investigation-chain/design.md#调查-v2-完整版本交付到-21)执行。** [远端引用与正式包](../operations/evidence/investigation-v2-release-21-20261215-01/receipt.md)已核对。21 原生、平台与 Web 已切换，旧案与实际桥接读回通过。隧道登录页和用户登录后的同案页面只读核验通过，War Room 现场办理写入待核。[21 真实单案首查](../operations/evidence/investigation-v2-live-model-20261215-01/09.md)已保存报告和当前判断，仍为部分交付。完整变更未结束审计。
+
+**[12 月 17 日更新](../operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)**　21 调查 HTTP 与调度器已切换到 V5 修订 3。三条告警走单次事件诊断。初判与收尾均覆盖三条，五道目录题均保留未决。模型判断已采用，部分交付的直接条件是背景未覆盖和两类可能有损的省略。首查没有取得跨案参考或登记人工问题，未产生可续查的问题记忆。此前单案的缺口仍按原批保留。
 
 ## 处理顺序
 
 | 先后 | 分类 | 当前重点 |
 | --- | --- | --- |
-| 1 | 已知问题 | 21 小案初判三项标为未分析，影响范围的引用只覆盖三名成员中的两名。需核初判状态与依据是否一致、两类省略是否保留必要内容。两次 40 条真实大案的初判均在窗口内超时，最近一次事件和收尾首组也超时。事件历史读取曾约 57 秒，另查读库和装配。单题分包出现方向冲突，真实模型也曾误把来源标签当事实、把未查写成查空。保留原答，复核来源和结论。 |
+| 1 | 已知问题 | 21 在 12 月 15 日小案初判中三项标为未分析，影响范围的引用只覆盖三名成员中的两名。需核初判状态与依据是否一致、两类省略是否保留必要内容。两次 40 条真实大案的初判均在窗口内超时，最近一次事件和收尾首组也超时。事件历史读取曾约 57 秒，另查读库和装配。单题分包出现方向冲突，真实模型也曾误把来源标签当事实、把未查写成查空。保留原答，复核来源和结论。 |
 | 2 | 产品功能缺口 | 补“已结案仍有未完任务”筛选及统计一致性、从报告回查同题证据与跨记录关系。迟到任务反馈按新增、更正、撤回显式续核仍在设计阶段。 |
-| 3 | 已有能力待实证 | 21 本次无人工首题、无可续查题，题级更新待验。另核大案真实综合、多人办理、人工判断与新 AI 差异、反馈或知识对后轮的作用。Hindsight 有逐项复核入口，实际争议仍待有依据的人员处理。 |
+| 3 | 已有能力待实证 | 21 首批无人工首题、无可续查题，题级更新待验。另核大案真实综合、多人办理、人工判断与新 AI 差异、反馈或知识对后轮的作用。Hindsight 有逐项复核入口，实际争议仍待有依据的人员处理。 |
 | 4 | 21 未启用 | 题级独立 Qdrant 召回及其周期维护均关闭。现有案内记忆、跨案人工参考和在办案续查各走独立路径。本机 4188 的负责人目录缺投影，只影响该环境。 |
 | 5 | 按设计后置 | 自动首次升案、阶段稿发布、通用助手和外部记忆扩展均另议。保留人工升案与阶段稿只读范围。 |
 
@@ -22,13 +24,13 @@
 
 **V4 实测已返回，判断归属和容量仍有问题。** [同源实测](../operations/evidence/investigation-v2-incident-v4-live-20261216-01/README.md)耗时 278.862 秒，输出 9,179 个令牌。3 条特殊告警和跨批两端都有独立判断或指定依据，发现和问题的引用范围已对应。模型写出 56 段不同判断，实际成员只引用了其中 4 段，52 段没有归属，正式拒收。另核原答规范化 22,108 / 11,236 字节，按已绑定关系估算逐条展开 23,174 / 12,507 字节。排版空白已为 0。保留 [V4 离线对照](../operations/evidence/investigation-v2-incident-scopes-20261216-01/README.md)、[V2 超时](../operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/09.md)和 V3 拒收原件。
 
-**V5 修订 3 已离线验收，真实效果待验。** [事件综合 V5](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md)已通过[同源离线与隔离数据库验收](../operations/evidence/investigation-v2-incident-v5-20261216-01/README.md)。仅显式启用的新分批计划使用。56 条原材料缺少动作和结果的原始观察，且普通成员的目标端口不同，不能共用同一组判断。可比观察共享判断另有独立验证。[前次实调](../operations/evidence/investigation-v2-incident-v5-live-20261216-01/README.md)在 299.231 秒超时，当时未记录上游阶段。[隔离网关计时核验](../operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/README.md)后另作[一次真实综合](../operations/evidence/investigation-v2-incident-v5-timed-20261216-01/README.md)，210.750 秒返回，写完请求至收到上游响应头 209.767 秒。两次均用已签收的两批模拟局部。上游内部耗时只作观测，保留超时与单发限制。
+**V5 修订 3 已在 21 启用，分批真实效果待验。** [事件综合 V5](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md)已通过[同源离线与隔离数据库验收](../operations/evidence/investigation-v2-incident-v5-20261216-01/README.md)。仅显式启用的新分批计划使用。56 条原材料缺少动作和结果的原始观察，且普通成员的目标端口不同，不能共用同一组判断。可比观察共享判断另有独立验证。[前次实调](../operations/evidence/investigation-v2-incident-v5-live-20261216-01/README.md)在 299.231 秒超时，当时未记录上游阶段。[隔离网关计时核验](../operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/README.md)后另作[一次真实综合](../operations/evidence/investigation-v2-incident-v5-timed-20261216-01/README.md)，210.750 秒返回，写完请求至收到上游响应头 209.767 秒。两次均用已签收的两批模拟局部。上游内部耗时只作观测，保留超时与单发限制。
 
 **本机修正。** 56 条判断的本人依据均可核，但一项跨批未决关系的两端被拆到两道题，整份答复未签收。[新 V5 计划的输入输出核对](../operations/evidence/investigation-v2-incident-v5-io-review-20261216-01/README.md)已明确成员逐条全覆盖、问题按未决发现完整覆盖。本批真实原答的 JSON 结构空白为零。新提示省略不适用的分组规则，诊断和等级各自选择必要依据。同源离线重建少 115 个聊天令牌。完整单题可通过，拆成两题仍拒绝。没有重判原答。
 
 **[修订 3 的同源模拟与隔离数据库](../operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/README.md)通过。** 53 条可明确沿用同轮状态和支持，关系两端与例外逐条完整作答。发现和问题按实际来源恢复范围，等级可显式沿用诊断的整份依据。模拟答复与旧模拟件还原出相同分析。输入多 331 个令牌，可见模拟输出少 1,665 个。拆题仍拒收，可独立核实的逐条分析仅供复核。此轮未重发真实请求。
 
-**下一步。** 待实测新协议下模型是否正确选用沿用行、保留不同依据、在同一题覆盖未决关系并按需单列反证和例外。核对可见输出、用量与分段计时。另验 Kafka 开始的整轮时限、采用及调查读回。
+**下一步。** 待实测新协议下模型是否正确选用沿用行、保留不同依据、在同一题覆盖未决关系并按需单列反证和例外。核对可见输出、用量与分段计时。另验从 Kafka 开始的大案整轮时限、采用及调查读回。三条单批小案无法验证这些指标。
 
 - **事件。** [容量选择](../../services/api/tests/test_socai2_incident_synthesis_compact.py)与[分批综合](../../services/api/tests/test_socai2_incident_batch_synthesis.py)分别核可否分批、成员是否齐全、后组例外及两端正反依据能否追溯。若只得到计划，不能判定综合通过。
 - **整案。** [跨组核对](../../services/api/tests/test_socai2_case_group_synthesis.py)要求逐项核关系两端，不能只看成员覆盖。已有[56 条隔离案](../operations/evidence/investigation-v2-parallel-20261215-01/08.md#新旧协议与保存读回)验证事件 55 + 1、调查收尾 28 + 28，31 项关系均保留未决。另一个[40 条关系分段案](../operations/evidence/investigation-v2-mock-flow-20261215-01/05b.md#正常入口和原件回读)核了 76 + 80 项关系及反证。两案均使用生成替身。
@@ -54,7 +56,7 @@
 | **R7 已结案仍有未完任务** | 原生支持 [`resolved_with_open_tasks`](../../openspec/changes/complete-socai2-investigation-chain/specs/socai2-case-investigation-workspace/spec.md#scenario-a-successor-finds-unfinished-work-after-case-closure)。产品桥、类型与筛选入口待接。核筛选、总数、分页、导出、待办回跳同口径，查看不改案或任务状态。 | 02、04 |
 | **R6 War Room 的人和判断** | 本机已验本人办理，隔离验证了保留人工判断、与新 AI 结果比较及明确采用。还需同案两个实际可选用户核改派、作者、执行人、并发换版和返回定位。另验新一轮真实 AI 结果与人工判断不同时，顶部仍保留人工版，显式采用才切换，旧预览不可提交。 | 02、04、05、07 |
 | **R7 交班与图谱** | 阶段稿已有最近和指定版本只读入口。以有稿案核原题、答复版、待核和原材料可回看。四类图谱入口已经存在，报告到同题证据、对象活动、变更前后和跨记录关系的组合查看仍缺。按同案同版追到原字段，区分支持、反证、未查和无关系，引用失效要可见。 | 02、04、06、08 |
-| **报告、读取与交付** | 新判定已在本机装载，隔离两组各 5 题未决。正常去重可完整交付，保护性省略仍部分交付。旧 56 条模拟主动禁用六项背景来源。21 本次首查两路查空、两路因预留预算未查、两路未接入。另核[初判未分析、历史目录筛选和同文复用](../operations/evidence/investigation-v2-live-model-20261215-01/09.md#逐阶段复核)的实际影响，保留初判与收尾原记录。事件历史目录和指定轮曾各耗时约 57 秒，需分段核读库与装配，不能混为模型超时。 | 05、07、08 |
+| **报告、读取与交付** | 新判定已在本机装载，隔离两组各 5 题未决。正常去重可完整交付，保护性省略仍部分交付。旧 56 条模拟主动禁用六项背景来源。21 在 12 月 15 日首查时两路查空、两路因预留预算未查、两路未接入。[12 月 17 日小案](../operations/evidence/investigation-v2-incident-v5-release-20261217-01/08.md)的背景状态相同。6 项同文复用的原文可定位，另有 5 项历史目录筛选。逐项核对事实、范围和原件可追溯性，只在证明无损后调整对应省略判定，保留独立的背景覆盖判断。另核[初判未分析、历史目录筛选和同文复用](../operations/evidence/investigation-v2-live-model-20261215-01/09.md#逐阶段复核)的实际影响，保留初判与收尾原记录。事件历史目录和指定轮曾各耗时约 57 秒，需分段核读库与装配，不能混为模型超时。 | 05、07、08 |
 
 **完整变更仍需独立结束审计。** 按[原任务 3.7–4.2](../../openspec/changes/complete-socai2-investigation-chain/tasks.md#其他既有未完范围)，从 Kafka、归并、分诊、事件诊断到调查、人工反馈、后续调查，核真实触发、依据、持久化、读回和采用。自动消费和在办案跟随分别取证。旧版未通过的执行保持原结果。单案已入模不证明判断改善，功能通过也不代替真实生成质量。统一完成范围和遗留核对后再决定归档。
 
