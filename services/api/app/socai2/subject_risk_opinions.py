@@ -125,6 +125,28 @@ async def freeze(store, run, *, selected_members, scope_kind="whole_case"):
     return await save(store, run, "input", body, [reference("artifact", run["input_artifact_id"], "execution_receipt")])
 
 
+def _opinion(unit, request, content, kind):
+    value = unit["value"]
+    if isinstance(value, dict) and value.get("source_refs") == "diagnosis":
+        from .incident_batch_synthesis import check_synthesis_wire
+        from .incident_member_scopes import decode_answer, resolve_member_scopes
+        from .incident_synthesis_v5 import PROMPT_VERSION
+
+        batch = request.get("batch", {})
+        review = batch.get("review", {})
+        if (kind != "incident_diagnosis" or batch.get("phase") != "synthesis"
+                or review.get("synthesis_prompt_version") != PROMPT_VERSION
+                or batch.get("member_aliases") != review.get("member_aliases")):
+            raise StoreError("severity_opinion_request_invalid", 422)
+        check_synthesis_wire(request["body"], review)
+        body = decode_answer(content)
+        if not isinstance(body, dict) or body.get("severity_opinion") != value:
+            raise StoreError("severity_opinion_original_mismatch", 422)
+        scopes = resolve_member_scopes(body, review, request["source_map"])
+        value = scopes.expanded["severity_opinion"]
+    return Opinion.model_validate(value, strict=True)
+
+
 async def save_candidate(store, run, stage_step, received):
     frozen = await read(store, run, "input")
     if frozen is None:  # Historical Runs have no invented opinion contract.
@@ -135,7 +157,6 @@ async def save_candidate(store, run, stage_step, received):
     unit = Unit.model_validate(units[0]).model_dump(mode="json") if units else None
     refs = [reference("artifact", identity(run, "input"), "execution_receipt")]
     if unit:
-        Opinion.model_validate(unit["value"], strict=True)
         original_id = UUID(unit["original_artifact_id"])
         original = await store.one(select(F).where(*store.where(F, F.c.run_id == run["id"], F.c.id == original_id)))
         if (original is None or original["material_state"] != "complete"
@@ -155,11 +176,12 @@ async def save_candidate(store, run, stage_step, received):
                 or digest(request["content_json"]) != request["sha256"]
                 or len(encoded(request["content_json"])) != request["size_bytes"]):
             raise StoreError("severity_opinion_request_invalid", 422)
-        saved_request = request["content_json"]
-        source_map = (saved_request.get("payload") or saved_request).get("source_map", {})
+        saved_request = request["content_json"].get("payload") or request["content_json"]
+        opinion = _opinion(unit, saved_request, content, run["kind"])
+        source_map = saved_request.get("source_map", {})
         expected = [{"source_id": sid, "ref": source_map[sid]["ref"],
                      "alert_ids": source_map[sid].get("alert_ids", [])}
-                    for sid in dict.fromkeys(unit["value"]["source_refs"])
+                    for sid in dict.fromkeys(opinion.source_refs)
                     if sid in source_map and source_map[sid]["ref"]["role"] != "execution_receipt"]
         restored = Unit.model_validate({**unit, "resolved_refs": expected}).model_dump(mode="json")
         if restored["resolved_refs"] != unit["resolved_refs"]:

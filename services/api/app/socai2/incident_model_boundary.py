@@ -19,6 +19,7 @@ from .material_model_boundary import (
 )
 from .model_input_view import LIMITATIONS, source_prefix
 from .program_facts import query_statuses, stage_facts
+from .runtime_policy import active_policy
 
 
 def fields(value, path):
@@ -211,6 +212,11 @@ def project(source, input_id, profile, *, execution_time=None):
                   for item in prepared["omissions"]]
     retain_omission_details(data, omissions)
     prepared["data"] = data
+    # A JSONB map and the source rows need not follow the frozen selection.
+    # Keep this only on the server side; the outgoing view uses aliases.
+    if "input_selection" in source and active_policy().incident_synthesis is not None:
+        prepared["input_selection"] = {key: copy.deepcopy(value) for key, value in source["input_selection"].items()
+                                       if key in {"selected_alert_ids", "selected_count", "total_member_count", "omitted_count"}}
     prepared["boundary"] = {"version": profile.version, "profile_sha256": profile.sha256,
         "output_validation": {"prose_alias_format": data["prose_alias_format"]},
         "render_revision": cfg["render"]["revision"], "member_aliases": prepared["member_aliases"],

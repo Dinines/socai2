@@ -1,8 +1,14 @@
 # 当前进度
 
-**调查 V2 正在核对两仓合并候选，尚未完成本次 21 部署。** [提交前单案](docs/operations/evidence/investigation-v2-precommit-20261215-01/07.md)已从隔离 Kafka 走到调查首查、同题续查和确认。真实使用 Fusion、Redis、PostgreSQL 与原生接口，生成、分词及外部查询用替身。两轮整案均签收，背景来源缺口使两轮均为部分交付。[平台双库办理](docs/operations/evidence/investigation-v2-release-21-20261215-01/02.md)、[兼容与回放](docs/operations/evidence/investigation-v2-precommit-20261215-01/08.md)及[候选独审](docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)分列。
+**调查 V2 已推送并在 21 上线。** [远端与正式包核验](docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md#远端引用和实际提交)确认 socai2 主线与版本分支一致，两个产品分支均指向同一服务端提交。正式源码包 960 件逐件相符。[21 现场核验](docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md#21-生效版本与业务读回)确认迁移 137、调度、Fusion、带记忆的调查服务、平台及 Web 已切换。原生旧案与平台桥读回通过，原有 12 张关键表按兼容字段逐行比对一致。原隧道首次刷新会话返回 403，本站代理精确配对后，匿名浏览器进入登录页并显示验证码。该代理修正未改平台 API 及业务包。用户自行登录后，[案件列表、同案六个页面及空白提问弹窗](docs/operations/evidence/investigation-v2-release-21-20261215-01/02-site.md#登录后的同案只读核验)只读核验通过，未提交问题或创建任务。
 
-原有逐轮内容已保留到 [完整 main 交付前快照](docs/handoff/history/2026-11-28-main-integration/README.md)。当前入口见 [OpenSpec 任务](openspec/changes/complete-socai2-investigation-chain/tasks.md) 和 [前后端交接](FRONTEND_BACKEND_HANDOFF.md)。本次[版本范围与验收](docs/operations/evidence/investigation-v2-release-21-20261215-01/README.md)包括 socai2 主线与版本分支、SpiritHub 主线和 `server` 引用。21 原应用的私网模型代理保持，调查单独接入已授权的硅基流动 27B 网关与对应计量。已核实原平台全局绑定不能直接用作目标调查租户的办理人，保留原绑定，另核调查专用的一对一对应。
+[21 真实模型首查](docs/operations/evidence/investigation-v2-live-model-20261215-01/README.md)已从 Kafka 三条告警走到同一事件和一个新案，六次模型调用均返回，报告和一版当前判断已保存。整案仍为部分交付。初判三条均标未分析，综合已覆盖三条，背景四路未查或未接入，两类省略的判定及影响范围引用仍需核对。案件级检索未匹配历史，无人工首题。[4177 本批记录](http://127.0.0.1:4177/#20261215T140716828225Z)已核五轮、34 步。参见[待跟进清单](docs/investigation/v2-follow-up.md)。
+
+本机[事件综合 V5](openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md)仅作用于显式启用的新分批轮次。**[修订 3 的三项联合验收](docs/operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/README.md)已在本机通过。** 同源 56 条模拟件中 53 条明确沿用，3 条完整单答。依据和分析一致，输入与模拟可见输出合计少 12.7%。另将跨批关系拆到两题，保留 56 条复核材料，拒收整轮。498 项定向测试通过，隔离 PostgreSQL 另核 5 条的采用、失败和历史读回。[前次真实综合](docs/operations/evidence/investigation-v2-incident-v5-timed-20261216-01/README.md)在 210.750 秒后返回，因拆题拒收，记录不变。修订 3 真实答复与 Kafka 整轮待验，常驻站和 21 未切换。见[待跟进](docs/investigation/v2-follow-up.md#多告警事件怎样快测)。
+
+[提交前隔离单案](docs/operations/evidence/investigation-v2-precommit-20261215-01/07.md)另验同题续查和确认，生成、分词及外部查询用替身。两轮均部分交付。[平台双库办理](docs/operations/evidence/investigation-v2-release-21-20261215-01/02.md)、[兼容与回放](docs/operations/evidence/investigation-v2-precommit-20261215-01/08.md)及[候选独审](docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)分列。
+
+原有逐轮内容已保留到 [完整 main 交付前快照](docs/handoff/history/2026-11-28-main-integration/README.md)。当前入口见 [OpenSpec 任务](openspec/changes/complete-socai2-investigation-chain/tasks.md) 和 [前后端交接](FRONTEND_BACKEND_HANDOFF.md)。本次[提交前验收](docs/operations/evidence/investigation-v2-release-21-20261215-01/README.md)包括 socai2 主线与版本分支、SpiritHub 主线和 `server` 引用。21 原应用的私网模型代理保持，调查单独接入已授权的硅基流动 27B 网关与对应计量。四阶段共 8 次计量与一次中性生成通过。原平台全局绑定保留，调查专用一对一身份已在运行容器中核实。本机题级向量召回与每小时维护未复制到 21。
 
 ## 前次源码与站点交接
 
@@ -81,6 +87,6 @@
 | 后续模型与数据功能 | 事件输出方案、按环节提取/向量查询、两轮多行为数据、知识适用与后轮影响等依原任务推进。已决定后置的模型正文质量不追加采样追认；程序阻断继续按实际问题修复。 |
 | OpenSpec 收口 | `complete-socai2-investigation-chain`、流式范围及内部可信 HTTP 仍保留未完成任务。本批是负责人明确要求的完整源码阶段交付，不归档未完成的 change。 |
 
-此前 8080 转发的可达性只代表原批次，复核本次服务请分别看 21 原站与[本机 SSH 接入](docs/operations/mac-ssh-relay-20261107.md)。
+本次 8080 [站点回执](docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md#21-生效版本与业务读回)分列原平台桥、正式资源、[本机 SSH 隧道](docs/operations/mac-ssh-relay-20261107.md)与浏览器实测。
 
-**下一步**　按[本次发布顺序](openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/implementation-plan.md#调查-v2-发布到-21-的验收顺序)核 21 专用计量、完整依赖和绑定。核准最终候选后同步远端引用，再按实际版本核迁移 137、原记忆和任务保护、调度及 Fusion、平台与页面同案读取。保留原授权范围及旧轮结果，未知执行不重发。
+**下一步**　[本批部署与验收](docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)分别核 21 的分批路径和 Kafka 小案。另需独立验证 56 条真实模型答复及整轮用时。

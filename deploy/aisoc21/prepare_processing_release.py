@@ -144,6 +144,7 @@ INVESTIGATION_FILES = {
     "deploy/database/install_reader.py",
     "deploy/local-investigation/product/dispatcher/probe.py",
     "deploy/local-investigation/analysis-tasks.json",
+    "deploy/local-investigation/incident-synthesis-v5.example.toml",
     "deploy/local-investigation/analysis-aic-dispatch.example.json",
     "deploy/local-investigation/analysis-aic-executors.activity.example.json",
     "deploy/local-investigation/investigation-policy-case-v1.toml",
@@ -159,6 +160,9 @@ INVESTIGATION_FILES = {
     "services/api/migrations/137_socai2_human_assessment.sql",
 }
 REQUIRED_RUNTIME = {
+    "services/api/app/socai2/incident_synthesis_v5.py",
+    "services/api/app/socai2/incident_member_scopes.py",
+    "services/api/app/socai2/incident_synthesis_refs.py",
     "services/api/app/socai2/analysis_dispatch_runtime.py",
     "services/api/app/socai2/analysis_case_executor.py",
     "services/api/app/socai2/investigation_task_memory.py",

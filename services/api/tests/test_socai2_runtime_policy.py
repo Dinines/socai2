@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from app.socai2 import baseline_analysis_model as model
 from app.socai2 import runtime_policy as policy
+from app.socai2.analysis_dispatch_types import ExecutionFailure
 
 FILE = Path(__file__).resolve().parents[3] / "deploy/local-investigation/investigation-policy.toml"
 
@@ -71,8 +72,11 @@ def test_actual_provider_request_uses_single_call_cap_and_remaining_time(monkeyp
     asyncio.run(gateway.complete(body, 1400))
     asyncio.run(gateway.complete(body, 17))
     assert calls == [300, 17]
-    with pytest.raises(TimeoutError):
+    with pytest.raises(ExecutionFailure) as refused:
         asyncio.run(gateway.complete(body, 0))
+    assert refused.value.code == model.DEADLINE_BEFORE_DISPATCH
+    assert refused.value.stage == "execute" and refused.value.not_executed is True
+    assert refused.value.temporary is False
     assert calls == [300, 17]
 
 

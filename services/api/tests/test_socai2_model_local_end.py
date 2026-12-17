@@ -53,7 +53,8 @@ def ai_call(monkeypatch, stage):
     ledger = Ledger(kind, module.VERSION)
     data = {"members": [], "omissions": [], "view_limitations": [], "view_coverage": {},
         "omission_details": [], "omission_detail_count": 0, "omission_details_truncated": False}
-    prepared = {"boundary": {}, "severity_opinion_version": "test", "business_verdict_version": "test"}
+    prepared = {"boundary": {}, "severity_opinion_version": "test", "business_verdict_version": "test",
+                "source_map": {}, "data": data}
     build = lambda *_args, **_kwargs: ([{"role": "user", "content": "{}"}], {}, data, prepared)
     if stage == "A":
         monkeypatch.setattr(module, "build", build)

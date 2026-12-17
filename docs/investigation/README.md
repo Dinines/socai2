@@ -8,6 +8,7 @@
 
 | 内容 | 当前入口 |
 | --- | --- |
+| 事件综合 | [V5 分工、输入输出示例、容量与调查读回](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md) · [修订 3 同源验收与拆题复核](../operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/README.md) · [本机离线与隔离存读](../operations/evidence/investigation-v2-incident-v5-20261216-01/README.md) · [输入与输出优化顺序](../operations/evidence/investigation-v2-incident-v5-io-review-20261216-01/README.md) · [最新实调计时与拒因](../operations/evidence/investigation-v2-incident-v5-timed-20261216-01/README.md) · [V5 首次超时](../operations/evidence/investigation-v2-incident-v5-live-20261216-01/README.md) · [超时后的交付与网关计时](../operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/README.md) · [V4 实测拒因](../operations/evidence/investigation-v2-incident-v4-live-20261216-01/README.md) |
 | 调查 V2 · 尚未解决 | [提交前检查、业务验收和部署边界](v2-follow-up.md) · [问题与原证据](current-issues.md) |
 | 调查 V2 · 桌面查阅 | [本机案件列表](http://127.0.0.1:4188/cases) · [三案操作路径与复测边界](../operations/evidence/investigation-v2-desktop-audit-20261214-01/README.md) · [页面读写合同](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/war-room-product.md#桌面调查的状态刷新与回看) |
 | 调查 V2 · 大案和原题预留 | [本机新调查 81,920 令牌及计量边界](../operations/evidence/investigation-v2-continuity-20261214-03/README.md) · [25 条告警与收尾核查](../operations/evidence/investigation-v2-continuity-20261214-02/README.md) · [4177 原轮](http://127.0.0.1:4177/#20261214T152314893395Z) · [逐句引用合并缺口](current-issues.md#收尾逐句引用合并后超过父项上限) |

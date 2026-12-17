@@ -8,7 +8,7 @@ from .baseline_service import BaselineService
 from .baseline_store import StoreError, digest, encoded
 from .stage_inputs import freshness_sql
 from .stage_partial_history import VERSION as DELIVERY_VERSION
-from .stage_partial_history import partial_history
+from .stage_partial_history import partial_history, partial_view
 from .stage_read_contracts import (
     IncidentStageEntry,
     IncidentStagePage,
@@ -45,6 +45,24 @@ class StageReader:
             F.c.schema_version == DELIVERY_VERSION, F.c.kind == "source_snapshot").order_by(F.c.id))).mappings().all()
         if not receipts:
             reviews = (await self.store.db.execute(scoped.where(F.c.kind == "model_response"))).mappings().all()
+            if (self.kind == "incident_diagnosis" and run["state"] == "failed"
+                    and run["stop_reason"] == "incident_batch_unresolved_gap_missing"):
+                candidates = [r for r in reviews if isinstance(r["content_json"], dict)
+                              and "member_review" in r["content_json"]]
+                if candidates:
+                    from .incident_batch_execution import read_incident_plan
+
+                    row = candidates[0]
+                    try:
+                        plan = await read_incident_plan(self.store, self.identity, run["id"])
+                        last = plan["attempts"][-1]
+                        if (len(candidates) == 1 and last["request"]["batch"]["phase"] == "synthesis"
+                                and last["step_id"] == str(row["step_id"])
+                                and last["response"] == row["content_json"]):
+                            return partial_view(row, last["response"]["member_review"])
+                    except (LookupError, ValueError, TypeError, AttributeError, StoreError):
+                        pass  # A corrupt process record must not hide the failed run or the current result.
+                    return partial_view(row, reason="incident_member_review_invalid")
             return partial_history(run, (), reviews, encoded)
         steps = (await self.store.db.execute(select(S.c.id, S.c.tenant_id, S.c.run_id, S.c.parent_step_id,
             S.c.stage_code, S.c.kind, S.c.input_artifact_id, S.c.output_artifact_id).where(*self.store.where(

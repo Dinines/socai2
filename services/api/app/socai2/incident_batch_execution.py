@@ -4,17 +4,24 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import null, select, update
 
+from .baseline_analysis_model import usage
 from .baseline_contracts import Limits
 from .baseline_enrichment import S, error
 from .baseline_store import StoreError, digest, encoded
-from .incident_batch_contract import check_part_wire, part_protocol
+from .incident_batch_contract import LocalMember, check_part_wire, part_protocol
 from .incident_batch_synthesis import (
+    check_synthesis,
     check_synthesis_budget,
     check_synthesis_wire,
+    mapped_local_row,
     synthesis_protocol,
 )
 from .incident_diagnosis_executor import VERSION, save_plan
 from .incident_inputs import BATCH_STAGE, PLAN_SCHEMA
+from .incident_output_adapter import decode
+from .incident_synthesis_v5 import PROMPT_VERSION
+from .model_protocol import response_choices
+from .runtime_policy import DIRECT_SYNTHESIS
 from .stage_results import F, R
 
 
@@ -134,7 +141,7 @@ async def _execute(executor, tenant, rid, stage, prepared, plan, plan_id):
             continue
         payload, recorded, original_id = reply
         received = check_synthesis(payload, item["prepared"], original_id, recorded, request)
-        if received["result"]:
+        if received["result"] and synthesis_protocol(review) != DIRECT_SYNTHESIS:
             # The common validator temporarily joins supporting and opposing
             # IDs. The signed index must reflect the original split exactly,
             # apart from the already verified member alias substitution.
@@ -169,6 +176,54 @@ async def execute_batch(executor, tenant, claim, stage, prepared, capacity, meas
     if reason:
         await executor.stop(tenant, rid, "failed", reason)
     return await executor.outcome(tenant, claim)
+
+
+def _verify_member_review(plan, parts, request, response, original_id):
+    """Recheck the exact rejected answer and the local judgments it refers to, without dispatch."""
+    review = request["batch"]["review"]
+    invalid = StoreError("incident_member_review_invalid", 422)
+    if (not original_id or plan.get("synthesis_prompt_version") != PROMPT_VERSION
+            or response["validation_error"] != "incident_batch_unresolved_gap_missing"
+            or response["validated_members"] or response["received_analysis"]
+            or response["usage"] != usage(response["raw"])
+            or request["incident_boundary"]["member_aliases"] != review["member_aliases"]
+            or review["original_source_binding"] != plan["source_binding"]):
+        raise invalid
+    checked, sources, rows = [], {}, {}
+    mapping = review["source_mapping"]
+    for index, part in enumerate(parts, 1):
+        saved = part["response"]
+        if (part["state"] != "completed" or not part["original_response_artifact_id"]
+                or saved["validation_error"] or saved["usage"] != usage(saved["raw"])):
+            raise invalid
+        choices = response_choices(saved["raw"])
+        local = saved["checked_part"]
+        if (local["part_no"] != index or local["source_binding"] != plan["source_binding"]
+                or len(choices) != 1 or choices[0]["finish_reason"] != "stop"
+                or decode(choices[0]["message"]["content"]) != {"members": local["members"]}):
+            raise invalid
+        owners = part["request"]["batch"]["member_aliases"]
+        if {m["alert_ref"] for m in local["members"]} != set(owners.values()):
+            raise invalid
+        for item in local["members"]:
+            member = LocalMember.model_validate(item, strict=True)
+            if member.alert_ref in rows:
+                raise invalid
+            rows[member.alert_ref] = mapped_local_row(member, mapping).model_dump(mode="json")
+        checked.append(digest(local))
+        sources.update(part["request"]["source_map"])
+    if (review["part_digests"] != checked or rows != review["rows"]
+            or any(sources[old] != request["source_map"][new] for old, new in mapping.items())):
+        raise invalid
+    prepared = {"batch_review": review, "member_aliases": request["batch"]["member_aliases"],
+        "source_map": request["source_map"], "business_verdict_version": request["business_verdict_version"],
+        "severity_opinion_version": request["severity_opinion_version"],
+        "data": {"members": request["member_coverage"], "omissions": request["input_omissions"]}}
+    replay = check_synthesis(response["raw"], prepared, original_id, response["usage"], request)
+    if (replay["rejection"] != response["validation_error"] or replay["result"] is not None
+            or replay["invalid_units"] != response["validation_diagnostics"]
+            or not replay.get("member_review") or digest(replay["member_review"]) != digest(response["member_review"])):
+        raise invalid
 
 
 async def read_incident_plan(store, incident_id, run_id):
@@ -246,6 +301,16 @@ async def read_incident_plan(store, incident_id, run_id):
             if response and (step["state"] == "completed" or "synthesis_protocol" in response):
                 records.append(response)
             check_synthesis_wire(request["body"], *records)
+            if response and "member_review" in response:
+                if (not original_id or original.get("artifact_role") != "model_original_response"
+                        or response.get("citation_review", {}).get("request_artifact_id") != str(step["input_artifact_id"])
+                        or step["state"] != "failed" or run["state"] != "failed" or run["delivery_state"] != "none"
+                        or run["stop_reason"] != response["validation_error"] or uuid5(run_id, "publication") in by_id):
+                    raise StoreError("incident_member_review_invalid", 422)
+                try:
+                    _verify_member_review(frozen["plan"], attempts, request, response, original_id)
+                except (LookupError, ValueError, TypeError, AttributeError, StoreError) as exc:
+                    raise StoreError("incident_member_review_invalid", 422) from exc
         attempts.append({"step_id": str(step["id"]), "state": step["state"], "request": request,
                          "original_response_artifact_id": original_id, "response": response,
                          "usage": step["usage"], "error": step["error"]})

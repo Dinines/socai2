@@ -404,7 +404,7 @@ class Flow:
             assert self.calls[task["subject_type"]] - before == len(calls)
         return rid
 
-    async def add(self, port, *, exception=False):
+    async def add(self, port, *, exception=False, activity_observation=None):
         """Seed one committed member, preserving the original event and individual A task."""
         if not self.members:
             self.event_time = await self.repo.now()
@@ -418,6 +418,8 @@ class Flow:
             "connection_info": {"protocol_name": "tcp"},
             "status_id": 1 if exception else 2,
         }
+        if activity_observation is not None:
+            ocsf["activity"] = dict(activity_observation)
         raw = dict(source=source, connector_type=source, **ocsf)
         async with self.service.transaction(self.tenant) as store:
             if not self.members:

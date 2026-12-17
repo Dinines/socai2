@@ -47,6 +47,10 @@ def test_v2_frozen_bundle_is_separate_from_the_processing_profile(tmp_path, monk
 
 
 @pytest.mark.parametrize("omit", [
+    "deploy/local-investigation/incident-synthesis-v5.example.toml",
+    "services/api/app/socai2/incident_synthesis_v5.py",
+    "services/api/app/socai2/incident_member_scopes.py",
+    "services/api/app/socai2/incident_synthesis_refs.py",
     "services/agents/app/investigation_v2/memory_graph.py",
     "services/api/app/socai2/investigation_task_memory.py",
     "services/api/app/socai2/case_history_memory.json",

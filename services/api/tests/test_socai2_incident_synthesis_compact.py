@@ -18,10 +18,14 @@ run = planning.run
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count,mode", [(40, "legacy"), (56, "short"), (72, "blocked")])
+@pytest.mark.parametrize("count,mode", [
+    (40, "legacy"), (56, "frozen-short"), (56, "frozen-v3"), (56, "scoped"),
+    (64, "short"), (72, "blocked"),
+])
 async def test_choose_only_when_needed_and_still_stop_at_the_cap(run, count, mode):
     material = planning.view(count, 900)
-    result = await planner.plan_incident(material, reason="incident_message_too_large", **run)
+    replay = {"frozen-short": synthesis.COMPACT_SYNTHESIS, "frozen-v3": synthesis.TEMPLATE_SYNTHESIS}.get(mode)
+    result = await planner.plan_incident(material, reason="incident_message_too_large", replay_protocol=replay, **run)
     frozen = result["receipt"]
     assert sum(len(p["member_aliases"]) for p in frozen["parts"]) == count
     if mode == "blocked":
@@ -34,9 +38,14 @@ async def test_choose_only_when_needed_and_still_stop_at_the_cap(run, count, mod
     assert reserve["max_output_bytes"] <= cap and reserve["model_calls"] == len(frozen["parts"]) + 1
     if mode == "legacy":
         assert "synthesis_protocol" not in frozen and "expanded_output_bytes" not in reserve
+    elif mode in {"frozen-v3", "scoped"}:
+        assert frozen["synthesis_protocol"] == (synthesis.TEMPLATE_SYNTHESIS if replay else synthesis.SCOPED_SYNTHESIS)
+        assert reserve["expanded_output_bytes"] == reserve["max_output_bytes"] + 32 * count - 521 > cap
     else:
         assert frozen["synthesis_protocol"] == synthesis.COMPACT_SYNTHESIS
         assert reserve["expanded_output_bytes"] == reserve["max_output_bytes"] + 32 * count > cap
+        if mode == "short":
+            assert reserve["max_output_bytes"] + synthesis.template_overhead(count) > cap
 
 
 def inputs():

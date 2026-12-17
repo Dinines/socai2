@@ -9,18 +9,24 @@ from collections import defaultdict
 from datetime import timedelta
 
 from . import incident_batch_contract as contract
+from . import incident_synthesis_v5
 from .baseline_analysis import budget_reason
 from .baseline_store import StoreError, digest, encoded
 from .incident_batch_synthesis import (
     COMPACT_SYNTHESIS,
     KEY_SAVINGS,
+    LEGACY_SYNTHESIS,
+    PROTOCOL_ERROR,
+    SCOPED_SYNTHESIS,
+    TEMPLATE_SYNTHESIS,
     check_synthesis_wire,
     synthesis_protocol,
+    template_overhead,
 )
 from .incident_input_text import render
 from .incident_model_boundary import message_capacity
 from .model_protocol import prepare_request
-from .runtime_policy import active_policy, draft_limit
+from .runtime_policy import DIRECT_SYNTHESIS, active_policy, draft_limit
 from .token_budget import measure_with_deadline
 
 VERSION = "socai2.incident-batch-plan.v1"
@@ -292,9 +298,14 @@ def _budget(limits, steps, current, charges):
 
 def _receipt(plan, prepared, trigger):
     homes = {a: p["part_no"] for p in plan["parts"] for a in p["prepared"]["member_aliases"].values()}
+    protocol = synthesis_protocol(plan["context"])
     return {
         "schema_version": VERSION, "part_protocol": contract.PART_PROTOCOL,
-        **({"synthesis_protocol": COMPACT_SYNTHESIS} if synthesis_protocol(plan["context"]) == COMPACT_SYNTHESIS else {}),
+        **({"synthesis_protocol": protocol} if protocol != LEGACY_SYNTHESIS else {}),
+        **({"synthesis_prompt_version": plan["context"]["synthesis_prompt_version"]}
+           if "synthesis_prompt_version" in plan["context"] else {}),
+        **({key: plan["context"][key] for key in ("selected_aliases", "unselected_count")}
+           if "selected_aliases" in plan["context"] else {}),
         "mode": "not_sent" if plan["reason"] else "batched",
         "trigger": trigger, "reason": plan["reason"], "source_binding": digest(prepared["source_map"]),
         "member_aliases": prepared["member_aliases"],
@@ -311,11 +322,54 @@ def _receipt(plan, prepared, trigger):
     }
 
 
-async def plan_incident(prepared, *, gateway, limits, steps, now, reason):
+def _bind_selection(context, prepared):
+    """Use only the frozen selection array; neither JSON key order nor batch order is authoritative."""
+    selection = prepared.get("input_selection")
+    ids = selection.get("selected_alert_ids") if isinstance(selection, dict) else None
+    aliases = prepared["member_aliases"]
+    if (not isinstance(ids, list) or not all(isinstance(a, str) for a in ids)
+            or len(ids) != len(aliases) or set(ids) != aliases.keys()
+            or any(not isinstance(a, str) or not a for a in aliases.values())
+            or len(set(aliases.values())) != len(ids)):
+        raise StoreError("incident_batch_selection_invalid", 422)
+    selected = selection.get("selected_count", len(ids))
+    omitted, total = selection.get("omitted_count"), selection.get("total_member_count")
+    if (type(selected) is not int or selected != len(ids)
+            or (omitted is not None and (type(omitted) is not int or omitted < 0))
+            or (total is not None and (type(total) is not int or total < selected))
+            or (total is not None and omitted is not None and total != selected + omitted)):
+        raise StoreError("incident_batch_selection_invalid", 422)
+    if total is not None:
+        omitted = total - selected
+    context.update(selected_aliases=[aliases[aid] for aid in ids], unselected_count=omitted)
+
+
+def _prepare_final(plan, prepared, policy, replay_protocol, replay_prompt_version):
+    context = plan["context"]
+    direct = policy.incident_synthesis
+    if replay_protocol == DIRECT_SYNTHESIS and direct is None:
+        raise StoreError(PROTOCOL_ERROR, 422)
+    if direct is not None and replay_protocol in (None, DIRECT_SYNTHESIS):
+        context.update(synthesis_protocol=direct.protocol, max_answer_bytes=direct.max_answer_bytes,
+                       max_projection_bytes=direct.max_projection_bytes)
+        if replay_protocol is None:
+            context["synthesis_prompt_version"] = incident_synthesis_v5.PROMPT_VERSION
+        elif replay_prompt_version is not None:
+            context["synthesis_prompt_version"] = replay_prompt_version
+        plan["reserve"].update(max_output_bytes=direct.max_answer_bytes,
+                               max_projection_bytes=direct.max_projection_bytes)
+        _bind_selection(context, prepared)
+    return contract.prepare_synthesis(prepared, context)
+
+
+async def plan_incident(prepared, *, gateway, limits, steps, now, reason, replay_protocol=None,
+                        replay_prompt_version=None):
     """Plan all local calls and prove that one bounded synthesis can still run."""
     current = _clock(now)
     plan = {"reason": None, "parts": [], "context": {}, "reserve": {}}
     try:
+        if replay_prompt_version is not None:
+            incident_synthesis_v5.check_prompt_version(replay_protocol, replay_prompt_version)
         if reason not in CAPACITY_REASONS:
             raise StoreError("incident_batch_capacity_reason_required", 422)
         if limits.max_model_calls is None or limits.max_tokens is None or limits.deadline_at is None:
@@ -326,30 +380,45 @@ async def plan_incident(prepared, *, gateway, limits, steps, now, reason):
             raise StoreError("deadline_reached", 422)
         plan["context"] = contract.batch_context(prepared)
         await _partition(plan, prepared, gateway, limits, steps, current)
-        synthesis = contract.prepare_synthesis(prepared, plan["context"])
+        policy = active_policy()
+        synthesis = _prepare_final(plan, prepared, policy, replay_protocol, replay_prompt_version)
+        direct = synthesis_protocol(plan["context"]) == DIRECT_SYNTHESIS
         original = synthesis["max_output_bytes"]
-        limit = active_policy().model.output_tokens["I"]
-        if original - KEY_SAVINGS * len(prepared["member_aliases"]) <= limit < original:
-            plan["context"]["synthesis_protocol"] = COMPACT_SYNTHESIS
+        limit = policy.model.output_tokens["I"]
+        count = len(prepared["member_aliases"])
+        compact = original - KEY_SAVINGS * count
+        if direct:
+            # These are storage and projection limits, not token reservations.
+            if (original != plan["reserve"]["max_output_bytes"]
+                    or synthesis["max_projection_bytes"] != plan["reserve"]["max_projection_bytes"]):
+                raise StoreError(PROTOCOL_ERROR, 422)
+        elif compact <= limit < original:
+            # Bind the version before measuring. A frozen replay must never
+            # inherit a later schema, even when its output would fit.
+            template = compact + template_overhead(count) <= limit and replay_protocol != COMPACT_SYNTHESIS
+            version = TEMPLATE_SYNTHESIS if replay_protocol == TEMPLATE_SYNTHESIS else SCOPED_SYNTHESIS
+            plan["context"]["synthesis_protocol"] = version if template else COMPACT_SYNTHESIS
             synthesis = contract.prepare_synthesis(prepared, plan["context"])
+        if replay_protocol is not None and synthesis_protocol(plan["context"]) != replay_protocol:
+            raise StoreError(PROTOCOL_ERROR, 422)
         body = request_body(gateway, synthesis, synthesis=True)
         check_synthesis_wire(body, plan["context"], synthesis["prepared"]["batch_review"])
         _check(_admit(synthesis, body))
-        if synthesis["max_output_bytes"] > limit:
+        if not direct and synthesis["max_output_bytes"] > limit:
             raise StoreError("incident_batch_synthesis_output_too_large", 422)
         measured = await _measure(gateway, body, limits, current)
         extra = synthesis["reserve_extra_tokens"]
         total = measured["reserved_total_tokens"] + extra
         context = measured.get("context_required_tokens", measured["reserved_total_tokens"])
         charges = [p["measurement"]["reserved_total_tokens"] for p in plan["parts"]] + [total]
-        plan["reserve"] = {"model_calls": len(charges), "reserved_tokens": sum(charges),
+        plan["reserve"] = {**plan["reserve"], "model_calls": len(charges), "reserved_tokens": sum(charges),
                            "synthesis_tokens": total, "synthesis_measurement": measured,
                            "synthesis_extra_tokens": extra, "max_output_bytes": synthesis["max_output_bytes"],
                            "deadline_at": limits.deadline_at.isoformat(),
                            "seconds_per_step": step_seconds(plan, 1, (limits.deadline_at - current()).total_seconds())}
-        if original > limit:
+        if not direct and original > limit:
             plan["reserve"]["expanded_output_bytes"] = original
-        if not measured["context_fits"] or context + extra > active_policy().model.context_tokens:
+        if not measured["context_fits"] or context + extra > policy.model.context_for("I"):
             raise StoreError("incident_batch_synthesis_context_exceeded", 422)
         _check(_budget(limits, steps, current, charges))
     except StoreError as exc:

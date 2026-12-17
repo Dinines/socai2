@@ -161,7 +161,26 @@ def semantic_ref(resolved, source, input_id, source_map):
             'business_value_sha256': value_hash}
 
 
-def project(receipt, analysis, source, input_id, source_map):
+def _projection_rows(receipt, analysis, selected, member_index):
+    """An I group can cover non-contiguous members. Only their signed path is shared."""
+    if member_index and ([m["alert_id"] for m in analysis["members"]] != selected
+                         or set(selected) != set(member_index) or len(selected) != len(member_index)):
+        raise ValueError("incident_analysis_index_invalid")
+    inserted = False
+    for raw in receipt["retained_units"]:
+        if member_index is None or raw["kind"] != "members":
+            yield raw
+        elif not inserted:
+            inserted = True
+            for aid in selected:
+                path, refs = member_index[aid]
+                # These are projection inputs, not additional signed units.
+                yield {"kind": "members", "path": path, "resolved_refs": refs}
+    if member_index and not inserted:
+        raise ValueError("incident_analysis_index_invalid")
+
+
+def project(receipt, analysis, source, input_id, source_map, *, member_index=None):
     """Project only the already saved normalized units; keep prose unchanged."""
     from . import business_verdict, severity_opinion
     from .baseline_store import encoded
@@ -169,7 +188,7 @@ def project(receipt, analysis, source, input_id, source_map):
     selected = source['input_selection']['selected_alert_ids']
     selected_ids = set(selected)
     allowed = set(receipt['use']['material_paths'])
-    for raw in receipt['retained_units']:
+    for raw in _projection_rows(receipt, analysis, selected, member_index):
         path = raw['path']
         if path not in allowed:
             continue
@@ -214,8 +233,15 @@ def project(receipt, analysis, source, input_id, source_map):
         scope = {'alert_ids': sorted(owners)}
         refs = [r['ref'] for r in raw['resolved_refs']]
         units.append({'path': path, 'kind': kind, 'value': value, 'scope': scope, 'source_refs': refs})
-        semantic.append({'kind': field, 'value': value, 'scope': scope,
-            'sources': sorted([semantic_ref(r, source, input_id, source_map) for r in raw['resolved_refs']], key=encoded)})
+        evidence = [semantic_ref(r, source, input_id, source_map) for r in raw["resolved_refs"]]
+        if member_index is not None and field == "findings":
+            # Keep the original order for the reader. Pair polarity with each source
+            # before sorting the comparison view so a polarity reversal is visible.
+            value = dict(value)
+            directions = value.pop("source_directions")
+            evidence = [dict(ref, direction=direction)
+                        for ref, direction in zip(evidence, directions, strict=True)]
+        semantic.append({'kind': field, 'value': value, 'scope': scope, 'sources': sorted(evidence, key=encoded)})
     return units, sorted(semantic, key=encoded)
 
 
@@ -285,8 +311,8 @@ def freeze(incident_id, candidate, case_members):
         if call is None:
             units, content = [], []
         else:
-            analysis, source_map = call
-            units, content = project(receipt, analysis, source, input_id, source_map)
+            analysis, source_map, member_index = call
+            units, content = project(receipt, analysis, source, input_id, source_map, member_index=member_index)
         signal = business_signal(candidate, receipt, selected, content)
         # The full immutable input stays on its original I Run; C1 freezes an
         # exact source identity, not a copy of raw alert records for the model.

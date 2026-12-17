@@ -141,7 +141,8 @@ class Ledger:
 def setup(monkeypatch):
     policy = SimpleNamespace(single_model_timeout_seconds=60,
         model=SimpleNamespace(output_tokens={stage: 32 for stage in ("A", "I", "C3", "Deep", "C6")},
-                              final_reserved_calls=0, incident_max_structure_whitespace=None))
+                              final_reserved_calls=0, incident_max_structure_whitespace=None,
+                              max_prepared_bytes=4096))
     monkeypatch.setattr(runtime_policy, "active_policy", lambda: policy)
     monkeypatch.setattr(alert, "active_policy", lambda: policy)
     monkeypatch.setattr(incident, "active_policy", lambda: policy)
@@ -221,7 +222,8 @@ def test_actual_ai_executor_saves_failed_identity_and_reads_existing_adapter(set
     ledger = Ledger(kind, module.VERSION)
     data = {"members": [], "omissions": [], "view_limitations": [], "view_coverage": {},
         "omission_details": [], "omission_detail_count": 0, "omission_details_truncated": False}
-    prepared = {"boundary": {}, "severity_opinion_version": "guard-test", "business_verdict_version": "guard-test"}
+    prepared = {"boundary": {}, "severity_opinion_version": "guard-test", "business_verdict_version": "guard-test",
+                "source_map": {}, "data": data}
     build = lambda *_args, **_kwargs: ([{"role": "user", "content": "{}"}], {}, data, prepared)
     if stage == "A":
         monkeypatch.setattr(module, "build", build)

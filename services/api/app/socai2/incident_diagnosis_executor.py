@@ -26,7 +26,12 @@ from .model_errors import (
     ModelCallError,
 )
 from .model_protocol import prepare_request
-from .runtime_policy import active_policy, draft_limit, execution_policy
+from .runtime_policy import (
+    DIRECT_SYNTHESIS,
+    active_policy,
+    draft_limit,
+    execution_policy,
+)
 from .stage_result_contracts import INCIDENT_EXECUTOR_VERSION as VERSION
 from .stage_results import D, F, R, artifact
 from .token_budget import measure_with_deadline
@@ -162,6 +167,17 @@ class IncidentDiagnosisExecutor:
         marker = {}
         if batch and "synthesis_protocol" in prepared["batch_review"]:
             marker["synthesis_protocol"] = prepared["batch_review"]["synthesis_protocol"]
+            if marker["synthesis_protocol"] == DIRECT_SYNTHESIS:
+                metrics = dict(received.get("scope_metrics", {}))
+                if rejection:
+                    metrics["rejection"] = rejection
+                    # A failed synthesis may retain member evidence for history only.
+                    # Never send this record through stage delivery or adoption.
+                    if "member_review" in received:
+                        marker["member_review"] = received["member_review"]
+                elif received["analysis"]:
+                    metrics["received_analysis_bytes"] = len(encoded(received["analysis"]))
+                marker["scope_metrics"] = metrics
         async with self.service.transaction(tenant) as store:
             run, _ = await self.locked(store, rid)
             response_id = await self.save(store, run, model, "model_response", {"schema_version": VERSION,

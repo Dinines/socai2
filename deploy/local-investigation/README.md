@@ -23,6 +23,10 @@
 
 **事件诊断调用上限。** 显式加载[仓内共享策略](investigation-policy-case-v1.toml#L30)后，新事件 Run 的 `incident_diagnosis.max_model_calls` 上限为 8 次。告警上限仍为 2 次，共享模板中的 Case 上限为 6 次。事件每轮共用 131,072 令牌和 300 秒。每次仍核 60,000 字符保护、准备字节和 65,536 令牌的上下文，并预留 12,288 输出令牌与 1,024 安全余量。
 
+**事件分批综合 V5。** 如需启用，将[可选配置段](incident-synthesis-v5.example.toml)完整加入一份独立的调查策略，显式选择该策略。它只改变新分批计划的综合步骤，分别限制原答和交付投影的字节数。单次和整轮令牌限制仍单独计量。没有此段时沿用原规划，旧轮回放按原协议执行。删除该段后新轮恢复原策略。仓内示例不会自动加载。
+
+启用后新建的 V5 分批轮次使用内部修订 3，版本与范围由程序冻结，无需追加设置。发布需使用同版[事件清单](analysis-incident-release-fragment.json)及[调查联合清单](analysis-case-release-fragment.json)，包含成员和引用还原逻辑。历史轮次按原版读取。未决关系拆题且其余校验通过时，成员分析只供查阅失败历史，现有采用结果保持。详见[版本与结果读取](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md#兼容及失败定位)。
+
 **无需另配分批开关。** [事件执行器](../../services/api/app/socai2/incident_diagnosis_executor.py#L163)优先沿用原单次合同。仅明确的消息过长、准备字节超限或上下文超限会进入分批评估，独立于下文的 `incident.activity`。程序保持每名成员完整，按来源角色合并相同字段表达，保留逐条引用。发送前同时预留 N 次局部与 1 次综合，最少需 3 次。若旧上限为 2，单次可用仍正常走原路径，需分批时首批不发。8 次上限不保证 7 批均能容纳。局部不单独发布，综合须检查例外、正反依据与跨批关系两端，提交时再核版本。
 
 策略按进程加载，每轮保存策略快照和限额。仓内模板变更不会更新常驻站的独立配置，旧轮沿用原冻结值。[本次离线核验](../../docs/operations/evidence/investigation-v2-event-budget-20261214-01/07-policy.md)仅覆盖策略和预算判断。[事件分批验收](../../docs/operations/evidence/investigation-v2-incident-batches-20261214-01/README.md)分列原冻结输入离线测量、独立库及新批 Kafka 到 C1 读回。回答使用替身，不表示常驻进程已切换或真实模型验收通过。

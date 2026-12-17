@@ -8,6 +8,7 @@ from .model_errors import (
     RESPONSE_ENVELOPE_INVALID,
     ModelCallError,
 )
+from .runtime_policy import DIRECT_SYNTHESIS
 from .stage_delivery_source import VERSION as DELIVERY_VERSION
 from .stage_inputs import VERSION as INPUT_VERSION
 
@@ -81,8 +82,147 @@ def checked_delivery(candidate, receipt):
             or not isinstance(body["received_analysis"], dict)
             or not isinstance(prepared["source_map"], dict)):
         raise ValueError("incident_parsed_response_invalid")
-    check_index(receipt, prepared, body["received_analysis"], response=body)
-    return body["received_analysis"], prepared["source_map"]
+    member_index = check_index(receipt, prepared, body["received_analysis"], response=body)
+    if member_index is not None and available and "received_analysis_bytes" not in body["scope_metrics"]:
+        raise ValueError("incident_synthesis_metrics_invalid")
+    return body["received_analysis"], prepared["source_map"], member_index
+
+
+def _check_unit_sources(unit, names, source_ids, aliases, sources):
+    """Match the exact signed reference order, including any opposing sources."""
+    if not names or len(set(names)) != len(names) or unit["declared_scope"] != {"alert_refs": names}:
+        raise ValueError("incident_synthesis_binding_invalid")
+    refs, owners = [], set()
+    for sid in source_ids:
+        source = sources[sid]
+        if len(source["alert_ids"]) != 1:
+            raise ValueError("incident_synthesis_source_invalid")
+        owners.update(source["alert_ids"])
+        refs.append({"source_id": sid, "alert_ids": source["alert_ids"], "ref": source["ref"]})
+    if (len(set(source_ids)) != len(source_ids) or owners != {aliases[a] for a in names}
+            or unit["resolved_refs"] != refs):
+        raise ValueError("incident_synthesis_source_invalid")
+
+
+def _template_index(receipt, review, aliases, sources, *, scoped):
+    """Text is traceable, but only its signed member can supply evidence."""
+    from .ai_stage_delivery import template_members
+
+    units, use = receipt["retained_units"], receipt["use"]
+    material = [u["path"] for u in units if u["kind"] != "member_texts"]
+    if use["material_paths"] != material or use["dispatch_paths"]:
+        raise ValueError("incident_synthesis_material_invalid")
+    if not units and not use["conclusion_available"]:
+        return {}  # A rejected synthesis has no member index.
+    if set(review["rows"]) != set(aliases):
+        raise ValueError("incident_synthesis_binding_invalid")
+    expanded = template_members(units, review)
+    for unit in units:
+        if unit["kind"] == "member_texts":
+            if unit["resolved_refs"] or unit["declared_scope"] is not None:
+                raise ValueError("incident_synthesis_material_invalid")
+        elif unit["kind"] == "members":
+            member = expanded[unit["path"]]
+            _check_unit_sources(unit, [member["alert_ref"]], member["source_ids"], aliases, sources)
+        elif scoped and unit["kind"] != "empty_array" and unit["path"].startswith(("$.findings[", "$.open_questions[")):
+            key = unit["path"][2:].split("[", 1)[0]
+            if unit["kind"] != key:
+                raise ValueError("incident_synthesis_binding_invalid")
+            item = unit["value"]
+            if not item["source_ids"]:
+                raise ValueError("incident_synthesis_source_invalid")
+            opposing = item["counterevidence_ids"] if key == "findings" else []
+            _check_unit_sources(unit, item["alert_refs"], item["source_ids"] + opposing, aliases, sources)
+    return expanded
+
+
+def _rescan_direct(payload, units):
+    """A matching digest alone does not prove a path points to that actual occurrence."""
+    from hashlib import sha256
+
+    from .ai_stage_delivery import selection
+    from .closed_json_units import read_units
+    from .stage_delivery_source import response_choices, response_content_path
+
+    choices = response_choices(payload)
+    if not isinstance(choices, list) or len(choices) != 1 or choices[0]["finish_reason"] != "stop":
+        raise ValueError("incident_synthesis_original_invalid")
+    content = choices[0]["message"]["content"]
+    path = response_content_path(payload)
+    selected = selection("I")
+    selected["fields"] = (*selected["fields"], ("severity_opinion",), ("business_verdict",))
+    scanned = read_units(content, **selected)
+    if (scanned["parse_state"] != "complete_json" or scanned["invalid_units"] or scanned["missing_units"]
+            or len(scanned["units"]) != len(units)):
+        raise ValueError("incident_synthesis_original_invalid")
+    for actual, unit in zip(scanned["units"], units, strict=True):
+        start, end = actual["value_span"]
+        if (unit["original_content_path"] != path or any(unit[key] != value for key, value in actual.items())
+                or unit["value_sha256"] != sha256(content[start:end].encode()).hexdigest()):
+            raise ValueError("incident_synthesis_original_invalid")
+    return content
+
+
+def _direct_index(receipt, review, aliases, sources, response, analysis):
+    """Return the verified original and positive references for each individual projection."""
+    from .baseline_store import encoded
+    from .incident_member_scopes import decode_answer, resolve_member_scopes
+    from .incident_synthesis_refs import reference_units
+
+    units, use = receipt["retained_units"], receipt["use"]
+    if use["material_paths"] != [u["path"] for u in units] or use["dispatch_paths"]:
+        raise ValueError("incident_synthesis_material_invalid")
+    if not use["conclusion_available"]:
+        if units or analysis or response.get("validated_members"):
+            raise ValueError("incident_synthesis_material_invalid")
+        return {}  # Never rebuild usable material from a rejected original.
+    if (not units or receipt["delivery"]["state"] != "complete"
+            or review["member_aliases"] != {aid: a for a, aid in aliases.items()}):
+        raise ValueError("incident_synthesis_binding_invalid")
+    body = decode_answer(_rescan_direct(response["raw"], units))
+    scopes = resolve_member_scopes(body, review, sources)
+    body = scopes.expanded
+    referenced = reference_units(body) if "synthesis_prompt_version" in review else {}
+    metrics = response["scope_metrics"]
+    if (metrics["answer_bytes"] != scopes.answer_bytes or metrics["projection_bytes"] != scopes.projection_bytes
+            or metrics["max_answer_bytes"] != review["max_answer_bytes"]
+            or metrics["max_projection_bytes"] != review["max_projection_bytes"]
+            or ("received_analysis_bytes" in metrics and metrics["received_analysis_bytes"] != len(encoded(analysis)))):
+        raise ValueError("incident_synthesis_metrics_invalid")
+    index = {}
+    for unit in units:
+        path, raw = unit["path"], unit["value"]
+        raw = referenced.get(path, raw)
+        if path in scopes.bindings:
+            members = scopes.bindings[path]
+            names = [m["alert_ref"] for m in members]
+            ids = [sid for m in members for sid in m["source_ids"]] + raw.get("counterevidence_ids", [])
+            _check_unit_sources(unit, names, ids, aliases, sources)
+            resolved = {r["source_id"]: r for r in unit["resolved_refs"]}
+            for member in members:
+                aid = aliases[member["alert_ref"]]
+                index[aid] = (path, [resolved[sid] for sid in member["source_ids"]])
+        elif unit["kind"] in {"findings", "open_questions"}:
+            if not raw["source_ids"]:
+                raise ValueError("incident_synthesis_source_invalid")
+            ids = raw["source_ids"] + raw.get("counterevidence_ids", [])
+            _check_unit_sources(unit, raw["alert_refs"], ids, aliases, sources)
+        else:
+            ids = (raw if path == "$.diagnosis.source_ids" else
+                   raw["source_refs"] if path == "$.severity_opinion" else [])
+            refs = [{"source_id": sid, "alert_ids": sources[sid]["alert_ids"], "ref": sources[sid]["ref"]}
+                    for sid in ids]
+            if unit["declared_scope"] is not None or unit["resolved_refs"] != refs:
+                raise ValueError("incident_synthesis_source_invalid")
+    body["members"] = [dict(m) for m in scopes.members]
+    for member in body["members"]:
+        member["alert_id"] = aliases[member.pop("alert_ref")]
+    for key in ("findings", "open_questions"):
+        for item in body[key]:
+            item["alert_ids"] = [aliases[name] for name in item.pop("alert_refs")]
+    if body != analysis or response["validated_members"] != body["members"] or set(index) != set(aliases.values()):
+        raise ValueError("incident_analysis_index_invalid")
+    return index
 
 
 def check_index(receipt, request, analysis, *, response=None):
@@ -92,27 +232,44 @@ def check_index(receipt, request, analysis, *, response=None):
         raise ValueError("incident_member_aliases_invalid")
     batch = request.get("batch") or {}
     review = batch.get("review") or {}
+    aliases = {alias: aid for aid, alias in members.items()}
     compact = "synthesis_protocol" in review or "synthesis_protocol" in (response or {})
+    expanded = None
     if compact:
         from .baseline_store import StoreError
         from .incident_batch_synthesis import (
             MEMBER_KEYS,
+            SCOPED_SYNTHESIS,
+            TEMPLATE_KEYS,
+            TEMPLATE_PROTOCOLS,
             check_synthesis_wire,
             expand_member,
+            synthesis_protocol,
         )
 
-        if (batch.get("phase") != "synthesis" or batch.get("member_aliases") != members
-                or review.get("member_keys") != MEMBER_KEYS):
+        if batch.get("phase") != "synthesis" or batch.get("member_aliases") != members:
             raise ValueError("incident_synthesis_binding_invalid")
         try:
             check_synthesis_wire(request["body"], review, response)
-        except StoreError as exc:
+            protocol = synthesis_protocol(review)
+            if protocol == DIRECT_SYNTHESIS:
+                return _direct_index(receipt, review, aliases, request["source_map"], response, analysis)
+            template = protocol in TEMPLATE_PROTOCOLS
+            if review.get("member_keys") != (TEMPLATE_KEYS if template else MEMBER_KEYS):
+                raise ValueError("incident_synthesis_binding_invalid")
+            if template:
+                expanded = _template_index(receipt, review, aliases, request["source_map"],
+                                           scoped=protocol == SCOPED_SYNTHESIS)
+        except (StoreError, KeyError, TypeError) as exc:
             raise ValueError("incident_synthesis_binding_invalid") from exc
-    aliases = {alias: aid for aid, alias in members.items()}
     expected = {}
     for unit in receipt["retained_units"]:
         key = unit["path"][2:].split("[", 1)[0]
         value = unit["value"]
+        if key == "member_texts":
+            if expanded is None:
+                raise ValueError("incident_synthesis_binding_invalid")
+            continue
         if key.startswith("diagnosis."):
             expected.setdefault("diagnosis", {})[key.split(".", 1)[1]] = value
         elif key in {"members", "findings", "open_questions"}:
@@ -121,7 +278,9 @@ def check_index(receipt, request, analysis, *, response=None):
                 continue
             item = dict(value)
             if key == "members":
-                if compact:
+                if expanded is not None:
+                    item = expanded[unit["path"]]
+                elif compact:
                     try:
                         item = expand_member(value)
                     except StoreError as exc:

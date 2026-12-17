@@ -15,6 +15,7 @@ from .baseline_model_view import blocked
 from .baseline_store import StoreError
 from .citation_quality import issue, new_review, record_references
 from .closed_json_units import read_units
+from .runtime_policy import DIRECT_SYNTHESIS
 from .stage_delivery import Unit
 from .stage_result_contracts import IncidentOutput
 
@@ -35,6 +36,25 @@ def selection(stage):
 
 def key_of(path):
     return path.removeprefix("$.").split("[", 1)[0]
+
+
+def template_members(units, review):
+    """Expand signed text bindings by original unit path, never by frozen alias order."""
+    from .incident_batch_synthesis import PROTOCOL_ERROR, expand_members
+
+    rows = {"members": [], "member_texts": []}
+    ends = {}
+    for unit in units:
+        key = key_of(unit["path"])
+        if key not in rows:
+            continue
+        if (unit["kind"] != key or unit["path"] != f"$.{key}[{len(rows[key])}]"
+                or unit["value_span"][0] < ends.get(key, 0)):
+            raise StoreError(PROTOCOL_ERROR, 422)
+        rows[key].append(unit["value"])
+        ends[key] = unit["value_span"][1]
+    expanded = expand_members(rows["members"], rows["member_texts"], review)
+    return {f"$.members[{i}]": row for i, row in enumerate(expanded)}
 
 
 def checked_value(stage, unit, prepared):
@@ -118,8 +138,87 @@ def project_incident(key, item, index, refs):
         "evidence_refs": refs, "limitations": ["question_not_a_fact"]}
 
 
+def _record(unit, content, original_id, content_path, declared, resolved, issues):
+    start, end = unit["value_span"]
+    return Unit.model_validate({**unit, "original_artifact_id": original_id,
+        "original_content_path": content_path, "value_sha256": hashlib.sha256(content[start:end].encode()).hexdigest(),
+        "declared_scope": declared, "resolved_refs": resolved, "structure_state": "valid",
+        "quality_issues": issues}).model_dump(mode="json")
+
+
+def _direct_unit(unit, members, prepared, quality, by_alias):
+    """Sign one real row. Each analysis item has only the support belonging to that member."""
+    path, names, resolved = unit["path"], [], []
+    sources = prepared["source_map"]
+    for member in members:
+        alias = member["alert_ref"]
+        value = checked_value("I", {**unit, "value": member}, prepared)
+        owner = value["alert_id"]
+        coverage = next(m for m in prepared["data"]["members"] if m["alert_id"] == owner)
+        if not coverage.get("included"):
+            raise StoreError("incident_member_not_read", 422)
+        ids = [*value["source_ids"], *unit["value"].get("counterevidence_ids", [])]
+        refs = references(ids, sources, quality, path, [owner])
+        checks = Checks(citation_review=quality)
+        checks.prose(value["assessment"], path + ".assessment", ids, sources,
+                     prepared["data"], "incident_answer", owned=[owner])
+        for index, text in enumerate(value["limitations"]):
+            checks.prose(text, f"{path}.limitations[{index}]", ids, sources,
+                         prepared["data"], "incident_answer", owned=[owner])
+        support = [r["ref"] for r in refs if r["source_id"] in value["source_ids"]]
+        by_alias[alias] = (value, project_incident("members", value, None, support))
+        names.append(alias)
+        resolved.extend(refs)
+    return {"alert_refs": names}, resolved
+
+
+def _direct_rejection(exc, metrics, parsed, finish_reason):
+    path = getattr(exc, "path", "$")
+    return {"analysis": {}, "result": None, "validated_members": [], "retained_units": [],
+        "scope_metrics": {**metrics, **getattr(exc, "metrics", {}), "path": path},
+        "missing_units": [], "invalid_units": [{"path": path, "reason_code": exc.code}],
+        "quality": new_review(), "parse": {"state": "complete_json" if parsed else "unusable",
+            "truncated": finish_reason == "length", "reasons": [] if parsed else [exc.code]},
+        "delivery": {"state": "none", "reasons": [exc.code]},
+        "use": {"material_paths": [], "dispatch_paths": [], "conclusion_available": False,
+                "adoption_eligible": False, "comparison_eligible": False, "reasons": [exc.code]}}
+
+
 def receive(stage, content, prepared, original_artifact_id, *, finish_reason="stop", original_content_path=CONTENT_PATH):
     selected = selection(stage)
+    batch_review = prepared.get("batch_review") if stage == "I" else None
+    direct, by_alias, metrics, referenced = None, {}, {}, {}
+    if batch_review and batch_review.get("synthesis_protocol") == DIRECT_SYNTHESIS:
+        from .incident_member_scopes import (
+            ScopeError,
+            decode_answer,
+            resolve_member_scopes,
+        )
+
+        metrics = {k: batch_review.get(k) for k in ("max_answer_bytes", "max_projection_bytes")}
+        parsed = False
+        try:
+            if finish_reason != "stop":
+                raise ScopeError("synthesis_incomplete")
+            if batch_review.get("member_aliases") != prepared.get("member_aliases"):
+                raise ScopeError("synthesis_protocol_invalid")
+            body = decode_answer(content)
+            parsed = True
+            direct = resolve_member_scopes(body, batch_review, prepared["source_map"])
+            if "synthesis_prompt_version" in batch_review:
+                from .incident_synthesis_refs import reference_units
+
+                referenced = reference_units(direct.expanded)
+            metrics.update(answer_bytes=direct.answer_bytes, projection_bytes=direct.projection_bytes)
+        except StoreError as exc:
+            return _direct_rejection(exc, metrics, parsed, finish_reason)
+    template = False
+    if batch_review:
+        from .incident_batch_synthesis import TEMPLATE_PROTOCOLS
+
+        template = batch_review.get("synthesis_protocol") in TEMPLATE_PROTOCOLS
+        if template:
+            selected["arrays"] = (*selected["arrays"], ("member_texts",))
     if stage == "I" and severity_opinion.enabled(prepared):
         selected["fields"] = (*selected["fields"], ("severity_opinion",))
     if stage == "I" and business_verdict.enabled(prepared):
@@ -127,6 +226,12 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
     scanned = read_units(content, **selected)
     retained, analysis, quality = [], {}, new_review()
     invalid, missing = copy.deepcopy(scanned["invalid_units"]), copy.deepcopy(scanned["missing_units"])
+    expanded = {}
+    if template:
+        try:
+            expanded = template_members(scanned["units"], batch_review)
+        except StoreError as exc:
+            invalid.append({"path": "$.members", "reason_code": exc.code})
     sources = prepared["source_map"]
     attck_mappings, attck_validation = None, None
     if stage == "A":
@@ -145,7 +250,19 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
         key, before = key_of(path), len(quality["issues"])
         if stage == "A" and key == alert_attck.FIELD:
             continue
+        if template and key in {"members", "member_texts"} and not expanded:
+            continue
         try:
+            # Validate the expanded view while signing original values and original spans.
+            checked = unit
+            if path in referenced:
+                raw = referenced[path]
+                checked = {**unit, "value": raw}
+            if direct and key == "members":
+                declared, resolved = _direct_unit(unit, direct.bindings[path], prepared, quality, by_alias)
+                retained.append(_record(unit, content, original_artifact_id, original_content_path,
+                                        declared, resolved, quality["issues"][before:]))
+                continue
             if key == business_verdict.FIELD:
                 record = business_verdict.receive_unit(unit, content, original_artifact_id, original_content_path)
                 retained.append(record)
@@ -153,7 +270,9 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                 continue
             if key == "severity_opinion":
                 value, record, review = severity_opinion.receive_unit(
-                    unit, content, prepared, original_artifact_id, original_content_path)
+                    checked, content, prepared, original_artifact_id, original_content_path)
+                if path in referenced:
+                    record["value"] = unit["value"]
                 retained.append(record)
                 analysis[key] = value
                 for field in ("issues", "references", "processing"):
@@ -164,7 +283,11 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                 raise StoreError("section_item_limit_exceeded", 422)
             if key == "members" and isinstance(raw, dict) and member_counts.get(raw.get("alert_ref"), 0) > 1:
                 raise StoreError("duplicate_members_definition", 422)
-            value = checked_value(stage, unit, prepared)
+            # The text table is checked together with its member bindings above.
+            # Sign the actual response rows, but project only expanded members.
+            if path in expanded:
+                checked = {**unit, "value": expanded[path]}
+            value = None if key == "member_texts" else checked_value(stage, checked, prepared)
             owned = ([value["alert_id"]] if key == "members" else value.get("alert_ids")) if isinstance(value, dict) else None
             ids = (value.get("source_ids", []) if isinstance(value, dict) else
                    value if key in {"evidence_ids", "diagnosis.source_ids"} else None)
@@ -190,11 +313,10 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                 checks.prose(text, at, ids or [], sources, prepared["data"], "alert_answer" if stage == "A" else "incident_answer", owned=owned)
             declared = ({"alert_refs": [raw["alert_ref"]]} if "alert_ref" in raw else
                         {"alert_refs": raw["alert_refs"]} if "alert_refs" in raw else None) if isinstance(raw, dict) else None
-            start, end = unit["value_span"]
-            retained.append(Unit.model_validate({**unit, "original_artifact_id": original_artifact_id,
-                "original_content_path": original_content_path, "value_sha256": hashlib.sha256(content[start:end].encode()).hexdigest(),
-                "declared_scope": declared, "resolved_refs": resolved, "structure_state": "valid",
-                "quality_issues": quality["issues"][before:]}).model_dump(mode="json"))
+            retained.append(_record(unit, content, original_artifact_id, original_content_path,
+                                    declared, resolved, quality["issues"][before:]))
+            if key == "member_texts":
+                continue
             if key.startswith("diagnosis."):
                 analysis.setdefault("diagnosis", {})[key.split(".")[1]] = value
             elif key in A_FIELDS:
@@ -210,6 +332,10 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
         except (StoreError, ValidationError, KeyError, TypeError, StopIteration) as exc:
             invalid.append({"path": path, "reason_code": exc.code if isinstance(exc, StoreError) else "unit_shape_or_identity_invalid"})
     result = None
+    if direct:
+        order = batch_review["selected_aliases"]
+        analysis["members"] = [by_alias[a][0] for a in order if a in by_alias]
+        projected["members"] = [by_alias[a][1] for a in order if a in by_alias]
     members = analysis.get("members", []) if stage == "I" else None
     if stage == "I":
         expected = set(prepared["member_aliases"])
@@ -244,9 +370,10 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
     parse = {"state": scanned["parse_state"], "truncated": scanned["truncated"] or finish_reason == "length",
              "reasons": [*scanned["reasons"], *(["provider_length"] if finish_reason == "length" else [])]}
     return {"analysis": analysis, "result": result, "validated_members": members, "retained_units": retained,
+        **({"member_scopes": direct, "scope_metrics": metrics} if direct else {}),
         "missing_units": missing, "invalid_units": invalid, "quality": quality, "parse": parse,
         **({"attck_validation": attck_validation} if stage == "A" else {}),
         "delivery": {"state": delivery, "reasons": [] if delivery == "complete" else ["required_units_missing_or_invalid"]},
-        "use": {"material_paths": [u["path"] for u in retained], "dispatch_paths": [],
+        "use": {"material_paths": [u["path"] for u in retained if u["kind"] != "member_texts"], "dispatch_paths": [],
             "conclusion_available": result is not None, "adoption_eligible": False, "comparison_eligible": False,
             "reasons": ["case_adoption_and_comparison_not_applicable", *([] if result else ["core_conclusion_or_scope_unavailable"])]}}

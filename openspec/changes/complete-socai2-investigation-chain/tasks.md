@@ -6,15 +6,84 @@
 
 ## 当前范围与顺序
 
+**事件综合 V5 修订 3 部署到 21** · [实施与验收](investigation_interfaces/implementation-plan.md#事件综合-v5-修订-3-部署到-21) · [本批结果](../../../docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)
+
+- [ ] 00、09 · 核新旧协议、范围与独立验收，提交候选，保留未提交工作和回退版本。
+- [ ] 07 · 核对 21 调查 HTTP 服务、调度器、加载的修订与非计费验证。
+- [ ] 08 · 仅一件合成小案，检查 Kafka 增量、分诊、事件、升级、首次调查、记忆及读取。
+- [ ] 00 · 核验实测边界与交接，核对 main、V1.1 及 SpiritHub 的 server 引用。
+
+**事件综合 V5** · [分工、合同与验收](investigation_interfaces/incident-synthesis-v5.md) · [实施次序](investigation_interfaces/implementation-plan.md#事件综合-v5-实施次序)
+
+- [x] 00、02、05、08 · 对照 V4 实测和实际局部字段，界定三方职责、直接绑定、预算、接收、调查读回及验收口径。
+- [x] 08、02 · 显式版本、同轮候选分组、冻结范围与独立预算预检，保留旧单次及 V1–V4。见[规划与交接复核](../../../docs/operations/evidence/investigation-v2-incident-v5-20261216-01/README.md#规划和交接复核)。
+- [x] 02、05、08 · 直接绑定、反证与改判校验、原件签收和拒因通过小案及[56 条同源离线对照](../../../docs/operations/evidence/investigation-v2-incident-v5-20261216-01/README.md)。
+- [x] 05 · 隔离 PostgreSQL 验事件采用和全量调查读回，另核部分入案、证据范围、仅重排与方向变化。见[存读和记忆验收](../../../docs/operations/evidence/investigation-v2-incident-v5-20261216-01/README.md)。
+- [x] 08、05、00 · [同源模拟局部加单次真实综合](investigation_interfaces/implementation-plan.md#事件综合-v5-单次真实复验)执行与时序核对完成。[本批失败记录](../../../docs/operations/evidence/investigation-v2-incident-v5-live-20261216-01/README.md)显示等待响应头超时，未取得原答、用量或签收结果。没有重试。
+- [x] 05 · [综合超时核验](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/05.md)通过。隔离调度已核局部记录、最后一步未知、旧判断与 C1 读回。已更正异常测试夹具。
+- [x] 08、02、00 · 核实[本机网关的可观测边界](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/08.md)与[同源模拟输出负担](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/02.md)。显式沿用只做断网对照，未切新协议。
+- [x] 02、08 · [单次隔离回放与网关计时](design.md#事件综合回放的网关计时)。同一随机标识摘要核上游等头、正文未齐、完整返回及旧配置兼容。见[回环验收](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/08.md)。
+- [x] 02、00 · 客户端结束回执固定当时可见的网关阶段，另读晚到记录，核实快照、原超时和单发次数不变。见[客户端复核](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/02-client.md)及[联合复核](../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/README.md#联合复核)。
+- [x] 08、05、00 · [同源 56 条单次真实综合与分段计时](investigation_interfaces/implementation-plan.md#事件综合-v5-分段计时实测)。[本次计时与单发复核](../../../docs/operations/evidence/investigation-v2-incident-v5-timed-20261216-01/README.md)完成，210.750 秒收到完整答复，业务拒收。
+- [x] 02、05、08、00 · [输入与输出约束核对](investigation_interfaces/implementation-plan.md#事件综合-v5-输入输出核对)。[离线复核](../../../docs/operations/evidence/investigation-v2-incident-v5-io-review-20261216-01/README.md)确认旧提示与原拒因保持，新提示减 115 个聊天令牌，单题完整覆盖与拆题拒绝均通过。
+- [x] 02 · [显式沿用本轮判断](investigation_interfaces/implementation-plan.md#事件综合-v5-继承与局部保留)，检查资格、短行、原件与逐条恢复。[53 条沿用与 3 条完整单答](../../../docs/operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/02.md)已逐条核实。
+- [x] 08 · 精简重复引用，核版本、同项来源归属、正反方向、真实路径与同源 56 条计量。[新旧三版与完整投影](../../../docs/operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/08.md)已核对。
+- [x] 05 · 保留关系拆题时独立有效的成员分析，核隔离保存、读回和不发布边界。[5 条隔离库与 56 条模拟件](../../../docs/operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/05.md)已读回。
+- [x] 00 · 核对三项在同一批数据中的组合、旧版兼容和实际证据。[联合验收](../../../docs/operations/evidence/investigation-v2-incident-v5-reuse-20261216-01/README.md)通过，498 项定向测试及隔离数据库另验。
+- [ ] 08、05、00 · 真实模型业务验收仍待通过。复核新版提示下单题完整覆盖、本人依据、例外、改判及签收结果。
+- [ ] 08、00 · 从 Kafka 进入，核完整真实事件整轮、共用时限、实际采用及调查读取。
+
+**事件综合 V4 单次真实复验** · [预检、单发与验收](investigation_interfaces/implementation-plan.md#事件综合-v4-单次真实复验)
+
+- [x] 08、02、00 · [同源 56 条预检与单发](../../../docs/operations/evidence/investigation-v2-incident-v4-live-20261216-01/08.md)完成。完整绑定 V4，单次调用 278.862 秒后返回，输入 4,807、输出 9,179 个令牌。
+- [x] 05、00 · [独立读回](../../../docs/operations/evidence/investigation-v2-incident-v4-live-20261216-01/05.md)已核原答结构、支持与来源、正式拒因、有效材料和耗时。
+- [ ] V4 真实综合通过业务签收。[本批未通过](../../../docs/operations/evidence/investigation-v2-incident-v4-live-20261216-01/README.md)，52 段判断无引用，另测规范化和逐条展开长度均超对应上限。保留原答，不重试。
+
+**事件综合的独立判断与证据范围** · [设计](design.md#事件综合的独立判断与证据范围) · [步骤](investigation_interfaces/implementation-plan.md#事件综合的独立判断与证据范围)
+
+- [x] 02 · [特殊成员独立判断、单项范围及版本选择](../../../docs/operations/evidence/investigation-v2-incident-scopes-20261216-01/02.md)通过，保留原有预算和旧版读取。
+- [x] 05 · [事件原件接收和调查 C1](../../../docs/operations/evidence/investigation-v2-incident-scopes-20261216-01/05.md)按独立判断、证据方向和实际范围核验，四条隔离数据库存读通过。
+- [x] 08、00 · [56 条同源离线核验](../../../docs/operations/evidence/investigation-v2-incident-scopes-20261216-01/08.md)和[定向回归](../../../docs/operations/evidence/investigation-v2-incident-scopes-20261216-01/README.md)通过。旧 V3 真实答复保持拒收，本步 V4 仅用模拟答复。真实复验另列。
+
+**新版事件综合单次真实验证** · [预检、单发和验收](investigation_interfaces/implementation-plan.md#新版事件综合单次真实验证)
+
+- [x] 02、08、05、00 · [核路由与真实单发](../../../docs/operations/evidence/investigation-v2-incident-v3-live-20261216-01/08.md)、[独立读回](../../../docs/operations/evidence/investigation-v2-incident-v3-live-20261216-01/05.md)完成。两批局部为模拟结果，真实综合一次，146.821 秒返回，实报 9,762 个令牌。
+- [ ] V3 真实综合通过业务签收。[本次未通过](../../../docs/operations/evidence/investigation-v2-incident-v3-live-20261216-01/README.md)，3 条特殊成员错误共用文本，跨批必需依据 0/2，发现与待核问题的声明范围超出引用覆盖。原答原样保留，不重发。
+
+**事件综合复用判断原文** · [字段与版本](investigation_interfaces/batch-analysis.md#事件综合复用判断原文) · [执行顺序](investigation_interfaces/implementation-plan.md#事件综合复用判断原文)
+
+- [x] 02 · [事件综合选版与预算](../../../services/api/tests/test_socai2_incident_synthesis_compact.py)、[按成员展开及拒收](../../../services/api/tests/test_socai2_incident_synthesis_templates.py)已通过。原 V1、V2 按冻结版本读取。
+- [x] 05 · [隔离 PostgreSQL 存读](../../../docs/operations/evidence/investigation-v2-incident-members-20261215-01/05.md)已核四成员共用原文、独立证据、事件诊断采用和 C1 冻结材料。
+- [x] 08、00 · [56 条独立同源对照](../../../docs/operations/evidence/investigation-v2-incident-members-20261215-01/08.md)与[定向复验](../../../docs/operations/evidence/investigation-v2-incident-members-20261215-01/README.md)通过。该批为模拟答复重编码，后续真实综合单列记录。
+
+**事件综合回放的客户端分段计时** · [设计](design.md#事件综合回放的客户端分段计时) · [验收步骤](investigation_interfaces/implementation-plan.md#区分事件综合超时的客户端阶段)
+
+- [x] 02 · 在现有单发客户端记录观察到的阶段与耗时，核发送、返回、超时、未知和防重，保持业务与历史不变。[工具手册与命令行摘要](../../../tools/testdata/incident_synthesis_replay/README.md#从客户端回执定位等待阶段)
+- [x] 08、00 · 以本机替身独立核实响应头前后超时与正常返回，回读私有记录，核未重试和验收边界。[三个回环场景](../../../docs/operations/evidence/investigation-v2-replay-timing-20261215-01/08.md)和[85 项定向检查](../../../docs/operations/evidence/investigation-v2-replay-timing-20261215-01/README.md)通过。上次真实超时仍没有可签收结果。
+
+**事件最终综合单阶段回放** · `investigation-v2-incident-synthesis-replay-20261215-01` · [设计与非目标](design.md#事件最终综合单阶段回放) · [验收顺序](investigation_interfaces/implementation-plan.md#只回放事件分批的最终综合)
+
+- [x] 02 · 从明确的冻结合成材料重建事件与全部已签收局部，默认离线复核同版综合、全员、正反来源和跨包关系。核缺基线、缺答复和错配边界。[13 项对照](../../../docs/operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/02.md)及[离线读回](../../../docs/operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/08.md)通过。
+- [x] 07、02 · 核同版计量、仅综合引导变化、正式封装和校验。用替身验证单发、超限、重复、错误和未知保护，私有回执可独立读取。[断网单发演练](../../../docs/operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/07.md)通过，真实生成零次。
+- [ ] 00 统筹 · 前置通过且本批获准后，仅在本机用上述模拟局部实调一次最终综合，按真实结果核签收。[本机唯一一次尝试](../../../docs/operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/README.md#本机单次真实综合)客户端超时，用量未知，无答复可验收，未重发。该项保留未通过。
+- [x] 09 · 独核实际请求与回执、成员、跨包核对、反证及交付界限。记录未验和失败，不改变原轮或正式业务。[独审](../../../docs/operations/evidence/investigation-v2-incident-synthesis-replay-20261215-01/09.md)完成。离线与替身通过，唯一一次实调本地超时，上游接收、生成和用量未知，未取得可签收答复。
+
+**21 已部署版本的真实模型单案首查** · `investigation-v2-live-model-20261215-01` · [本次范围](design.md#21-真实模型单案首查) · [验收顺序与停止条件](investigation_interfaces/implementation-plan.md#21-一批中性告警的真实模型首查)。只验现有行为，保留本批记录。
+
+- [x] 07 · 核现役配置与隔离范围，一批三条中性材料经 21 Kafka、Fusion 形成独立新事件，按号核真实 27B 分诊、诊断、签收与保存。[三条分诊和一轮诊断均已保存](../../../docs/operations/evidence/investigation-v2-live-model-20261215-01/07.md#分诊事件升案)
+- [x] 07 · 仅由该事件申请一次无人工首题的调查。核实际 C1–C6 及可选步骤、报告、当前指针、记忆和来源读回。分列上游失败和后续可用结果。[执行、报告和当前判断读回通过，整案部分交付，无题级调用](../../../docs/operations/evidence/investigation-v2-live-model-20261215-01/08.md#首次升案与调查)
+- [x] 查阅及独审 · 按本批快照核 4177，09 对照实际执行、用量、质量、交付及未验范围。未执行、拒收与未知不得按成功核销。[核回 113 件工件，三项交付缺口及一项质量提示保留](../../../docs/operations/evidence/investigation-v2-live-model-20261215-01/09.md)
+
 **调查 V2 本次提交与 21 部署** · `investigation-v2-release-21-20261215-01` · [范围](design.md#调查-v2-完整版本交付到-21) · [检查顺序](investigation_interfaces/implementation-plan.md#调查-v2-发布到-21-的验收顺序)
 
 - [x] 00、02、07、09 · 核两仓最新主线、调查候选范围、隔离单案、平台合同与构建、兼容检查和独立复核。登记未验项与不同于原分支的合并内容。 [候选复核](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)
 - [x] 07 · 补[21 专用计量及打包](design.md#21-的模型计量与随包依赖)。核原计量合同、受控资产摘要、镜像依赖、分阶段窗口和拒绝路径，明确生成与计量的边界。 [候选复核](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/09.md)
 - [x] 02 · 对照[调查专用身份](design.md#21-的调查专用办理人绑定)验证隔离三组办理、错误拒绝、原绑定不变和 21 只读身份核对。[双库、平台受控合同及现站预检](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/02.md)
-- [ ] 00 · 提交并推送调查相关更新，核 socai2 主线和版本分支同提交、SpiritHub 主线 `server` 指向同一服务端版本。
-- [ ] 07、02 · 核 21 原私网代理不变、调查专用硅基流动 27B 网关与分词、数据库、旧案、消费与任务状态和回退条件。未核实的身份映射不得用于办理。
-- [ ] 07、02 · 分步核迁移 137、完整服务与记忆装载、平台同源桥接、Web 版本和受信办理边界，保留每步读回和必要回退结果。
-- [ ] 09、00 · 按实际版本与现场证据独立核原记录、业务读取、身份、调度和未验证范围，同步交接。本次交付不自动关闭原变更。
+- [x] 00 · 提交并推送调查相关更新，核 socai2 主线和版本分支同提交、SpiritHub 主线 `server` 指向同一服务端版本。 [远端引用](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md#远端引用和实际提交)
+- [x] 07、02 · 核 21 原私网代理不变、调查专用硅基流动 27B 网关与分词、数据库、旧案、消费与任务状态和回退条件。未核实的身份映射不得用于办理。 [现场回读](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/07-site.md)
+- [x] 07、02 · 分步核迁移 137、完整服务与记忆装载、平台同源桥接、Web 版本和受信办理边界，保留每步读回和必要回退结果。 [实证](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md#21-生效版本与业务读回)
+- [x] 02、09 · 发布后按[21 隧道登录入口](design.md#21-案件页经本机隧道进入登录)仅修站点代理配置，私有入口核精确配对、错配和直达，再核原隧道匿名登录页可达及业务保护。保留初测和未验范围。 [实证](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/02-site.md#正式站与本机隧道的来源配对)
+- [x] 09、00 · 按实际版本与现场证据独立核原记录、业务读取、身份、调度和未验证范围，同步交接。本次交付不自动关闭原变更。 [实证](../../../docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md)
 
 **本地阶段提交前的单案链路核验** · `investigation-v2-precommit-20261215-01` · [场景、依赖和通过条件](investigation_interfaces/implementation-plan.md#本地阶段提交前的单案链路核验)。只验现有行为与计划提交的文件，不新增产品需求。
 

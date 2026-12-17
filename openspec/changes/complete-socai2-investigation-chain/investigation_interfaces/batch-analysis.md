@@ -2,6 +2,27 @@
 
 [分析入口](../../../../services/api/app/socai2/case_service.py#L289) · [按号读回](../../../../services/api/app/socai2/case_service.py#L296) · [类型](../../../../services/api/app/socai2/investigation_batch_contracts.py) · [本机验收](../../../../docs/operations/evidence/investigation-batches-20261212-01/README.md)
 
+**显式配置的新分批计划。** [事件综合 V5](incident-synthesis-v5.md)从已签收的局部结果继承成员及其证据，改为判断直接带范围，并分开计量答复与逐人投影。下列 V1–V4 规则仍用于原计划。
+
+## 事件综合的独立判断与证据范围
+
+`investigation-v2-incident-scopes-20261216-01` · [验收计划](implementation-plan.md#事件综合的独立判断与证据范围) · [上一版合同](#事件综合复用判断原文)
+
+1. [plan_incident](../../../../services/api/app/socai2/incident_batch_plan.py) 在原来新建 V3 的容量范围选 V4，标识为 `socai2_incident_synthesis_v4`。原 V1、短键 V2 的容量选择和更大仍超限时的拒发规则保持。预检时局部判断未知，计入全员独立判断和不同组合的结构开销、矩阵及原因。实发前重算已签收局部的实际提示、Schema 和预算。旧 V1、V2、V3 及 V4 按冻结版本重建，不凭答复选版，不回退重发。
+2. [prepare_synthesis](../../../../services/api/app/socai2/incident_batch_synthesis.py) 沿用逐成员身份、原始观察、人工陈述、局部方向、支持与反证、限制、关系双方和两端原始来源。局部冲突、反证、例外、需另核及跨包任一端的集合按别名字符串升序去重，K 名成员各有一个位置。`batch_review.private_slots` 将别名绑定到从 1 起的严格整数。列出独用原因和位置，关系两端来源同项必引。不能因端点同时为例外而重复分配。
+3. 答复保留 `member_texts[{s,t,l}]`、`members[{alert_ref,t,r}]`。每名特殊成员在 `Member.anyOf` 有单独分支，固定本人别名和序号且 `r` 非空。普通分支只允许其余别名和 K+1 至 N 的序号。文本数量下限为 K 加上存在普通成员时所需的一项。全部普通或全部特殊时不生成空分支。普通成员只在原有共享规则内复用，空来源数组只继承本人的冻结支持。所有序号必须使用，成员覆盖与顺序按原件验证。
+4. 模型仍负责给出逐人结论、说明关系与例外并提出待核问题。发现 `findings[].alert_refs` 最多 40，正反来源合计最多 40。未决发现和 `open_questions[].alert_refs` 最多 30。每项按真实归属给出引用与成员，跨批关系的两端和必需依据留在同一项。需核多个范围时应分别生成对应发现和问题，至少一道问题覆盖一项未决发现，严禁程序裁剪、虚构来源或事后并题。提示使用单行紧凑 JSON，程序保留模型原文。
+5. `check_synthesis_wire`、`expand_members`、`check_synthesis`、`ai_stage_delivery` 和 `case_incident_receipt.check_index` 复核版本与实际结构、冻结分配、逐人依据和单项归属。案件首步 C1 只使用已验证的成员、发现和待核事项，辅助文字不另作证据。保留展开前后两个容量上限和失败原件。
+
+## 事件综合复用判断原文
+
+`investigation-v2-incident-members-20261215-01` · [实施与证据要求](implementation-plan.md#事件综合复用判断原文)。仅调整事件分批的最后一次综合。告警分诊、单包诊断、局部判断、调查分组、外部接口与持久化合同保持原状。
+
+1. `plan_incident` 与 `prepare_synthesis` 先检查原规范化上界 B。V1 容得下仍用 V1。原 V2 的 B−32N 仍超限则首发前拒绝。其余新计划按每人一条独立文本、最大序号位宽及完整非空来源预留 V3 结构开销，以同一规范化编码比较两种形状，额外为 17 + N × (7 + N 的十进制位数) 字节。V3 输出预留超限仍可选 V2。预检和执行都要按实际提示、Schema、输入和既有各项预算检查。原计划、原件和回放按冻结版本，不能由答复猜协议或失败后换版重发。
+2. `socai2_incident_synthesis_v3` 仍输入各局部已签收的成员方向、状态、缺口、支持与反向引用、例外及跨包候选，供模型判断同一事件内的关系、不一致和逐人适用性。模型负责整起事件的判断、依据与待核事项，其余段沿用原合同。新增 `member_texts[] = {s,t,l}` 依次为最终状态、原文、限制数组。每个 `members[] = {alert_ref,t,r}` 明确给出成员别名、从 1 起的整数文本序号和有序来源数组。不得按数组位置配对成员。
+3. `expand_members(members, member_texts, review)` 只从该成员的冻结支持还原空数组。非空即为完整来源，必须含原支持并按原规则核范围、方向和反证。局部冲突、存在反向依据、例外、`cross_check` 非 none、跨包关系任一端均须独占文本且显式列出非空来源。普通成员限同方向、状态和缺口且完整判断相同时共享。禁用布尔或浮点序号、越界、未用文本、重复或遗漏成员。先核 V3 规范化上限，再核展开后原 B 和业务合同，禁止截断、编造原文或代填缺项。
+4. `ai_stage_delivery` 保留每条原始文本的定位与摘要，文本表不单独进入材料。逐人还原 `alert_ref/state/assessment/source_ids/limitations`，其余原始单元及证据归属保持。事件签收与 `case_incident_receipt.check_index` 从同版原件、请求与冻结来源复核，调查 C1 仍按原合同读取。新旧版本或来源错配必须拒绝。
+
 ## 事件分批综合逐成员短键
 
 `investigation-v2-parallel-20261215-01` · [当前任务](../tasks.md#当前范围与顺序) · [上批拒发依据](../../../../docs/operations/evidence/investigation-v2-mock-flow-20261215-01/07.md)。

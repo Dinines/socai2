@@ -343,6 +343,8 @@ Q04 `/people` 已向本批两名启用的 Spirit Hub 测试人员接通。列表
 
 告警和事件的 `/analysis` 与 `/analysis/runs/{run_id}` 都通过 `partial_analysis` 展示局部材料。先看 `available`。旧式回执的 `artifact_id` 和 `content` 沿用原值。新版 `content.source_schema_version` 为 `socai2.stage-delivery.v1`，`artifact_id` 指向签收回执。`retained_units` 只列签收允许查阅的单元，`missing_units` 和 `invalid_units` 分别给出缺失与未通过签收的路径和原因。每个单元的 `original_artifact_id` 可通过同主体、同 Run 的 `/artifacts/{artifact_id}` 读取，再按 `original_content_path` 和左闭右开的字符区间 `value_span` 定位原值。`available=false` 时展示 `reason`。前轮采用判断继续从 `current` 读取。[本地逐项验收](docs/operations/evidence/stage-partial-history-20261210-01/README.md)
 
+**仅事件综合 V5 修订 3 的失败历史。** 事件的 `partial_analysis.available=true` 且 `content.schema_version=socai2.incident_member_review.v1`、`content.process_only=true` 时，展示为“成员分析，仅供复核”。`artifact_id` 指向本轮综合答复。按 `content.failures[].path` 定位未决发现，`relations[]` 给出被拆开的关系与两端，`questions[]` 给出相关题的路径与范围。`members[]` 含状态、判断、限制、支持、反证与原文位置。按成员读取各自的 `support` 和 `counterevidence`，共用原答位置不代表依据共用。核对失败时 `available=false`，不得从原始答复自行拼接。该轮执行失败，交付仍为 `none`，整事件判断继续读 `current`。告警侧沿用原合同。[接口与范围](openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/incident-synthesis-v5.md#兼容及失败定位)
+
 **阶段一状态：本地验收完成，待统一发布。** 七步开发实施及直接验证已收口，以下保留逐步验收范围；统一发布和发布后验证见[阶段一交付待办](openspec/changes/complete-socai2-investigation-chain/stage1-problems-and-plan-20261114.md#发布与发布后验证待办)。后续调度问题不计入阶段一待办或关闭条件。
 
 A/I v4原结论保留已通过[阶段一步骤1保存读取验收](docs/operations/evidence/stage1-ai-retention-20261114-01/README.md)：引用问题不删除或改判原业务结论，未知引用不伪造证据，引用解析所得的空集合不以虚构依据补齐；引用诊断在既有E32/E33工件链的`model_response.content_json.citation_review`读取，原答另关联`original_response_artifact_id`，最终结果仍从原分析入口读取。A解释模板的真实事实来源不表示模型原引用正确，需与原声明区分。HTTP字段、类型和枚举不变，质量未检查/有问题与交付完整性分开；当前20261117-r1包含上述实现；原本机证据仍只代表当批，21新业务实证见页首两段测试。

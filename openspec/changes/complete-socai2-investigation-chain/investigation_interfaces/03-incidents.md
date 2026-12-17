@@ -57,6 +57,10 @@
 
 ### 事件级分批与整事件综合
 
+[事件综合 V5 设计与验收](incident-synthesis-v5.md)明确程序、局部分析和综合判断的分工，含完整请求与答复示例、容量及 C1 读回。仅新建且显式启用 V5 的分批计划走新协议。单次诊断和历史回执保持原样。
+
+**综合已请求但没收到结果时**，前面各批的签收记录和已知用量保留。本地任务的 `failed / call_timeout` 与上游结果 `unknown` 分开记。没有新的正式判断，不从局部生成待采纳答复。调查只读取仍符合当前材料范围和版本的旧采用判断。详见[正式调度和隔离读回](../../../../docs/operations/evidence/investigation-v2-incident-v5-timeout-20261216-01/05.md)。
+
 **要解决的问题。** 一次诊断装不下全部材料时，分析员如何判断后批低危告警能否推翻前批结论，并查到双方依据？[R4 的 40 项分诊](../../../../docs/operations/evidence/investigation-v2-batches-live-20261213-01/07-run.md#L49)均已完成，事件初诊在发送前失败。未升案，无法据此推算批数。[本机新版](../../../../docs/operations/evidence/investigation-v2-incident-batches-20261214-01/README.md)已实现单次容量拒绝后的完整成员分批。原冻结材料离线复验与[新批 Kafka 到 C1](../../../../docs/operations/evidence/investigation-v2-incident-batches-20261214-01/README.md#入口复验)均完成两批局部和一次综合，覆盖 40 条。原批为字符超限，新批为上下文超限。两次均用真实分词器和回答替身，未重派旧轮，未验证真实模型质量或常驻运行。
 
 #### P1 事件容量的实施与接口

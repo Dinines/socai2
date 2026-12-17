@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | 告警接收与分诊 | 收到原件 `accept_alert`，准备和运行 `prepare_triage → run_triage` | 接收回执、版本快照、分诊结果和变化通知 | [按步调用](01-intake.md) · [函数和类型](intake.pyi) · [12 类消息](wire.pyi) |
 | 历史告警记忆 | 历史更新 `index_alert`，查询 `find_history`，撤回 `invalidate_uses` | 指定时点的对照、可展开的依据与受影响问题 | [读写与修订](02-history.md) · [函数和类型](history.pyi) |
-| 事件关联与诊断 | `consume_alert → commit_association`，异步 `diagnose_incident` | 新旧事件版、成员变化、诊断和缺口 | [事件调用](03-incidents.md) · [函数和类型](incidents.pyi) |
+| 事件关联与诊断 | `consume_alert → commit_association`，异步 `diagnose_incident` | 新旧事件版、成员变化、诊断和缺口 | [事件调用](03-incidents.md) · [函数和类型](incidents.pyi) · [事件综合 V5 设计与验收](incident-synthesis-v5.md) |
 | 分流与升级 | `route_change`，人工 `promote_incident` | 在办更新、独立升级、候选、办结或复查 | [分流与规则](03-incidents.md#L39) · [函数和类型](incidents.pyi#L170) |
 | 持续调查 | `apply_delta → schedule_run → run_investigation`，按题查阅 `get_progress → get_question` | 可续查的问题、支持与反证、范围、进展和阶段报告 | [逐轮调用](05-cases.md) · [函数和类型](cases.pyi) · [记忆结构](memory.pyi) |
 | 处置、结案与复盘 | `consume_update`、`decide_plan`、`verify_effect`、`close_case` | 分开记录决定、执行、效果、归档和复查 | [处置回路](06-response.md) · [函数和类型](response.pyi) |

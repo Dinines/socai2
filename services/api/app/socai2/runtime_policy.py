@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 import tomllib
 
+DIRECT_SYNTHESIS = "socai2_incident_synthesis_v5"
+
 
 @dataclass(frozen=True)
 class IncidentProfile:
@@ -280,6 +282,22 @@ class StagePolicy:
 
 
 @dataclass(frozen=True)
+class IncidentSynthesisPolicy:
+    protocol: str
+    max_answer_bytes: int
+    max_projection_bytes: int
+
+    @classmethod
+    def parse(cls, values):
+        if (not isinstance(values, dict) or set(values) != set(cls.__dataclass_fields__)
+                or values["protocol"] != DIRECT_SYNTHESIS
+                or any(type(values[k]) is not int or values[k] <= 0
+                       for k in ("max_answer_bytes", "max_projection_bytes"))):
+            raise ValueError("investigation_policy_incident_synthesis_invalid")
+        return cls(**values)
+
+
+@dataclass(frozen=True)
 class InvestigationPolicy:
     version: str
     sha256: str
@@ -299,6 +317,7 @@ class InvestigationPolicy:
     alert_io: object = None
     case_io: object = None
     query_transport: object = None
+    incident_synthesis: IncidentSynthesisPolicy | None = None
 
     @property
     def identity(self):
@@ -339,7 +358,7 @@ class InvestigationPolicy:
 def load_policy(path):
     raw = Path(path).read_bytes()
     data = tomllib.loads(raw.decode("utf-8"))
-    optional = {"incident_io", "alert_io", "case_io", "query_transport",
+    optional = {"incident_io", "alert_io", "case_io", "query_transport", "incident_synthesis",
                 "c3_read_timeout_seconds", "c6_stream_timeout_seconds"}
     if set(data) - optional != {"version", "single_model_timeout_seconds", "final_reserve_seconds", "case", "alert_basic", "incident_diagnosis", "model", "tools", "labels", "views"}:
         raise ValueError("investigation_policy_configuration_incomplete")
@@ -399,6 +418,7 @@ def load_policy(path):
             or transport["query_timeout_seconds"] < 1):
         raise ValueError("query_transport_policy_invalid")
     return InvestigationPolicy(version=data["version"], sha256=hashlib.sha256(raw).hexdigest(), incident_io=incident_io, alert_io=alert_io, case_io=case_io,
+        incident_synthesis=IncidentSynthesisPolicy.parse(data["incident_synthesis"]) if "incident_synthesis" in data else None,
         query_transport=MappingProxyType(transport) if transport is not None else None,
         single_model_timeout_seconds=data["single_model_timeout_seconds"],
         c3_read_timeout_seconds=read_timeout,
