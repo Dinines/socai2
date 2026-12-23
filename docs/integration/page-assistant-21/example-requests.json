@@ -1,0 +1,244 @@
+{
+  "note": "仅结构示例。相互独立，不代表执行次序。请按实际回执、当前版本及人工核对结果替换示意值。",
+  "requests": [
+    {
+      "intent": "事件检查变化",
+      "method": "POST",
+      "path": "/api/v1/socai2/incidents/{incident_id}/diagnose",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000001",
+        "mode": "check"
+      },
+      "expectedHTTP": 202,
+      "responseSchema": "Socai2AnalysisTaskReceipt"
+    },
+    {
+      "intent": "事件重新诊断",
+      "method": "POST",
+      "path": "/api/v1/socai2/incidents/{incident_id}/diagnose",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000002",
+        "mode": "rerun"
+      },
+      "expectedHTTP": 202,
+      "responseSchema": "Socai2AnalysisTaskReceipt"
+    },
+    {
+      "intent": "整案检查变化",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/investigations",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000003",
+        "mode": "check"
+      },
+      "expectedHTTP": 202,
+      "responseSchema": "Socai2AnalysisTaskReceipt"
+    },
+    {
+      "intent": "整案重新调查",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/investigations",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000004",
+        "mode": "rerun"
+      },
+      "expectedHTTP": 202,
+      "responseSchema": "Socai2AnalysisTaskReceipt"
+    },
+    {
+      "intent": "自由提问，默认自己跟进",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000005",
+        "proposition": "请核对两条记录是否属于同一次操作。"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2OpenReceipt"
+    },
+    {
+      "intent": "用目录项登记并指定跟进人",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000006",
+        "proposition": "哪些记录能确认操作人？",
+        "option_id": "00000000-0000-4000-8000-000000000065",
+        "assignee_id": "00000000-0000-4000-8000-000000000066"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2OpenReceipt"
+    },
+    {
+      "intent": "在父题下追问",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000007",
+        "proposition": "还能核对操作时间吗？",
+        "parent_question_id": "00000000-0000-4000-8000-000000000067",
+        "expected_parent_version": 3,
+        "next_step": "对照原始记录中的时间。"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2OpenReceipt"
+    },
+    {
+      "intent": "改派问题",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/assign",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000008",
+        "expected_assignment_version": 2,
+        "assignee_id": "00000000-0000-4000-8000-000000000066"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2ActionReceipt"
+    },
+    {
+      "intent": "取消分派",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/assign",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000009",
+        "expected_assignment_version": 2,
+        "assignee_id": null
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2ActionReceipt"
+    },
+    {
+      "intent": "针对原题发起调查，同轮可能更新整案结果",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/investigate",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000a",
+        "expected_version": 3
+      },
+      "expectedHTTP": 202,
+      "responseSchema": "Socai2AnalysisTaskReceipt"
+    },
+    {
+      "intent": "由人核查并确认候选。按真实候选返回填写 checks",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/confirm",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000b",
+        "expected_version": 3,
+        "option_id": "00000000-0000-4000-8000-000000000068",
+        "reason": "已逐项核实选中候选的依据。",
+        "checks": [
+          {
+            "ref": "<候选返回的字段引用>",
+            "finding": "support",
+            "reason": "<核实理由>"
+          }
+        ]
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2ActionReceipt"
+    },
+    {
+      "intent": "回应原题",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/replies",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000c",
+        "target": {
+          "kind": "question",
+          "question_id": "00000000-0000-4000-8000-000000000067",
+          "version": 3
+        },
+        "body": "<原题补充说明>"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2Reply"
+    },
+    {
+      "intent": "回应当前整案判断",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/war-room/replies",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000d",
+        "target": {
+          "kind": "assessment",
+          "assessment_id": "00000000-0000-4000-8000-000000000069"
+        },
+        "body": "<对本次判断的回应>"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2Reply"
+    },
+    {
+      "intent": "人工改判",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/assessments",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000e",
+        "expected_assessment_id": "00000000-0000-4000-8000-000000000069",
+        "expected_scope_revision": 7,
+        "human_verdict": "false_positive",
+        "conclusion": "<经人工确认的判断>",
+        "reason": "<实际原因>"
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2HumanAssessmentReceipt"
+    },
+    {
+      "intent": "人工采用已有结果，预览要求时另行确认未完工作",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/results/{result_id}/adopt",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-00000000000f",
+        "expected_review_token": "0000000000000000000000000000000000000000000000000000000000000000",
+        "reason": "<人工选择采用的理由>",
+        "acknowledge_pending_work": false
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2ResultAdoptionReceipt"
+    },
+    {
+      "intent": "从原题委派人工任务，版本和跟进人须取实际返回",
+      "method": "POST",
+      "path": "/api/v1/socai2/cases/{case_id}/tasks",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000010",
+        "title": "核实成员告警的目的端口",
+        "assignee_id": "00000000-0000-4000-8000-000000000066",
+        "origin_question_id": "00000000-0000-4000-8000-000000000067",
+        "expected_question_version": 3,
+        "expected_scope_revision": 7
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2TaskMutation"
+    },
+    {
+      "intent": "办结人工任务，示意整案含三条告警，必须按实际完整成员列表替换",
+      "method": "PUT",
+      "path": "/api/v1/socai2/cases/{case_id}/tasks/{task_id}",
+      "body": {
+        "operation_key": "00000000-0000-4000-8000-000000000011",
+        "title": "核实成员告警的目的端口",
+        "assignee_id": "00000000-0000-4000-8000-000000000066",
+        "expected_row_version": 1,
+        "expected_scope_revision": 7,
+        "state": "completed",
+        "result_text": "<实际核对结论>",
+        "result_scope": {
+          "kind": "whole_case",
+          "alert_ids": [
+            "00000000-0000-4000-8000-0000000000c9",
+            "00000000-0000-4000-8000-0000000000ca",
+            "00000000-0000-4000-8000-0000000000cb"
+          ],
+          "object_keys": [],
+          "window_start": null,
+          "window_end": null,
+          "limitations": []
+        }
+      },
+      "expectedHTTP": 200,
+      "responseSchema": "Socai2TaskMutation"
+    }
+  ]
+}

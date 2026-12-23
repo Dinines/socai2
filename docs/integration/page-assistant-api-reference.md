@@ -1,10 +1,119 @@
 # 页面助手接口参考
 
-告警基本信息用 `alert_id`，回答“这条告警怎么判的”还要选定一次分诊，用 `alert_id` 和 `run_id` 读取当轮输出。安全事件详情用 `incident_id`，案件详情用 `case_id`。问“调查有更新吗”时，先明确要比较的是所选轮次的进展、后续轮次，还是调查依据。
+[功能清单和示例问法](page-assistant-read-api.md) · 面向 SpiritHub 后端、页面和调查服务联调。
 
-业务查询走 SpiritHub 同源前缀 `/api/v1/socai2`，沿用页面登录身份。下文业务路径省略此前缀，花括号表示待填参数。平台通用助手的路径写全。接口和按钮状态按 socai2 `51963fa4`、SpiritHub `d54a46ac` 源码整理。
+核对基线为 SpiritHub 主线 `99dbb9e2`、对应 socai2 `038c182f1`。本文按源码与 HTTP 合同整理，未用线上助手发消息或提交办理。本轮沿用现有业务接口，新增的资源名仅为助手适配建议。
 
-## 从当前页面取得查询对象
+三个页面的业务接口已单独在 21 验证。见[逐页调用约定](page-assistant-pending.md)和[实测范围与限制](page-assistant-21-validation.md)。
+
+## 1. 一条请求如何走
+
+1. 页面在详情处跳转到 `/assistant?promptbook=…&…&autorun=1`。告警用 `alert-deep-triage`，事件用 `incident-evidence-enrichment`，案件用 `case-evidence-review`。前两个可选 `time_range`，案件可选 `run_id`、`result_id`、`compare_result_id`。首版告警和事件入口只带主体 ID，指定历史轮须另行选定，不能假设已经传入。
+2. SpiritHub 持有会话、用户身份、审批和展示。发送给平台的 `promptbook` 结构为 `{"id":"case-evidence-review","inputs":{"case_id":"<案件 UUID>","result_id":"<所选结果 UUID>"}}`。占位符执行前替换成真实标识。未选结果时省略该键。普通文本提问沿用 `question`。
+3. 平台通过 `query_soc(resource, params)` 调工作台业务接口。以下业务路径省略同源前缀 `/api/v1/socai2`。沿用平台登录身份和中转层的现有主体校验。执行前校验选中对象属于当前案件、轮次、问题和版本，切换主体清空旧选择。标准扫描告警与工作台告警共用入口，平台预取确认 `alert_origin=socai2` 后才走调查侧告警查询。
+4. 程序完成 ID 关联、版本、分页、数值和状态比较。助手只对取到的必要事实解释原因、缺口和下一步，输出“判断或状态、证据链接、适用范围、仍需确认”。没有依据的地方说明未核实。点击查看原件时按引用取回。不把全案、材料全文、模型原答或执行日志默认放进对话。
+5. 提问和读回不发起分诊、诊断、调查或写库办理。要推进工作时，显示拟操作、对象、范围和影响。现有动作走 `manage_soc_action` 的确认流程，未接入的动作跳转原页面。只读剧本不在同轮代用户提交。
+
+### 已注册的 20 个工作台查询资源
+
+一行内的资源和请求按顺序对应。查询参数只传当前问法需要的项。助手机器可见的返回是精简后的投影，HTTP 响应字段需按下文逐个保留。这里不计另外两项平台响应预案查询。
+
+| `query_soc.resource` | 参数 | 调查侧 HTTP 路径 |
+| --- | --- | --- |
+| `alerts`、`incidents`、`cases` | `q`、`severity`、`handling_status`、时间窗等筛选，`limit`、`cursor` | `GET /alerts`、`GET /incidents`、`GET /cases` |
+| `alert`、`alert_objects` | `alert_id`，对象页可按对象类型筛选 | `GET /alerts/{alert_id}`、`GET /alerts/{alert_id}/records/objects` |
+| `alert_analysis`、`alert_analysis_run` | `alert_id`，目录可带 `before_run_id`，详情必传 `run_id` | `GET /alerts/{alert_id}/analysis`、`GET /alerts/{alert_id}/analysis/runs/{run_id}` |
+| `alert_material` | `alert_id`、`material_id` | `GET /alerts/{alert_id}/materials/{material_id}` |
+| `alert_incidents`、`alert_similar`、`alert_same_host` | `alert_id`，相似候选可带时间窗、`limit`、`cursor` | `GET /alerts/{alert_id}/records/incidents`、`GET /alerts/{alert_id}/review-candidates`、`GET /alerts/{alert_id}/same-host-alerts` |
+| `incident`、`incident_members`、`incident_objects` | `incident_id`，成员及对象按页读 | `GET /incidents/{incident_id}`、`GET /incidents/{incident_id}/records/members`、`GET /incidents/{incident_id}/records/objects` |
+| `case` | `case_id`，一个资源并行读两处 | `GET /cases/{case_id}`、`GET /cases/{case_id}/info-summary` |
+| `case_tasks` | `case_id`、`limit`、`offset` | `GET /cases/{case_id}/tasks` |
+| `case_investigation` | `case_id`、`run_id` | `GET /cases/{case_id}/investigations/{run_id}` |
+| `case_result` | `case_id`、`result_id`，显式双结果比较可传 `compare_result_id` | `GET /cases/{case_id}/results/{result_id}`，比较时对两个结果分别读取 |
+| `analysis_runs` | `subject_type`、`subject_id`、`run_kind` 等。助手的 `after_run_id` 用于比较，不直接拼给 HTTP | `GET /analysis-runs` |
+| `people` | `q`、`limit` | `GET /people`。问题办理人优先用本案可选人员 |
+
+## 2. 先对齐已有字段
+
+| 用户遇到的风险 | 核对结果 | 后端调整建议 |
+| --- | --- | --- |
+| 人工说了原因，助手读不到 | 告警详情的 `feedback` 保存 `verdict`、`rationale`、`assessed_at`、`input_material_id`。平台现投影取 `note/comment` 与 `updated_at/created_at` | 工作台来源按原字段取值，保留 `facts.latest_feedback_id`。将反馈材料与 `triage.input_material_id` 各自核对。判定不同不等于同版改判。 |
+| 人工改判后仍只讲 AI | `case.current_assessment_id` 对应 `current_assessment.value.id`。助手拿的是外层 `id`、`summary/conclusion`、`source_result_id`。摘要 `page_data.determination` 能显示正文，不能单独确定来源 | 取 `value.origin/validity/conclusion/reason/adopted_at`、`value.human_verdict`、`value.previous_assessment_id`。模型业务判定取外层 `current_assessment.business_verdict`。按 `sources[].result_id` 核对采用来源，支持多来源或无结果来源。返回 `input_freshness`、`covers_current_members` 与 `uncovered_current_alert_ids`。无当前判断时单独显示未采用的结果。 |
+| 指定旧轮却拿到最新结果 | 平台 `_extract_case_result_pair` 优先取显式结果，否则从目录取首个，单独的 `run_id` 未参与这一步选取 | 传了轮次就先查 `case_investigation`，从 `item.result_refs[]` 选 `result_type=case_result`。多个结果请用户选择，零个报告该轮无结果。核 `result.case_id` 和 `source_run_id`。默认历史比较以该轮 `comparison_result_id` 为准，用户自选对比另标明。 |
+| 把预览当作全量、把文字相似当同一题 | 平台案件投影有成员、关联事件、对象及发现/问题数量限制。双轮比较会按规范化题文配对 | 每个局部清单返回实际展示数、总数或未知、是否截断及续读方式。区分案件目录题、War Room 原题、同文线索。只有 `question_id` 和版本吻合才能沿用原题的答复或任务。 |
+| 人工任务创建或办结可能提交失败 | `create_case_task` 及 `commit_case_followup` 的任务子请求缺 `expected_scope_revision`。`update_case_task` 没传办结所需的 `result_scope`。助手的任务列表也未保留原题版本与核实范围 | 从最新案件取 `case.scope_revision`，编辑另带任务 `row_version`。传原题绑定、核实范围和来源，见第 4 节。缺真实版本时先刷新，不填 1。组合办理逐项报成败，已写入的评论不可重复提交。 |
+
+字段依据见[告警反馈](../../services/api/app/socai2/subject_management.py)、[案件详情组装](../../services/api/app/socai2/case_reader.py)、[任务写入合同](../../services/api/app/socai2/human_task_contracts.py)。上表列出静态对接差异，未修改平台源代码或既有告警字段。
+
+## 3. 建议新增的助手读取资源
+
+**以下建议只扩展平台工具，复用已经存在的调查 GET。** 首批先做前三项。资源名不能在注册前直接交给模型调用。
+
+| 建议资源 | 输入与调用 | 最小返回与回答边界 |
+| --- | --- | --- |
+| `incident_analysis_run` | `incident_id`、可选 `run_id`。按指定轮查 `GET /incidents/{incident_id}/analysis/runs/{run_id}`，未选轮查 `GET /incidents/{incident_id}/analysis` 的 `current` | `run.id/state/delivery_state`、`is_current_pointer`、`freshness`、`valid_for_current_input`、`input_selection`、`analysis_coverage`、`partial_analysis.available`。最近尝试另看事件详情，不把失败轮保留的片段当成采用诊断。 |
+| `analysis_tasks` | `subject_type`、`subject_id`、可选 `task_id`。固定映射到 `GET /alerts/{subject_id}/analysis-tasks`、`GET /incidents/{subject_id}/analysis-tasks`、`GET /cases/{subject_id}/analysis-tasks`，指定任务沿已校验的 `status_url` 读取 | `status`、`reason_code`、`active_step`、`latest_run_id`、`results`、目录的 `update_state.next_check_at`。区分待执行、已跳过、未知和已完成。计划时间不保证届时已经运行。 |
+| `case_war_room` | `case_id`、可选 `since_sequence`、`sequence`。查 `GET /cases/{case_id}/war-room`。可在助手端按 `question_id` 过滤该案返回 | 返回区间、`counts`、`handover`、`changes[].affected_question_ids`、`questions[].before/current`、`change_reason`、`support/counter`、`pending_reasons`、`next_step`。先讲变化和待办，追问才展开题目证据。 |
+| `case_question_context` | `case_id`、可选 `question_id`，读 `GET /cases/{case_id}/war-room/actions`。需回应时分页读 `GET /cases/{case_id}/war-room/replies` 并按对象和版本筛选 | `catalog[].answer/registered_question_ids` 是基础题与已登记问题的联系。核对 `questions[].version/assignment_version/investigation/candidates`。正式回答取对应原题的 `current.answer`。人工回应按 `target` 和 `is_current` 标注，候选不替代已确认答复。 |
+| `case_task_revision` | 先 `GET /cases/{case_id}/tasks/{task_id}`，再 `GET /cases/{case_id}/tasks/{task_id}/revisions/{revision_id}` | 对照 `origin_question_id/origin_question_version`、`current_revision_id`、该修订 `result_text/result_scope/source_refs` 与本轮实际引用。能证明“已反馈”“已供调查参考”“已在结果中引用”中的哪一步就说哪一步。 |
+| `case_assessment_review` | `case_id`、可选 `result_id`。读 `GET /cases/{case_id}/assessments`。指定结果读 `GET /cases/{case_id}/results/{result_id}/adoption-preview` | 当前和候选、覆盖差异、`input_freshness`、未完工作、`can_adopt`、`refusal_reasons`。令牌留在办理端，不发给模型。 |
+| `case_related` | `GET /cases/{case_id}/related-cases`，用 `limit/cursor` 分页 | `items[].relation_types/continuation/shared_incidents/case_url` 说明可证实的关联。共享事件、续案链、语义相似和调查真实采用的历史判断分别表达。 |
+
+**事件数量口径。** `input_selection.total_member_count = selected_count + omitted_count`。当覆盖数均可核实时，选入数等于 `analysis_coverage.analyzed_count + unresolved_count + not_analyzed_count`。已分析数包含待核，即前两项之和。用 `selected_alert_ids` 和 `covered_alert_ids` 查某条是否在范围内。历史无回执或字段为 null 时显示未知。当前成员与当轮入选集合的差集可能含当时未入选成员，不能直接说都是新增。
+
+**增量记忆口径。** 用户明确“从上次看完之后”时，用同用户同案上次成功展示的 `sequence` 作为不含起点的 `since_sequence`。截止序号取本次返回值。首次查看可取 `since_sequence=0`，省略起点则按服务默认范围展示。按截止点读历史时，不能把最新 `actions` 当作当时状态。人工任务修订、分析任务 ID、调查 Run ID、War Room 序号和助手会话序号互相独立。
+
+## 4. 需要确认的办理动作
+
+先判断用户想“问清楚”还是明确要“登记、办理或调查”。未明确要求执行时仅提供原页链接。使用原有审批卡或页面确认，按当前身份重新读取版本和可办理条件。每个新办理意图生成一个 `operation_key`，同一未明请求保留原键先查状态，不能改键重复提交。
+
+### 平台已有审批动作
+
+已有 `manage_soc_action` 注册不代表已通过实站写入验收。按当前权限及剧本允许的范围显示，调查侧不替用户做决定。
+
+| 目的 | 平台动作 | 业务调用与复核 |
+| --- | --- | --- |
+| 对明确选择的告警提交人工反馈 | `triage_soc_alerts` | `POST /alerts/{alert_id}/feedback` 或 `POST /alerts/feedback-batch`。单条带 `expected_row_version`、`disposition`、`reason`，批量逐条确认 ID 与版本。相似候选默认不勾选。提示是否影响处理状态，重读 `feedback`。 |
+| 事件升级调查 | `escalate_to_case` | 从当前事件建案用 `POST /cases`，提交标题、明确的 `incident_ids` 和操作键。先显示现接收案及目标，已有在办案时优先跳转。已受理首查另查任务。 |
+| 分配负责人、更新事件状态 | `assign_soc_owner`、`update_incident_status`、`batch_update_incidents` | 分别使用原有主体管理接口。案件负责人、原题跟进人和任务办理人各自独立。 |
+| 案件留言、人工核查、组合跟进 | `add_case_comment`、`create_case_task`、`update_case_task`、`commit_case_followup` | 评论走 `POST /cases/{case_id}/comments`。任务按下表补齐。组合跟进分别核评论、任务和状态，不用一张审批卡推断全部成功。 |
+| 结案及重开 | `close_case`、`reopen_case` | 沿用已有案件生命周期办理，单独展示对象及后果，不随采用判断或回答问题自动执行。 |
+
+### 调查侧已有，推荐先跳原页的操作
+
+下表各业务写入均需 `operation_key`。其他入参以当前页面读取到的值为准。初版由助手预填问题或转到原页面，无需把每项写操作都注册成工具。
+
+| 意图与现有接口 | 关键入参 | 成功后怎么核对 |
+| --- | --- | --- |
+| 自由提问或追问 `POST /cases/{case_id}/war-room/questions` | `proposition` 必填，`next_step` 可选。自由题不传目录，目录题传 `option_id`，追问传 `parent_question_id + expected_parent_version`。目录与追问互斥。可指定 `assignee_id`，否则默认提出人 | 先看 `actions.can_open`、已保存的目录答案和 `registered_question_ids`。相同问题默认打开原题，不自动重复登记。回读 `question_id`、`sequence`、`assignment_sequence`。 |
+| 改派原题 `POST /cases/{case_id}/war-room/questions/{question_id}/assign` | `expected_assignment_version`、`assignee_id`。使用该案可用人员 | 只改跟进关系，回读题目当前办理人。 |
+| 回应问题或判断 `POST /cases/{case_id}/war-room/replies` | `body` 加 `target`。原题用 `kind=question, question_id, version`，整案用 `kind=assessment, assessment_id` | 回读 `reply_id` 和目标版本。标注人工来源，保存不调模型，仅增加回应不触发周期调查。 |
+| 关联人工任务 `POST /cases/{case_id}/tasks`、`PUT /cases/{case_id}/tasks/{task_id}` | 创建带 `title`、`expected_scope_revision`。原题委派还需 `origin_question_id`、`expected_question_version`、`assignee_id`，不混传结果来源。编辑带案件范围版和 `expected_row_version`，保留仍有效的办理字段。办结须 `state=completed`、非空 `result_text` 与完整 `result_scope`，有依据则带 `source_refs`。整案须传全部成员的 `alert_ids`，部分告警也要明确非空列表 | 核 `task.id/current_revision_id`，对照 `origin_question_version`。任务完成后原题是否采纳反馈仍要看该题后续调查和确认结果。 |
+| 针对原题发起调查 `POST /cases/{case_id}/war-room/questions/{question_id}/investigate` | 先看 `can_investigate` 与 `investigate_reason`，传 `expected_version` 即原题版本 | `202` 表示已受理。按 `task_id/status_url` 看进度，再读 `actions.questions[].investigation` 和候选。同轮可能更新整案结果，另读案件当前判断。 |
+| 确认候选 `POST /cases/{case_id}/war-room/questions/{question_id}/confirm` | 用当次候选的 `option_id`、`expected_version`、`reason`、`checks`。方向不一致先看 `GET /cases/{case_id}/war-room/direction-reviews?question_id={question_id}` | 核正式回答序号、答案及正反依据。不得代人填写逐项核查结果。原题确认不会自动成为整案判断。 |
+| 人工改判 `POST /cases/{case_id}/assessments` | `expected_assessment_id`、`expected_scope_revision`、`human_verdict`、`conclusion`、`reason` | 回读 `case.current_assessment_id` 及上一版。后续 AI 与人工判断有差异时展示差异，不自动替换人工版。 |
+| 采用已有结果 `POST /cases/{case_id}/results/{result_id}/adopt` | 先读取采用预览，确认资格、未覆盖范围及未完工作。带 `expected_review_token`、`reason`，按预览要求显式确认 `acknowledge_pending_work` | 回读采用来源，不将助手回答伪装成已有结果。采用、结案分别办理。 |
+
+[原题和候选合同](../../services/api/app/socai2/investigation_war_room_contracts.py) · [人工回应](../../services/api/app/socai2/investigation_reply_contracts.py) · [采用预览与人工改判](../../services/api/app/socai2/case_adoption_contracts.py) · [提交与进度](analysis-submission-http.md)
+
+## 5. 会话、提问与结果保存
+
+SpiritHub 通用会话沿用以下接口。
+
+- `POST /api/v1/assistant/conversations` 创建会话，`POST /api/v1/assistant/conversations/{conversation_id}/messages` 发送文本或剧本，沿用 UUID 格式的 `X-Request-ID`。分别返回 201 和 202，后者仅代表消息受理。
+- `GET /api/v1/assistant/conversations/{conversation_id}/snapshot` 恢复会话，`GET /api/v1/assistant/conversations/{conversation_id}/events?after={seq}` 按快照序号续接 SSE。会话进度与调查执行进度分别读取。
+- socai2 的 `POST /cases/{case_id}/ai/messages` 和 `POST /cases/{case_id}/ai/messages/{message_id}/save` 仍为预留接口，通过前置校验后返回 `501 case_ai_not_implemented`。不要将其用作平台剧本入口、提问办理或正式结果保存。见[原生保留路由](../../services/api/investigation_http/external_routes/case_ai.py)。
+
+### 追问时要带回的范围
+
+- **选中告警或对象。** 关联分析限定本案选中的告警。用 `GET /cases/{case_id}/members/{alert_id}/relations` 看共同对象、关联调查及来源。对象用 `material_id`、`object_key` 和命名空间回查。指定关系图可用 `GET /cases/{case_id}/exploration-base?run_id={run_id}`，按该次来源区分已记录关系和待核线索。
+- **选中结果。** 保留 `case_id`、`result_id`、来源轮和问题定位。目录项的 `option_id`、War Room 的 `question_id`、候选的 `option_id` 分别按各自接口读取。没有已登记原题时，明确显示为目录答案。
+- **阶段报告。** `GET /cases/{case_id}/war-room/stage-reports` 可选 `report_id`。只读并展示冻结时点和发布状态，不用阶段稿替代当前判断。
+- **保存和传输。** 会话只保留回答、所需引用及选择位置。证据原件、调查记忆与正式判断各自从原系统读回。真实业务内容留在受控环境，向 Codex 或 GPT 传输另遵循[项目数据约定](../../AGENTS.md#codex-和-gpt-服务的数据边界)。
+
+## 6. 页面取数和追溯细节
+
+### 从当前页面取得查询对象
 
 | 用户所在位置 | 页面交给助手的标识 | ID 从哪里来 |
 | --- | --- | --- |
@@ -14,7 +123,7 @@
 | 调查详情 `/investigations/:runId/:view?` | `run_id`（UUID） | 只有 Run 深链接时，现有页面先读 `GET /analysis-runs/{run_id}/artifacts?limit=1`，从响应顶层取 `subject_type`、`subject_id`，工件列表为空也能定位。 |
 | 告警、事件或案件列表 | 当前筛选条件，用户选中后传对应业务 ID | 告警与事件列表行取 `items[].facts.id`，案件取 `items[].case.id`。多选保留所选集合，单条详情有多个候选时展示标题、时间和 ID 供选择。 |
 
-## 告警与事件可以直接回答的问题
+### 告警与事件可以直接回答的问题
 
 | 用户问法 | 业务接口 | 回答依据 |
 | --- | --- | --- |
@@ -40,7 +149,7 @@
 - **已知案件**，`GET /cases/{case_id}/story?q={hostname}` 可以检索案内告警材料的主机或账号，也可能命中标题、说明等文本。取 `kind=alert` 条目的 `alert.id`，用 `GET /alerts/{alert_id}/records/objects` 核实主机，再查关联事件。
 - **只有主机名，没有告警或案件上下文**，请用户补一个相关告警、案件或事件 ID。若实际要看的是这台主机的原始日志，已有只读 `POST /lake/events/search`，需 `source_namespace`、`mapping_version`、`time_basis`、`start`、`end`，并在 `selector` 指定角色、`kind=hostname` 和 `value`。返回的 `record_ref.event_id` 只用于湖记录回查。
 
-## 怎样回答调查有没有更新
+### 怎样回答调查有没有更新
 
 | 用户关心的变化 | 读取方式 | 如何判断 |
 | --- | --- | --- |
@@ -60,22 +169,9 @@
 
 “**现在检查新材料**”是用户明确发起的操作。事件用 `POST /incidents/{incident_id}/diagnose`，案件用 `POST /cases/{case_id}/investigations`。请求体需要 `operation_key`（UUID）及 `mode`（`check` 检查变化，`rerun` 明确重跑），`202` 返回 `task_id` 与 `status_url`。查看已有进展只需读上述 GET。[分析任务合同](analysis-tasks-http.md) · [统一分析记录](run-directory-http.md) · [异步提交](analysis-submission-http.md)
 
-## 现有“询问 AI”按钮各自要做什么
-
-案件页头、案件故事、对象证据和调查结果都能表达提问意图。页面已经有抽屉、预填或禁用按钮。下表的读取顺序供接线时使用。打开入口只准备问题与范围，用户点发送后才处理问题。[案件助手产品设计](../design/alert-incident-case-product-requirements.md#10-案件-ai-助手) · [正式页面交接](../../openspec/changes/complete-socai2-investigation-chain/spirithub-frontend-release-handoff-20261128.md)
-
-| 页面上的入口与现状 | 助手需要回答什么 | 发送时要用的上下文与业务读取 |
-| --- | --- | --- |
-| 告警“关联到案件”、事件“加入调查”表单可勾选打开助手 | 围绕刚选的告警或事件追问 | 普通查详情直接用主体 ID。需要案内上下文时先读该主体 `records/cases`，多案让用户选。用户另行确认新建或关联时，现有表单才用 `POST /cases` 或 `POST /cases/{case_id}/associations`，再按回执进入接收案。当前 `ask=1` 打开抽屉，定向问原主体还需传入并核对其 ID。 |
-| 案件页头“询问 AI”，或故事中的“询问整个案件” | 当前采用什么判断、还缺什么依据、最近有什么进展 | 带 `case_id`，读案件详情的 `current_assessment` 和成员范围，按问题补读案内调查目录或人工事项。页头可打开占位抽屉，故事内按钮当前禁用。 |
-| 故事“围绕此告警提问”“询问所选告警”，当前禁用 | 解释单条告警的判定，或指出所选告警有哪些共同对象、涉及哪些调查 | 带 `case_id` 和选中的 `alert_ids`。问分诊判定时，对应告警还要选 `run_id` 并读该轮输出。问关系时，用 `GET /cases/{case_id}/members/{alert_id}/relations` 读案内共同对象、关联调查及来源。回答标出每条告警的适用范围。 |
-| 调查结果“围绕此结果提问”、未决项“准备提问”可打开或跳回抽屉。故事内“询问本轮结果”当前禁用 | 解释这一轮为何得出该结论、与前轮有什么变化，或回答选中的待核问题 | 带 `case_id`、所选 `result_id`，保留原 `run_id` 和预填问题。读结果详情，从 `result.source_run_id` 读 `GET /cases/{case_id}/runs/{run_id}`。需核材料时，用该轮成员的冻结材料 ID 读 `GET /cases/{case_id}/runs/{run_id}/materials/{material_id}`。关联告警／事件轮次沿案内目录的 `detail_url` 打开。 |
-| 对象证据“围绕此对象提问”可带入抽屉，关系图有“询问所选对象”的原型设计 | 解释这个对象在哪些成员材料出现、与哪些告警有已保存的关系 | 带 `case_id` 和所选 `material_id`、`object_key` 对，核成员 `alert_id` 与对象 `namespace`、`object_type`。当前对象证据页按成员查 `records/objects`，证据索引读 `GET /cases/{case_id}/page-data`。解释指定调查图时读 `GET /cases/{case_id}/exploration-base?run_id={run_id}`。正式关系图组件尚未挂接节点提问。 |
-| 故事“询问任务影响”，当前禁用 | 这次人工核实了什么、哪些调查判断仍需复核 | 带 `case_id`、人工 `task_id`、当时的 `revision_id`。读固定修订中的 `result_text`、`result_scope`、`completed_at` 和来源，再按问题读被引用的调查结果。后续修订单独展示。 |
-
 ### 案件第二轮为什么仍需复核
 
-假设分析员在案件第二轮基础调查的一条结果上点“围绕此结果提问”，问“两条告警都出现在同一台主机上，为什么还要复核？”
+假设分析员从案件第二轮基础调查的一条结果进入复盘，问“两条告警都出现在同一台主机上，为什么还要复核？”
 
 1. 页面交给助手 `case_id` 和选中的 `result_id`。助手读 `GET /cases/{case_id}/results/{result_id}`，从 `result.business_verdict` 和 `result.conclusion` 取该结果保存的判定与结论，从 `result.findings[]` 看每项发现适用于哪些告警（`scope`）、使用了哪些依据（`support`），从 `result.questions[]` 看哪些问题仍待核实。旧结果的 `business_verdict` 可能为 `null`，此时引用已有结论，并提示这轮未记录单独的业务判定。
 2. 用返回的 `result.source_run_id` 读 `GET /cases/{case_id}/runs/{run_id}`。若上述发现引用了两份 `type=alert_material` 的材料，就用两条引用各自的 `id` 作 `material_id`，分别读 `GET /cases/{case_id}/runs/{run_id}/materials/{material_id}`。每份材料都限定在这一轮冻结的版本，可由其 `alert_id` 对回告警。助手只把该发现实际引用的材料列为依据。
@@ -83,22 +179,7 @@
 
 结果、发现、未决项及冻结材料的实现见[案件结果合同](../../services/api/app/socai2/case_contracts.py)、[证据引用字段](../../services/api/app/socai2/baseline_contracts.py)和[轮次材料读取](../../services/api/app/socai2/baseline_store.py)。
 
-### 发送问题和保存回答
-
-| 接口 | 现有请求合同 | 当前实现及开发缺口 |
-| --- | --- | --- |
-| `POST /cases/{case_id}/ai/messages` | 必填 `operation_key: UUID`、`question: string`（1–4000 字符），可选 `conversation_id: UUID` | 有效请求进入业务处理后返回 `501`、`detail.code=case_ai_not_implemented`。抽屉没有发送链路。页面意图已有 `whole_case`、`selected_alerts`、`explicit_objects` 及引用，现行请求体没有这些字段，也缺案内历史／答复状态读取合同。接线需约定如何传范围、返回会话与消息 ID 并续读答复。 |
-| `POST /cases/{case_id}/ai/messages/{message_id}/save` | 路径需本案回答的 `message_id`，必填 `operation_key: UUID`、`title: string`（1–200 字符）、`conclusion: string`（1–20000 字符） | 同为 `501`。产品要求用户确认后冻结原问答、输入范围与引用，重复保存同一回答只形成一条正式记录。成功合同需能定位保存的 `result_id`，供结果详情与调查历史回读。采用为案件当前判断另走已有结果采用流程。 |
-
-接线时，推荐问题只填入可编辑草稿。用户发送后，程序按选定范围读取必要材料。本地分析模型负责解释判断，答复给出结论、引用、适用范围和仍待确认的事项。缺少人工事实时指出待核事项，后续沿同案会话和指定的人工修订继续追问。受理、失败、结果未知和已回答分别展示。业务原文和查询结果留在受控环境，向 Codex 或 GPT 提交数据须按项目约定先获脱敏确认。[现有问答路由](../../services/api/investigation_http/external_routes/case_ai.py) · [请求字段定义](../../services/api/app/socai2/case_ai_contracts.py) · [项目数据约定](../../AGENTS.md#codex-和-gpt-服务的数据边界)
-
-### SpiritHub 通用助手可以复用的接口
-
-独立的 `/assistant` 页面已有会话、消息和进度读取。创建会话用 `POST /api/v1/assistant/conversations`（201），发送用 `POST /api/v1/assistant/conversations/{conversation_id}/messages`（202），两者均带 UUID 格式的 `X-Request-ID`。普通文本提问传 `question`，响应给消息 `id`、`seq`、`status`。重新打开读 `GET /api/v1/assistant/conversations/{conversation_id}/snapshot`，从 `snapshot_seq` 续接 `GET /api/v1/assistant/conversations/{conversation_id}/events?after={seq}` 的 SSE 消息流。
-
-这套接口可复用对话展示与进度。通用消息合同没有告警、事件、案件或所选材料的结构化范围。接 SOC 页面时仍需把登录身份、当前主体与上表的只读业务接口接起来，校验回复引用，另行对接保存为 Case 调查结果。会话事件序号只跟踪聊天进度。父项目实现入口为 `assistant_conversations.py`、`useAssistantConversation.ts` 和 `useConversationFeed.ts`。
-
-## 哪些内容需要存储
+### 哪些内容需要存储
 
 | 用途 | 保留什么 | 保存位置与时机 |
 | --- | --- | --- |
@@ -108,3 +189,18 @@
 | 案件聊天与正式留档 | 会话、问题、回答、消息状态、回复关系及来源引用。用户明确保存时，还需保留当时的材料、成员范围、Run、结果及人工修订引用 | socai2 已定义案内 `conversations`、`messages` 表，两个预留 POST 当前均无写入。通用聊天收到一条回复与 Case 生成一条正式调查记录有各自的保存时机。 |
 
 详情未找到、无权、服务读取失败和成功返回空集合应给出各自的提示。页面只可用成功读取的记录回答“查到了什么”。[页面读取字段](../../services/api/app/socai2/page_contracts.py) · [案件调查目录合同](../../services/api/investigation_http/case_investigation_contracts.py) · [存储模型](../../services/api/app/models/socai2.py)
+
+## 7. 联调验收
+
+| 场景 | 期望 |
+| --- | --- |
+| 分诊后原件更新，另有人工反馈 | 显示当轮材料、当前材料及反馈各自的来源和时间。旧判断失效时明确提示。打开原件按原轮定位。 |
+| 事件最近一次诊断失败、旧诊断有效 | 分开返回最近尝试和已采用判断。保留的局部分析不能作为已采用依据。缺失覆盖数保留未知。 |
+| 事件部分入选，已分析但仍待核 | 入选数和全部成员数可核，待核计入已分析。未选和未分析分列。 |
+| 人工改判后 AI 给出新结果，指定历史轮追问 | 当前判断仍取人工版。先回答所选轮，仅在用户要求时与指定结果比较。不能把新结果写成已采用。 |
+| 只有基础目录题，尚未人工登记 | 目录答案可读。正式跟进问题数可以为零，普通问答不会创建任务或调用调查模型。 |
+| 已登记问题收到回应、任务改派并办结 | 原题版、分派版、任务修订各自正确。反馈范围和来源可追溯。引用缺失时不得声称已影响模型。 |
+| 上次阅读后新增材料 | 同案按记忆区间展示变化，已处理题无变化不重开。人工回应单独保存不触发调查。状态不明先读任务，不能重复投递。 |
+| 分页未完、服务未接入或缺少权限 | 已读范围有限、未查询、查询失败、查空分别呈现。无权时不改用另一个数据源绕过限制。 |
+
+**代码定位。** SpiritHub 的页面入口在 `web/src/features/` 下的 `socai2-alerts/AlertWorkbenchDetail.tsx`、`security-events/IncidentWorkbenchDetail.tsx` 和 `soc-cases/CaseWorkspaceFrame.tsx`。平台后端在 `backend/src/spirithub/` 下核对 `assistant/harness/{registry,prefetch}.py`、`assistant/{soc_queries,conversation_tools}.py`、`api/routes/socai2.py` 以及 `soc/{bridge,bridge_schemas}.py`。调查业务路由在 [external_routes](../../services/api/investigation_http/external_routes/)。上述清单为待联调标准，不能将静态核对当作现场写入通过。

@@ -98,6 +98,8 @@
 
 ### 自由题的任务反馈与候选办理
 
+**21 同案追问已走通，旧题的失败后重查仍待完善。** [12 月 23 日真实模型复验](../integration/page-assistant-21-question-check.md)核实委派、办结、同题反馈、采纳理由、9 个字段和正式确认。旧题的初判收到 503，已受理索引仍指向该次失败任务。后续要区分仍在执行、已成功和终态失败，保留原回执并明确人工重新发起的条件，不自动重派执行结果未知的调用。
+
 **12 月 15 日修前原案。** [桌面办理和续查](../operations/evidence/investigation-v2-stage-20261215-01/README.md)核到真实原题对回应和反馈各 1 条取舍。观察漏 4 重 1，未形成候选。[4188 修正后](../operations/evidence/investigation-v2-stage-fix-20261215-01/02.md#原案和旧候选的桌面复验)可见「本题未核全」、中文首因和同轮入口，旧候选保持。
 
 **逐项核查。** [首次隔离核题](../operations/evidence/investigation-v2-stage-fix-20261215-01/06.md#隔离生成及边界)执行和用量未知。[独立新案](../operations/evidence/investigation-v2-stage-fix-20261215-02/08.md)按号核全观察 9/9，委托反馈 1 份却回 2 条取舍，审核拒收，取舍签收 0。

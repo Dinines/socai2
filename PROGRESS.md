@@ -1,6 +1,6 @@
 # 当前进度
 
-**21 已部署调查 V2 的事件综合 V5 修订 3。** [本批验收](docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)核对了业务提交 `ec07ebc37` 的 964 件打包文件、调查 HTTP 与调度器实际加载的策略。旧版可回退。Fusion、平台、Web 和数据库结构沿用[12 月 15 日整版部署](docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md)。[当时的登录与页面核对](docs/operations/evidence/investigation-v2-release-21-20261215-01/02-site.md#登录后的同案只读核验)范围保持不变。
+**21 已部署调查 V2 的事件综合 V5 修订 3。** [本批验收](docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)核对了业务提交 `ec07ebc37` 的 964 件打包文件、调查 HTTP 与调度器实际加载的策略。旧版可回退。Fusion、平台、Web 和数据库结构沿用[12 月 15 日整版部署](docs/operations/evidence/investigation-v2-release-21-20261215-01/receipt.md)。[当时的登录与页面核对](docs/operations/evidence/investigation-v2-release-21-20261215-01/02-site.md#登录后的同案只读核验)范围保持不变。 [安全助手后端交接](docs/integration/page-assistant-21/README.md)已在 21 核对业务接口。12 月 23 日同案追问的人工反馈经真实模型采用，候选已确认并回读。旧题初判收到 503 后保留失败记录，原 ID 重查仍待完善。
 
 [12 月 17 日 21 真实首查](docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/08.md)从 Kafka 的 3 条合成告警生成 1 个事件，手动升案 1 次，5 个任务全部结束。硅基流动 27B 共 6 次生成，从首条 Kafka 回执到任务结束用时 769.46 秒。初判和收尾均覆盖 3 条，当前判断已采用。**整案部分交付**，原因是背景来源未覆盖和两类省略仍按可能有损处理。5 道题未决，无人工首题或续查。[4177 本批记录](http://127.0.0.1:4177/#20261217T010102496665Z)核过 5 轮、34 步和 113 件工件。[12 月 15 日上一案](docs/operations/evidence/investigation-v2-live-model-20261215-01/README.md)的初判缺口保留，详见[待跟进清单](docs/investigation/v2-follow-up.md)。
 

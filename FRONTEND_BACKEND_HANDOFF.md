@@ -195,6 +195,8 @@ Content-Type: application/json
 
 现有“询问 AI”入口可以接入的三类问法、对应接口、参数和主要返回字段，见[页面助手功能清单](docs/integration/page-assistant-read-api.md)。
 
+[三页接口交接包与实测清单](docs/integration/page-assistant-21/README.md)提供 37 种业务调用、两项人工任务操作、请求示例和 21 实测结果。先看[原题反馈复验](docs/integration/page-assistant-21-question-check.md)区分人工任务办结、候选采用和正式确认。
+
 表内路径均为 `/api/v1/socai2` 下的 GET。使用响应中的业务 ID 和链接。告警、事件和 Case 的取数与跳转已在候选 HTTP 和隔离 PostgreSQL 对照验证。[告警取数与跳转验收](docs/operations/evidence/product-http-navigation-20261120-01/README.md)
 
 | 页面操作 | HTTP 取数 | 参数取自 |

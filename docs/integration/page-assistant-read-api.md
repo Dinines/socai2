@@ -1,42 +1,91 @@
-# 页面上的“询问 AI”可以做什么
+# 告警、事件、案件的安全助手接入清单
 
-案件页已有“询问 AI”入口，调查结果旁也有“围绕此结果提问”。目前可以打开提问面板，接入问答时可以用下面的接口取数。
+给后端接入新能力时，请看[三个页面待接入的 12 项功能及接口明细](page-assistant-pending.md)，内含可回答的问题、请求字段、回读方式和人工确认条件。
 
-所有路径的公共前缀是 `/api/v1/socai2`。花括号里填页面当前或用户选中的编号（UUID）。下列 GET 都不需要请求体。
+[21 实际联调回执](page-assistant-21-validation.md)分别记录了正式站写入、隔离验证和仍未验证的场景。
 
-## 告警
+给 SpiritHub 产品与后端。依据 SpiritHub 主线 `99dbb9e2` 及其 `server` 指向的 socai2 `038c182f1` 核对。本文描述源码已有能力和接入建议，线上助手的发布状态、实际回答质量另验。
 
-| 想看什么 | 接口与参数 | 主要返回 |
+**先把三件事做好。** 用户在告警页能查到判断的原始依据，在事件页能分清哪些成员已分析，在案件页能看懂当前是谁的判断、之后又发生了什么。沿用 SpiritHub 的会话和工具，socai2 提供已有调查记录。普通提问无需启动一轮调查。
+
+## 当前已支持的功能
+
+下表列出与三个业务页面相关的助手查询。20 个资源按主要用途只计一次，名称与平台注册表一致。
+
+| 页面 | 可查功能 | 助手资源名 |
 | --- | --- | --- |
-| 这条告警报了什么？ | `GET /alerts/{alert_id}`，传当前告警编号。问主机时用同一编号查 `GET /alerts/{alert_id}/records/objects`。 | 详情的 `facts` 含标题 `title`、说明 `description`、发生时间 `event_time` 和等级 `severity`。对象列表 `items[]` 中，`object_type=host` 的 `raw_value` 是材料里记录的主机值。 |
-| 有哪几轮分诊？ | `GET /alerts/{alert_id}/analysis`，传告警编号。 | `entries[]` 列出各轮的请求时间 `run.requested_at`、状态 `run.state` 和编号 `run.id`。选中一轮后，用它的编号作下一步的 `run_id`。 |
-| 选中的这轮为什么这么判？ | `GET /alerts/{alert_id}/analysis/runs/{run_id}`，传告警编号和所选轮次编号。 | `result.verdict` 是判定，`result.rationale` 是理由，`result.recommendations` 是建议。`result.score_state=available` 时可显示 `result.confidence`。若 `result` 为空，展示 `run.state` 并说明该轮尚无已保存判定。 |
+| 告警 · 9 项 | ① 告警列表筛选　② 告警详情与当前分诊、人工判定　③ 涉及对象　④ 分诊历史　⑤ 指定轮次的理由与建议　⑥ 当轮原始材料　⑦ 关联事件　⑧ 相似告警候选　⑨ 同主机近期告警 | `alerts`、`alert`、`alert_objects`、`alert_analysis`、`alert_analysis_run`、`alert_material`、`alert_incidents`、`alert_similar`、`alert_same_host` |
+| 事件 · 4 项 | ① 事件列表筛选　② 事件详情、已采用诊断、待核项和当前接收案　③ 成员告警　④ 关联对象 | `incidents`、`incident`、`incident_members`、`incident_objects` |
+| 案件 · 5 项 | ① 案件列表筛选　② 案件概况与当前结论摘要　③ 人工任务列表　④ 指定调查轮次的执行、交付和结果状态　⑤ 调查结论、发现、未决问题与双结果比较 | `cases`、`case`、`case_tasks`、`case_investigation`、`case_result` |
+| 通用 · 2 项 | ① 按主体查各轮分析记录与后续轮次　② 查可选负责人 | `analysis_runs`、`people` |
 
-要看当轮用到的告警材料，把上述结果的 `result.input_material_id` 填入 `GET /alerts/{alert_id}/materials/{material_id}`。返回材料的可读状态 `availability` 和已保存的正文 `content_json`、`content_text`。
+平台另有 **11 个已注册的确认动作**，按实际权限显示。以下为代码核对结果。
 
-## 事件
-
-| 想看什么 | 接口与参数 | 主要返回 |
+| 办理范围 | 已注册动作 | 接入注意事项 |
 | --- | --- | --- |
-| 这个事件发生了什么？ | `GET /incidents/{incident_id}`，传事件编号。在事件详情页可以直接取当前编号。 | `facts.title` 是标题，`derived.member_count` 是关联告警数。已有采用的诊断时，`published_diagnosis.conclusion` 给出结论，`published_diagnosis.open_questions` 给出待核问题。 |
-| 涉及哪些告警、哪些主机？ | 查告警用 `GET /incidents/{incident_id}/records/members`，查主机用 `GET /incidents/{incident_id}/records/objects`。两者都传同一个事件编号。 | 告警列表 `items[]` 给出 `id` 和 `title`。对象列表取 `object_type=host` 的行，`raw_value` 是记录的主机标识，`alert_id` 可追到来源告警。 |
+| 告警与事件 | 提交告警人工反馈、升级或关联案件、单个事件更新状态、批量更新事件状态 | 4 项。相似告警仅供挑选，提交前确认对象。 |
+| 通用与案件 | 分配负责人、添加案件评论、结案、重开 | 4 项。分派案件负责人与改派原题是不同操作。 |
+| 案件任务 | 创建人工任务、更新人工任务、组合办理评论与任务等事项 | 3 项。创建和组合中的任务缺案件范围版本，办结缺反馈范围。这三项先走原页面。 |
 
-若用户从告警开始查事件，用 `GET /alerts/{alert_id}/records/incidents` 取关联事件。`items[]` 中所选事件的 `id` 就是 `incident_id`。
+**还没有直接接进助手的能力**包括指定事件轮次的覆盖明细、分析任务实时步骤、War Room 记忆变化与按原题办理、人工判断与候选结果的采用预览。这些已有调查接口。将聊天回答直接保存成正式调查结果的专用接口仍未实现。
 
-## 案件与调查
+## 三个页面如何接
 
-| 想看什么 | 接口与参数 | 主要返回 |
+| 页面 | 用户可见入口 | 已有剧本 | 自动带入 |
+| --- | --- | --- | --- |
+| 告警 | 交给安全助手研判 | `alert-deep-triage` | `alert_id` |
+| 安全事件 | 交给安全助手补证 | `incident-evidence-enrichment` | `incident_id` |
+| 案件调查 | 交给安全助手复盘 | `case-evidence-review` | `case_id`，选中时另带 `run_id`、`result_id` |
+
+这三处入口都跳至 `/assistant`。用已有 `query_soc(resource, params)` 查询工作台。下表的“已有”指助手已注册查询，“补接”指调查服务和平台中转已有 HTTP 接口，助手还需要取字段或注册资源。新名称与调用细节见[后端对接表](page-assistant-api-reference.md)。
+
+### 告警页 · 判断依据与关联线索
+
+| 建议快捷问题 | 助手给分析员什么 | 可复用资源 |
 | --- | --- | --- |
-| 案件现在什么结论？还有哪些人工事项？ | `GET /cases/{case_id}` 查案件。问人工事项时，再用同一案件编号查 `GET /cases/{case_id}/tasks`。 | `case.handling_status` 是案件状态，`page_data.determination` 是当前采用的结论，尚未采用时为空。任务列表的 `items[].current` 给出事项标题 `title` 和状态 `state`。 |
-| 上次看的那轮有结果了吗？ | `GET /cases/{case_id}/investigations/{run_id}`，传案件编号和所选轮次编号。 | `item.state` 是执行状态，`item.delivery_state` 是交付状态，`item.result_refs[].id` 是已产生的结果编号。首次查看报当前状态，以后与上次看到的状态和结果编号比较。 |
-| 后来又开了新一轮案件调查吗？ | `GET /analysis-runs`，查询参数为 `subject_type=case`、`subject_id={case_id}`、`run_kind=baseline`。 | `items[]` 按请求时间倒序返回本案的基础调查。与所选轮次比较，`requested_at` 更晚、`run_id` 不同的记录就是后续轮次。 |
-| 这一轮为什么还要复核？ | `GET /cases/{case_id}/results/{result_id}`，传案件编号和结果编号。在所选轮次的 `item.result_refs[]` 中选 `result_type=case_result` 的一项，用它的 `id`。 | `result.conclusion` 给出该结果的结论，`result.findings[]` 给出发现和依据，`result.questions[]` 给出问题及状态，`result.source_run_id` 标明是哪一轮。 |
+| 这条告警为什么需要关注？ | 发生时间、主机、账号、行为和分诊理由。检测标签、原始观察、AI 推断分别标明。 | 已有 `alert`、`alert_objects`、`alert_analysis_run`、`alert_material` |
+| 人工为什么把它改成误报？ | 对照人工反馈和当时的 AI 判断，列理由、时间和材料版本。不同版本单独提示。 | 已有 `alert`、`alert_analysis`，补接反馈的理由与时间 |
+| 这是孤立告警还是同类活动？ | 分列同主机近期告警、规则相似候选与已关联事件。给可打开的记录，标明查询范围。 | 已有 `alert_same_host`、`alert_similar`、`alert_incidents` |
+| 上次分诊后材料变了吗？ | 对照本轮输入材料与最新材料，说明判定是否仍适用。只查进展时不给出新判定。 | 已有 `alert_analysis`、`alert_analysis_run`，补接分析任务进度 |
 
-**现有“询问 AI”占位接口**
+**第一次先展示已保存的结论。** 用户追问“原始记录里哪一项能证明”时，再按当轮材料编号取证。相似命中只作线索，不能继承其他告警的误报或恶意结论。
 
-| 动作 | 接口与参数 |
-| --- | --- |
-| 发送问题 | `POST /cases/{case_id}/ai/messages`。路径传案件编号，请求体必填 `question`（问题）、`operation_key`（本次操作的 UUID），可选 `conversation_id`（会话编号）。 |
-| 保存回答 | `POST /cases/{case_id}/ai/messages/{message_id}/save`。路径传案件编号和回答消息编号，请求体必填 `title`、`conclusion`、`operation_key`。 |
+### 事件页 · 聚合、覆盖与后续处理
 
-这两个 POST 对有效请求均返回 HTTP `501`，`detail.code` 为 `case_ai_not_implemented`。完整字段和分页方式见[开发参考](page-assistant-api-reference.md)。
+| 建议快捷问题 | 助手给分析员什么 | 可复用资源 |
+| --- | --- | --- |
+| 这些告警有什么共同点？ | 按成员和原始对象列共同主机、账号、IP、时间范围和例外。找不到聚合规则命中记录时，只说明观察到的共性。 | 已有 `incident`、`incident_members`、`incident_objects` |
+| 有多少告警真的分析过了？ | 分列当轮成员数、入选数、已分析且非待核、已分析待核、未分析和未入选。注明新增成员是否在该轮。 | 补接事件诊断轮次的范围与覆盖 |
+| 新告警进来后为什么还是旧结论？ | 分开说明已采用诊断、最近尝试、材料变化、排队状态和结果。失败轮的有效片段仅供复核。 | 已有 `incident`、`analysis_runs`，补接指定诊断轮和分析任务 |
+| 后续告警会跟到哪个案件？ | 显示当前接收案、能否自动接收和原因。另列有关联的案件，区分当前接收资格与已经入案。 | 已有 `incident` 的 `case_receiving`，补接事件的关联案件分区 |
+
+**示例。** 假设本轮冻结 56 条，选入 40 条，其中 32 条已分析且不再待核，5 条已分析但仍待核，3 条未分析。助手应回答“已分析 37 条，其中 5 条待核。选入后尚未分析 3 条，另有 16 条未入选。”这些数字仅用于说明口径。如果当前成员变成 60 条，不能直接把差额当作确定新增的 4 条。
+
+### 案件页 · 当前判断、记忆和协作
+
+| 建议快捷问题 | 助手给分析员什么 | 可复用资源 |
+| --- | --- | --- |
+| 现在按谁的判断办？AI 后来改口了吗？ | 当前采用的版本、人工或 AI 来源、理由与依据时效。新结果另列差异，保留人工判断。 | 已有 `case`、`case_result`，修正判断取值，补接采用预览 |
+| 这一轮与上一轮相比改了什么？ | 列新增发现、仍待核问题、结论和覆盖变化，标明两份结果。指定旧轮时固定该轮。 | 已有 `analysis_runs`、`case_investigation`、`case_result` 的双结果比较 |
+| 为什么执行完成却只交付了一部分？ | 分列执行结果、交付缺口、问题是否未决、判断是否采用。无具体缺口记录时标明原因未核实。 | 已有 `case_investigation`、`case_result`，补接被助手省略的交付说明 |
+| 从上次交班到现在发生了什么？ | 哪些问题收到新材料、原回答与现在的差别、正反依据、当前负责人和下一步。 | 补接 War Room 记忆区间、题目办理状态 |
+| 人工回复有没有被这次调查采用？ | 列出回复指向的原题版本、关联任务、反馈修订及本轮使用记录。只能证明已保存时明确说明。 | 已有 `case_tasks`，补接原题、回应和任务修订 |
+| 有前案或历史处置可以参考吗？ | 分列续案链、共享事件、人工历史判断和适用限制。区分“本次找到的参考”和“原轮实际用过的材料”。 | 补接 `related-cases`、判断历史和原轮引用。相似经验检索另走平台知识工具 |
+
+## 什么时候由人操作
+
+| 用户意图 | 合适的办理入口 | 保存及影响 |
+| --- | --- | --- |
+| “帮我理解这道题” | 助手会话 | 解释现有资料，保留原题与证据链接。不会登记问题、修改判断或触发续查。 |
+| “把这个方向留下来，之后接着查” | War Room 提出问题 | 可自由写、选目录题或追问已有题。先显示同题现状。明确登记后默认本人跟进，可改派。 |
+| “我核实过了，补充一下” | 对原题或整案判断作人工回应 | 保存到对应版本。后续调查可参考，单独回应不触发模型。需要人工查证时再关联任务。 |
+| “现在查一下这个问题” | 原题发起调查 | 提示将使用模型，确认后按题版受理。返回任务进度，候选答复与人工确认分开。 |
+| “修改整案判断” | 案件页复核 | 显示原判、候选与差异，用户填写判断和原因。只有正式保存或采用才改变当前判断。 |
+
+## 推荐首批联调
+
+1. **先修助手取值。** 核告警反馈、案件人工判断和所选历史轮次。已有任务办理先补齐范围、版本字段。
+2. **再接三个只读能力。** 事件覆盖、三类分析任务进度、War Room 变化。优先复用现有查询，不给每个自然语言问题再建一条路由。
+3. **最后衔接办理。** 首批可给出原页面定位和可编辑草稿。现有平台审批动作按合同逐项核验，未通过前保留页面办理。
+
+**不使用两个预留端点。** 案件 `ai/messages` 和 `ai/messages/{message_id}/save` 仍返回 `501`。助手会话、正式问题、人工任务和已采用判断有各自的保存时机。详见[字段、接口、限制与验收](page-assistant-api-reference.md)。
