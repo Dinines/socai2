@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+fail() { printf 'BDW  %s\n' "$*" >&2; exit 1; }
+[[ $(uname -sm) == 'Linux x86_64' ]] || fail '当前包适用于 Linux x86_64。'
+self=$(readlink -f -- "$0")
+digest=@ARCHIVE@
+manifest=@MANIFEST@
+offset=$(awk '/^__BDW_ARCHIVE__$/ {print NR+1;exit}' "$self")
+[[ $offset =~ ^[0-9]+$ ]] || fail '找不到安装内容。'
+archive() { tail -n +"$offset" -- "$self"; }
+[[ $(archive | sha256sum) == "$digest  -" ]] || fail '压缩包校验未通过，请使用完整的交付文件。'
+[[ ${HOME:-} == /* && -d $HOME && -O $HOME ]] || fail '请用实际安装账号的 HOME。'
+work=$HOME/.bdw-installer-${manifest:0:16}
+if [[ ! -e $work && ! -L $work ]]; then
+    [[ ${1:-install} == install ]] || fail '本账号尚未使用此包安装。'
+    stage=$(mktemp -d "$HOME/.bdw-unpack.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    archive | tar --no-same-owner -xzpf - -C "$stage"
+    mv -nT -- "$stage/client" "$work"
+    rmdir "$stage"
+    trap - EXIT
+fi
+[[ -d $work && ! -L $work && -O $work && $(stat -c %a "$work") == 700 ]] || fail '安装工作目录权限异常。'
+cd "$work"
+[[ $(sha256sum < bundle.sha256) == "$manifest  -" ]] || fail '安装清单校验失败。'
+sha256sum --check --status bundle.sha256 || fail '本地安装文件已变化，请核查。'
+export BDW_INSTALL_LAUNCHER="$self"
+exec bash ./install.sh "$@"
+exit 1
+__BDW_ARCHIVE__

@@ -1,0 +1,473 @@
+syntax = "proto3";
+
+package bdw_report;
+
+message AgentStatus{
+    string name = 1;
+    int64 cpu = 2;
+    int64 memory = 3;
+    string status = 4;
+    string start_at = 5;
+    string detail = 6;
+    int64 pid = 7;
+
+}
+message BdwStatus{
+    repeated AgentStatus status = 1;
+    int64 time = 2;
+    string uuid = 3;
+    string agent_guid = 4;
+}
+message BdwResp{
+    int64 code=1;
+}
+//mg
+message AgentDownloadRequest{
+string agent_guid = 1;
+  string uuid = 2;
+
+  int64 ts = 3;
+  string target_path = 4;
+}
+
+
+message AgentDownloadResponse{
+  string agent_guid = 1;
+  uint32 code = 2;
+  string uuid = 3;
+  int64 ts = 4;
+  bytes bdw_agent_byte = 5;
+  string bdw_name = 6;
+
+}
+//investigation
+enum InvestigationCategory {
+  Unknown_c = 0;
+  NetLS = 1;
+  ScheduleTaskLS = 2;
+  ProcessDetail = 3;
+  ProcessLS = 4;
+  ServiceLS = 5;
+  ServiceDetail = 6;
+  CheckSupProcess = 7;
+  CheckBracketedProcess = 8;
+  CheckKernelModule = 9;
+  CheckKernelSyms = 10;
+  CheckBashrc = 11;
+  RemoteClient = 12;
+  AgentUpdate = 13;
+
+  Udf=14;
+  ServerTransfer=15;
+}
+message InvCommand {
+  InvestigationCategory category = 1;
+  string inv_uuid = 2;
+  string para = 3;
+  string command = 4;
+}
+message ClientInvFetchCommandReq {
+  string agent_guid = 1;
+  string uuid = 2;
+  int64 ts = 3;
+}
+message ClientInvCommandResp {
+  string agent_guid = 1;
+  string uuid = 2;
+  int64 ts = 3;
+  repeated InvCommand category = 4;
+}
+message ClientInvResultResp {
+  string agent_guid = 1;
+  string inv_uuid = 2;
+  InvestigationCategory category = 3;
+  string result_raw = 4;
+  string alert_raw = 5;
+}
+message ServerResponse {
+  string agent_guid = 1;
+  string inv_uuid = 2;
+  int32 code = 3;
+}
+
+//management
+message AgentOnBoardRequest{
+  string agent_guid = 1;
+
+  string agent_kernel_version = 2;
+  string agent_version = 3;
+  string agent_category = 4;
+  string adapter_info = 5;
+  string name = 6;
+  string ip_interface_mac_pair = 7;
+  string license_guid = 8;
+}
+enum ClientStatus{
+  NewlyOnBoard = 0;
+  Online = 1;
+  UnValidLicense = 2;
+  ErrorOnBoard = 3;
+}
+message AgentOnBoardResponse{
+  string agent_guid = 1;
+  ClientStatus status = 2;
+  int32 code = 3;
+}
+
+//rule
+message AgentRulesQueryRequest{
+  string query_guid = 1;
+  string agent_guid = 2;
+  string agent_version = 3;
+  string device_category = 4;
+}
+message FileIOC{
+  int32 id = 1;
+  string file_name = 2;
+  string md5 = 3;
+  string full_path = 4;
+
+}
+
+
+message NetIOC{
+  repeated string white_list_hs_rule = 1;
+  repeated string black_list_hs_rule = 2;
+
+
+}
+message AgentRulesQueryResponse{
+  string query_guid = 1;
+  string rule_version = 3;
+  int32 code = 4;// 1 net 2 file 3 both
+  repeated FileIOC file_ioc = 5;
+  NetIOC net_ioc = 6;
+  repeated string command_ioc = 7;
+  string bpf_on = 8;
+  string if_name = 9;
+  string netstat_bash_on = 10;
+  repeated string file_watch_list = 11;
+  string sys_module = 12;
+  string rc_d = 13;
+  repeated string file_check_list = 14;
+  int32 file_check_freq = 15;
+  repeated string file_check_extension = 16;
+  int32 rule_update = 17;
+  int32 schedule_investigation = 18;
+  int32 max_kb = 19;
+  string max_perc = 20;
+
+}
+
+//schedule task
+message ScheduleTaskResponse{
+  int32 code = 1; //1 success 2 agent not found 3 unknown error
+  string uuid = 2;
+}
+message AdapterInfo{
+  string name = 1;
+  uint64 rx = 2;
+  uint64 tx = 3;
+
+}
+message NetworkTrafficInfoResp{
+  uint64 ts = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  repeated AdapterInfo info = 5;
+
+}
+
+message NetworkListInfoReq{
+  string agent_guid = 1;
+  string uuid = 3;
+}
+message NetworkListInfo{
+  string proto = 1;
+  string local_addr = 2;
+  string remote_addr = 3;
+  int32 local_port = 4;
+  int32 remote_port = 5;
+  string state = 6;
+
+
+}
+
+message NetworkListInfoResp{
+
+  NetworkListInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  repeated NetworkListInfo net_list_info = 5;
+  optional string raw_info = 6;
+
+}
+message ScheduleTaskListInfoReq{
+  string agent_guid = 1;
+  string uuid = 3;
+
+  // string service_name = 2;
+  // string process_name = 3;
+}
+message ScheduleTaskListInfo{
+
+  string freq = 1;
+  string task = 2;
+  string account_name = 3;
+
+}
+message ScheduleTaskListInfoResp{
+
+  repeated ScheduleTaskListInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  optional string raw_info = 6;
+
+
+}
+message ServiceListInfoReq{
+  string agent_guid = 1;
+
+  string uuid = 3;
+
+}
+
+message ServiceInfo{
+  string name = 1;
+  string command_line = 2;
+  string start_type = 3;
+  string service_type = 4;
+
+  string account_name = 5;
+  int32 pid = 7;
+
+}
+message ServiceListInfoResp{
+
+  repeated ServiceInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  optional string raw_info = 6;
+
+
+}
+message ServiceInfoReq{
+  string agent_guid = 1;
+  string service_name = 2;
+  string uuid = 3;
+
+  // string process_name = 3;
+}
+
+message ServiceInfoResp{
+  ServiceInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  optional string raw_info = 6;
+
+}
+message ProcessInfo{
+  int32 process_id = 1;
+  string process_name = 2;
+  string command_line = 3;
+  string account_name = 4;
+  string image_file_name = 6;
+  string md5 = 7;
+  string current_directory = 8;
+  int32 p_process_id = 5;
+  string p_image_file_name = 9;
+
+}
+
+message ProcessInfoReq{
+  string agent_guid = 1;
+
+  int32 process_id = 2;
+  string process_name = 3;
+  string uuid = 4;
+}
+
+message ProcessInfoResp{
+
+  ProcessInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  string raw_info = 9;
+}
+
+message ProcessListInfoReq{
+  string agent_guid = 1;
+
+  string uuid = 3;
+
+}
+message ProcessListInfoResp{
+
+  repeated ProcessInfoResp info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+  string raw_info = 9;
+
+
+}
+//file related
+enum FileType{
+  None = 0;
+  Not_found = 1;
+  Regular = 2;
+  Directory = 3;
+  Symlink = 4;
+  Block = 5;
+  Character = 6;
+  Fifo = 7;
+  Socket = 8;
+  Unknown_f = 9;
+}
+
+message FileBytesReq{
+  string agent_guid = 1;
+  string file_name = 2;
+  string uuid = 3;
+
+  // string process_name = 3;
+}
+
+message FileInfoReq{
+  string agent_guid = 1;
+  string file_name = 2;
+  string uuid = 3;
+
+  // string process_name = 3;
+}
+
+
+message FileInfoResp{
+  FileInfo info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+
+}
+message FileBytesResp{
+  FileBytes info = 1;
+  int32 code = 2; //1 success 2 not found 3 unknown
+  string uuid = 3;
+  string agent_guid = 4;
+
+}
+
+message FolderStructure{
+
+  string path = 1;
+  FileType f_type = 10;
+}
+enum FolderInfoTask{
+  Detail = 0;
+  List = 1;
+}
+message FolderInfoReq{
+  string agent_guid = 1;
+
+  string file_name = 2;
+  string uuid = 3;
+  FolderInfoTask kind = 4;
+  // string process_name = 3;
+}
+
+
+message FolderInfoResp{
+
+  repeated FileInfo info = 1;
+  repeated FolderStructure stru = 2;
+
+  int32 code = 3; //1 success 2 not found 3 unknown
+  string uuid = 4;
+  string agent_guid = 5;
+
+  FolderInfoTask kind = 6;
+  string desc = 7;
+  string monitor_path = 8;
+  int64 timestamp = 9;
+  string host_status = 10;
+  string base_host_id = 11;
+
+}
+message FileInfo{
+  string file_name = 1;// a.txt
+  string file_path = 2;// /usr/local
+  optional FileType file_type = 3;//regular_file symlink socket ...
+  optional string mime_type = 4;//php  bin ... todo
+  optional uint32 size = 5;  //10 B
+  optional string md5 = 6;
+  optional string account_name = 7; //1000
+  optional string group = 8; //1000
+  optional string permissions = 9;// rwx-rwx-rwx
+  optional uint64 create_timestamp = 10; //12345789081
+  optional uint64 modification_timestamp = 11;
+
+}
+message FileBytes{
+  string file_name = 1;// a.txt
+  string file_path = 2;// /usr/local
+  bytes byte = 3;
+}
+
+message AlertResponse{
+  int32 code = 1;
+  int32 api = 2;
+}
+enum AlertTemplate{
+  Unknown_t = 0;
+  IOCsIPBlackList = 1;
+  IOCsIPOutOfWhiteList = 2;
+  IOCsFile = 3;
+  IOCsPath = 4;//folder check
+  IOCsCommand = 5;
+  BehaviorTraffic = 6;
+  Investigation = 7;
+  FolderWatching = 8;
+  RemoteResourceGet = 25;
+
+
+}
+enum DetectionSource{
+  Unknown_s = 0;
+  RealTimeNetwork = 1;
+  RealTimeCommand = 2;
+  RealTimeFileWatching = 3;
+  ScheduleFileCheck = 4;
+  ScheduleFolderCheck = 5;
+  Investigation_1 = 6;
+
+
+}
+message AlertReport{
+  string uuid = 1;
+
+  uint64 timestamp = 2;
+  string agent_guid = 3;
+  optional string src_addr = 4;
+  optional string dst_addr = 5;
+  optional uint32 src_port = 6;
+  optional uint32 dst_port = 7;
+  optional string folder_path = 8;
+
+  optional string file_name = 9;
+  optional string md5 = 10;
+  optional uint32 protocol = 11;
+  optional uint64 pid = 12;
+  string alert_level = 14;
+  AlertTemplate alert_template_category = 20;
+  DetectionSource detection_source = 21;
+  uint64 ioc_rules_match = 22;
+  optional string process_name = 23;
+  optional string file_event = 24;
+  string rule_id = 25;
+}

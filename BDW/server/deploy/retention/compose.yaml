@@ -1,0 +1,28 @@
+# Optional one-shot maintenance. Run from server/ with --env-file .env.
+name: "${BDW_PROJECT:?}-maintenance"
+services:
+  psql:
+    image: "${PSQL_IMAGE:?set the preloaded PostgreSQL client image}"
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    entrypoint: ["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "/job/external.sql"]
+    command: ["-v", "action=preview"]
+    environment:
+      PGHOST: "${PG_HOST:?}"
+      PGPORT: "${PG_PORT:?}"
+      PGDATABASE: "${PG_DATABASE:?}"
+      PGUSER: "${PG_USER:?}"
+      PGPASSWORD: "${PG_PASSWORD:?}"
+      PGSSLMODE: "${PG_SSLMODE:?}"
+      PG_SCHEMA: "${PG_SCHEMA:?}"
+    volumes:
+      - type: bind
+        source: .
+        target: /job
+        read_only: true
+        bind: {create_host_path: false}
+networks:
+  default:
+    external: true
+    name: "${BDW_NETWORK:?}"
