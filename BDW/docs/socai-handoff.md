@@ -2,7 +2,7 @@
 
 **适用范围为 rc.10 离线监测包。** BDW 已提供客户端、Scala HTTP 服务、PostgreSQL 存储和 Redis 关联。SOCAI 需要接手原 Java 管理端中用得到的查询、设置、名单、普通模块调查、告警接入及首装包分发。本文中的平台资源是开发约定，尚未交付页面、管理 API、下载站或平台告警消费程序。监测包禁用实时终端，不允许在线升级。两项均不开放提交入口。
 
-[安装](install.md) · [客户端功能](agent-functions.md) · [服务端功能](server-functions.md) · [告警模板](#templates) · [事件与调查联查](#relations) · [验收](#acceptance)
+[测试用例与页面预期](examples/README.md) · [可运行的数据库示例](examples/boundary.sql) · [安装](install.md) · [客户端功能](agent-functions.md) · [服务端功能](server-functions.md) · [告警模板](#templates) · [事件与调查联查](#relations) · [验收](#acceptance)
 
 ## 1. 数据流和身份
 
@@ -43,7 +43,16 @@
 | 关联告警 | `GET /devices/{agent_guid}/alerts` | 时间范围、等级、分页。返回每条源告警的标题、说明、时间、对象、事件和取证关系、接入状态及已确认的平台告警 ID |
 | 首装包 | `GET /client-packages`，`GET /client-packages/{release_id}/download` | 无需探针标识。返回当前授权范围的发行信息或对应文件流 |
 
-设备列表按来源查询，不在浏览器用当前页数据二次筛选。设备页的已接入告警打开既有 `GET /api/v1/socai2/alerts/{alert_id}` 对应详情。未确认平台 ID 时保留源告警和接入状态，无可用跳转。统一告警筛选若缺来源、资产或事件类型，另行核对原合同，不向冻结接口直接加字段。
+设备列表按来源查询，不在浏览器用当前页数据二次筛选。设备页的已接入告警打开既有 `GET /api/v1/socai2/alerts/{alert_id}` 对应详情。未确认平台 ID 时保留源告警和接入状态，无可用跳转。当前 `GET /api/v1/socai2/alerts` 没有探针标识、来源、资产或事件类型专用筛选参数，不能用 `q` 或当前页二次筛选代替。关联告警列表先按探针查源库，再用已有映射打开平台详情。详见[用例 P01](examples/README.md#platform)。
+
+**后端核对顺序。** 先按下表选取测试目标。数据库用例会打印对应的查询结果，不需要等待边界管理 API 开发完成。
+
+| 需求位置 | 功能 | 测试用例 |
+| --- | --- | --- |
+| 第 3 节 | 设备、心跳和周期清单 | [B01、H02、H04](examples/README.md) |
+| 第 4 节 | 保存设置、名单增删、规则下发 | [B02、B03](examples/README.md#writes) 和 [H03](examples/README.md#http) |
+| 第 5 节 | 发布无参调查、按任务读回、区分周期记录 | [B04](examples/README.md#writes) |
+| 第 6–8 节 | 模板展示、同事件成员、直接调查和平台跳转 | [B05、B06](examples/README.md#cases) 和 [P01](examples/README.md#platform) |
 
 ## 3. 设备、在线与周期清单
 
@@ -83,6 +92,15 @@ FROM bdw."0508_device" d;
 | `file_watch_list, file_check_list, file_check_extension` | 分别为实时监听目录、基线目录、实时后缀。页面数组与英文逗号分隔文本转换。校验空元素和分隔符，显式清空列表写 SQL NULL，对应下发空集合。后缀列表含空串可能放行所有非空名称 |
 | `sys_module, rc_d` | 系统模块检查目录、启动配置及计划任务取证目录 |
 
+**保存示例 B02。** 假设只改规则周期、基线周期和后缀，其他列保持原值。以下为后端参数化 SQL，`$1` 至 `$4` 依次绑定 45、12、`conf,ini` 和已核准的探针标识。应用层先校验数组再拼接。核对恰好返回一行，事务提交后按同一标识重读，保存值与预期一致才提示「已保存」。未匹配设备时不插入注册行。
+
+```sql
+UPDATE bdw."0508_device"
+SET rules_update = $1, file_check_freq = $2, file_check_extension = $3
+WHERE agent_guid = $4
+RETURNING agent_guid, rules_update, file_check_freq, file_check_extension;
+```
+
 三列周期在现有库中均限制到最大 127，规则刷新另受平台 120 分钟限制。不要把秒直接写入这些列。目录列表拼接后各限 2048 字符，实时后缀串和网卡名各限 256，模块与启动目录各限 255。入库长度与目标机能否识别需分别核对，超出列长不截断写入。
 
 心跳 3600 秒、网卡流量 600 秒、调查领取 3 秒是安装预设，当前规则接口不下发这三项。已有安装按实际配置核对。BDW 读取规则时下发完整适用集合。调度写入后采集进程可能再等约 300 秒复读，未提供每版应用回执。平台写库读回只能显示「已保存」。不得用在线、`rule_version` 空串或设置保存时间显示「已生效」。
@@ -94,6 +112,19 @@ FROM bdw."0508_device" d;
 | `0508_file_black_list` | 必填 `file_name`，可选所在目录 `file_path` 和 `md5` | 指定目录时拼文件名。未指定时在基线目录和监听目录依次查找，不递归。指定摘要时还须匹配，不能仅填摘要。与实时后缀过滤独立 |
 
 三表均以 `id` 标识行，保留 `created_timestamp`。新增作用域取 `scope=global`、`category` 配 `category`、`device` 配 `device_id=agent_guid`。多选目标逐行对应。设备适用集合取三者并集，文件表兼读旧 `group` 类型范围。下载查询未统一按 `status` 过滤，首期不加停用按钮。删除时核对来源、表种类及 ID。命令规则 `0508_command_rule_list` 和服务端环境规则 `command.json` 保留原用途，本期不提供编辑器。
+
+**名单示例 B03。** 新增仅限单台探针的文件名单时，将选中的安装标识绑定到 `$1`，文件名、目录、可选摘要和服务端毫秒时间依次绑定到 `$2…$5`。返回的 `id` 用于同一来源的读回和删除。下面第二条语句独立绑定探针和规则 ID。规则不属于该探针时返回零行。
+
+```sql
+INSERT INTO bdw."0508_file_black_list"
+       (scope, device_id, file_name, file_path, md5, created_timestamp)
+SELECT 'device', d.agent_guid, $2, $3, $4, $5
+FROM bdw."0508_device" d WHERE d.agent_guid = $1
+RETURNING id, scope, device_id, file_name, file_path, md5;
+
+SELECT id, file_name, file_path, md5 FROM bdw."0508_file_black_list"
+WHERE scope = 'device' AND device_id = $1 AND id = $2;
+```
 
 **目录变化有两条路径。** 实时监听的文件名按后缀区分大小写。移入和改名按目标名称的创建处理，与同一目录、名称和动作的创建在同一 5 分钟固定时间段内去重，修改、删除分开。定时目录比对用服务端 `BDW_FOLDER_EXTENSION_INCLUDE`，普通基线保存在 Redis，差异见 4 号告警。最近变化时间可以从告警取得。无告警时既不能判定首次基线已建，也不能证明最近一次比对成功或启动项正常。
 
@@ -115,6 +146,16 @@ FROM bdw."0508_device" d;
 | `category, source, status, created_timestamp` | 对应模块名、`manual`、`created`、服务端 Unix 毫秒 |
 | `para, read` | 经模块定义校验的目标参数最长 256 字符，无参为空串，初始未读为 0 |
 | `completed_timestamp, raw_res, alert_res, alert_ids` | 新建时留空，后续由 BDW 回传流程填写 |
+
+**手动调查示例 B04。** 选择测试模块 501 时，先从已批准范围确认它对应无参 `ServiceLS`。写入和读回示例见[临时表脚本](examples/boundary.sql)的 B04。以下详情查询分别绑定探针标识、创建时返回的任务 UUID 和预期模块名。不要用最近完成的一条同名清单替代当前任务。
+
+```sql
+SELECT uuid, category, source, status, created_timestamp, completed_timestamp, raw_res
+FROM bdw."0531_inv_task_all"
+WHERE agent_guid = $1 AND uuid = $2 AND category = $3 AND source = 'manual';
+```
+
+同一探针有一条完成的周期清单和一条刚创建的手动调查时，运行信息展示周期结果，手动调查页显示「待领取」，任务原文为空。错探针或错来源应查不到该手动任务。模块的 `scope` 没有在建表模板中定义固定取值，不能直接套用名单的范围枚举。
 
 探针有空位时主动调用 `GET /InvEnumerate`。服务端锁定当前探针的非周期待领行，一批最多 50 项，同事务改为 `processing`。响应内每项 `inv_uuid` 对应任务 UUID，批次号不能用于查详情。离线或繁忙时可能等待，领取响应丢失可能停在处理中，平台不得自行改成完成。
 
@@ -223,10 +264,10 @@ ORDER BY a.detection_timestamp, a.uuid;
 
 ## 8. 接入平台告警中心
 
-1. 只从已绑定来源接收新增 `alert`。原有事件、心跳、流量、清单和调查结果只提供上下文。按原告警通道提交一条 `RawAlert`，使用 `schema_version=v1`、`identity_version=source-v1`。同源不另开重复 Syslog 或标准化事件入口。
-2. 固定 `tenant_id, source, connector_id`，保留 `external_id=alert.uuid` 原串。源标识可能不是标准 UUID，按租户、稳定来源实例和原标识得到稳定 UUID 类型的 `source_alert_id`，重读、模板变更或事件迁移沿用原映射。输入 `id` 可同 `source_alert_id`，最终跳转使用 Fusion 确认的规范 ID。
+1. 只从已绑定来源接收新增 `alert`。原有事件、心跳、流量、清单和调查结果只提供上下文。按已有原始告警通道提交一条 `RawAlert`。输入为单层 JSON，`schema_version=v1`、`identity_version=source-v1`、`tenant_id`、`source_alert_id` 等字段同级，不要把输入包在 `alert` 字段下。只有下游融合回执才包含嵌套的 `alert` 对象，见[输入和读回示例](examples/README.md#platform)。同源不另开重复 Syslog 或标准化事件入口。
+2. 固定 `tenant_id, source, connector_id`，保留 `external_id=alert.uuid` 原串。源标识可能不是标准 UUID，按租户、稳定来源实例和原标识得到稳定 UUID 类型的 `source_alert_id`，重读、模板变更或事件迁移沿用原映射。输入 `id` 可同 `source_alert_id`，最终跳转使用 Fusion 确认的规范 ID。提供的 `connector_id` 必须对应同一租户已登记的连接器。
 3. `title, description` 取第 6 节结果。`alert_level` 原值保留，按核准映射填 `severity`，允许 `info/low/medium/high/critical`，缺映射不得套模型默认值。`timestamp` 与 `detection_timestamp` 分别对应发生、检测时间，核实来源后转带时区的 `event_time, created_at`。源和目标地址按各自实际列传递，`file_hash` 有明确摘要才填。保留 `raw_event` 的源依据，无证据不补资产、主体、战术或评分。
-4. 在接入侧跟踪未确认源标识与平台 ID。不能只按设备时间或任意 UUID 排序推进。收到 `persist_outcome=inserted/duplicate` 并核对同源平台记录可读后再记完成。结果不明先查回执，重投不改写首次原文。模板异常、映射缺失和目标不可用要能按来源追溯。
+4. 在接入侧跟踪未确认源标识与平台 ID。不能只按设备时间或任意 UUID 排序推进。从融合回执顶层读取 `persist_outcome` 和 `alert_row_id`。结果为 `inserted` 或 `duplicate` 且用 `alert_row_id` 读回同源平台记录后再记完成。原始标识和稳定 UUID 分别核对 `alert.external_id`、`alert.source_alert_id`。结果不明先查回执，重投不改写首次原文。模板异常、映射缺失和目标不可用要能按来源追溯。
 5. BDW 的 `incident_uuid` 只保留为来源关系。Fusion 按自身主体、战术和时间窗口归并，不能保证一个 BDW 事件对应一个平台事件。按平台 `incident_id` 查平台事件，Case 沿用已有办理流程。BDW 的 `read/misreport` 不替代平台办理状态。
 
 ## 9. 客户端下载

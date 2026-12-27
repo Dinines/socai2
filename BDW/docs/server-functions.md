@@ -55,7 +55,7 @@
 
 **四类周期清单。** S-HTTP-09 至 12 由 `ProbeService.withInventory` 校验非空 `agent_guid,uuid`，接受采集状态 `code=0` 和历史成功值 1，缺正文均拒绝。[ScheduledReports](../server/src/main/scala/com/bdw/application/ScheduledReports.scala) 调用 `ScheduledReportRepository.insertScheduleRawInfo`，在 `0531_inv_task_all` 新建 `source=schedule,status=finished` 的独立行，正文写 `raw_res`，创建与完成时间取服务端毫秒值。成功要求回执 `code=0` 且 UUID 一致。重复编号不会覆盖首行。
 
-**拒写与空响应。** 通用 `ReportHandler` 对解析或处理失败返回 HTTP 400、`code=3`。告警入口单独区分读正文、JSON 解析和业务失败，分别为 `api=2` 与 `code=1/2/3`。登记、规则查询、调查领取和目录接口存在返回默认消息的异常分支。不能只看 HTTP 200 或默认 0，尤其要核对回显标识、任务状态及实际入库。
+**拒写与空响应。** 通用 `ReportHandler` 对解析或处理失败返回 HTTP 400、`code=3`。告警入口读正文失败对应 `api=2, code=1`。当前 [AlertReportService](../server/src/main/scala/com/bdw/http/service/AlertReportService.scala) 将解析和处理异常统一包装，[控制器](../server/src/main/scala/com/bdw/http/controller/bdw_da_AlertReportController.scala) 中的 `code=2` 分支在普通 JSON 格式错误时不会命中。实测只发送 `{`，收到 HTTP 400 和 `{"api":2,"code":3}`，没有告警入库。登记、规则查询、调查领取和目录接口存在返回默认消息的异常分支。不能只看 HTTP 200 或默认 0，尤其要核对回显标识、任务状态及实际入库。
 
 ## 3　规则下发和周期编号
 
@@ -207,7 +207,10 @@ S-INV-01 对应通用材料保存，S-INV-02 表示特殊或保留类别在服�
 | U-04、U-05 | 客户端维护程序负责暂停新任务、收尾、切换、就绪确认及失败回退。服务端不直接重启客户端进程 |
 | U-06 | POST `/AgentUpdate/{task_id}/report`，`AgentUpdateRepository.recordUpdate` 按 `seq,stage,package_id,running_version,components,error_code` 记录回执，返回任务号、已确认序号和状态 |
 
+<a id="checks"></a>
 ## 8　如何验证一条业务链
+
+[接口测试 H01–H05](examples/README.md#http)提供探活、心跳、取规则、上报服务清单和错误报文的请求、回执与读库方法。[数据库用例 B01–B06](examples/README.md#cases)展示管理端需要读写的字段及对应页面结果。
 
 优先按 `agent_guid`、本轮开始时间、告警 UUID、事件号和任务 UUID 核对。两份 SQL 只用于读回，不会触发采集。按现场实际模式替换表前缀。
 
