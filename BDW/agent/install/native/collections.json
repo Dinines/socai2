@@ -1,0 +1,14 @@
+{
+  "net_ls": [
+    "pick() { tmp=$(mktemp) || exit 1; exec 3<\"$tmp\" 4>\"$tmp\"; rm -f \"$tmp\" || exit 1; if \"$@\" >&4; then cat <&3; exit $?; fi; }; if command -v ss >/dev/null 2>&1; then pick ss -anptu; fi; if command -v netstat >/dev/null 2>&1; then pick netstat -anptu; fi; rc=1; for f in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do if [ -e \"$f\" ]; then echo \"$f\" && cat \"$f\" || exit 1; rc=0; fi; done; exit \"$rc\""
+  ],
+  "process_ls": [
+    "pick() { tmp=$(mktemp) || exit 1; exec 3<\"$tmp\" 4>\"$tmp\"; rm -f \"$tmp\" || exit 1; if \"$@\" >&4; then cat <&3; exit $?; fi; }; pick ps -eo pid,ppid,comm 2>/dev/null; pick ps; exit 1"
+  ],
+  "schedule_task_ls": [
+    "if command -v crontab >/dev/null 2>&1; then tmp=$(mktemp) || exit 1; exec 3<\"$tmp\" 4>\"$tmp\"; rm -f \"$tmp\" || exit 1; if err=$(LC_ALL=C crontab -l 2>&1 >&4); then cat <&3 || exit 1; else case \"$?:$err\" in *[[:cntrl:]]*) exit 1;; \"1:no crontab for \"?*|\"1:crontab: can't open '\"*\"': No such file or directory\") ;; *) exit 1;; esac; fi; fi; for f in /etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /var/spool/cron; do if [ -e \"$f\" ]; then ls -l \"$f\" || exit 1; fi; done; if [ -d /run/systemd/system ]; then systemctl list-timers --all --no-pager 2>/dev/null || exit 1; fi"
+  ],
+  "service_ls": [
+    "pick() { tmp=$(mktemp) || exit 1; exec 3<\"$tmp\" 4>\"$tmp\"; rm -f \"$tmp\" || exit 1; if \"$@\" >&4; then cat <&3; exit $?; fi; }; if [ -d /run/systemd/system ]; then pick systemctl list-units --type=service --all --no-pager 2>/dev/null; fi; rc=1; for d in /etc/init.d /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system; do if [ -d \"$d\" ]; then ls -1 \"$d\" || exit 1; rc=0; fi; done; exit \"$rc\""
+  ]
+}

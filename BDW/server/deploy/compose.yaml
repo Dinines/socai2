@@ -1,0 +1,59 @@
+# From the extracted server directory, edit .env and run docker compose up -d.
+name: "${BDW_PROJECT:?choose a dedicated BDW application project}"
+services:
+  app:
+    image: "${JAVA_IMAGE:?}"
+    pull_policy: never
+    user: "65534:65534"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    working_dir: /tmp
+    entrypoint:
+      - java
+      - "-XX:ActiveProcessorCount=${JAVA_PROCESSORS:?}"
+      - -Dlog4j.configurationFile=/srv/console.xml
+      - -jar
+      - /srv/bdw.jar
+    ports:
+      - "${LISTEN_IP:?}:${BDW_HTTP_PORT:?}:${BDW_HTTP_PORT:?}"
+    environment:
+      PG_JDBC_URL: "jdbc:postgresql://${PG_HOST:?}:${PG_PORT:?}/${PG_DATABASE:?}?sslmode=${PG_SSLMODE:?}"
+      PG_SCHEMA: "${PG_SCHEMA:?}"
+      PG_USER: "${PG_USER:?}"
+      PG_PASSWORD: "${PG_PASSWORD:?}"
+      PG_MAX_CONNECTIONS: "${PG_MAX_CONNECTIONS:?}"
+      PG_WAIT_MS: "${PG_WAIT_MS:?}"
+      PG_CONNECT_MS: "${PG_CONNECT_MS:?}"
+      REDIS_ADDR: "${REDIS_ADDR:?}"
+      REDIS_PORT: "${REDIS_PORT:?}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?}"
+      REDIS_DATABASE: "${REDIS_DATABASE:?}"
+      BDW_HTTP_PORT: "${BDW_HTTP_PORT:?}"
+      BDW_ENV_RULES: /srv/command.json
+      BDW_FOLDER_EXTENSION_INCLUDE: "${BDW_FOLDER_EXTENSION_INCLUDE:?}"
+    volumes:
+      - type: bind
+        source: ./bdw.jar
+        target: /srv/bdw.jar
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./command.json
+        target: /srv/command.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./console.xml
+        target: /srv/console.xml
+        read_only: true
+        bind: {create_host_path: false}
+    logging:
+      driver: json-file
+      options:
+        max-size: "${LOG_MB:?}m"
+        max-file: "${LOG_FILES:?}"
+networks:
+  default:
+    external: true
+    name: "${BDW_NETWORK:?choose the existing application network}"
