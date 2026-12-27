@@ -9,6 +9,7 @@
 | 查客户端做了什么、采集方式怎么选、定时器和进程怎样配合 | [Agent 功能清单](docs/agent-functions.md) · [C++ 源码](agent/) |
 | 查 HTTP、告警模板对应逻辑、事件归并、Redis、任务及入库 | [Server 功能清单](docs/server-functions.md) · [Scala 源码](server/src/main/scala/com/bdw/) |
 | 给 SOCAI 做边界管理、下发普通调查、展示告警和下载客户端 | [SOCAI 后端与页面交接](docs/socai-handoff.md) · [建表模板](server/db/001_bdw.sql.in) · [授权绑定](server/db/agent-registration-binding.sql) |
+| 按功能做接口分析和数据库测试 | [请求、回执与页面预期](docs/examples/README.md) · [六组临时表读写示例](docs/examples/boundary.sql) |
 
 ## 先编译
 
