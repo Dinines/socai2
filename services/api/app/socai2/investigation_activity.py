@@ -176,6 +176,8 @@ def _member(row, policy, incident):
             [row["source_namespace"], [fields[p] for p in policy.object_paths]]
         )
     if incident:
+        if row.get("opposite_peers"):
+            member["opposite_peers"] = list(row["opposite_peers"])
         for name, role in (
             ("triage", "prior_analysis"),
             ("feedback", "human_statement"),
@@ -303,7 +305,7 @@ def build_activity_snapshot(
     return snapshot
 
 
-def compare_activity(previous: dict | None, current: dict) -> dict:
+def compare_activity(previous: dict | None, current: dict, *, selected=None, newly_selected=()) -> dict:
     """Compare against the caller's *processed* baseline, never another subject's coverage."""
     if previous is not None and any(
         previous[key] != current[key]
@@ -333,7 +335,12 @@ def compare_activity(previous: dict | None, current: dict) -> dict:
         for aid in changed:
             before, after = _semantic(old[aid]), _semantic(new[aid])
             for key in ("triage", "feedback"):
-                if before.pop(key, None) != after.pop(key, None):
+                earlier, latest = before.pop(key, None), after.pop(key, None)
+                # Shared slots use the verified business projection. For an
+                # existing member promoted from outside the frozen selection,
+                # require both a changed judgment and a usable selected signal.
+                if earlier != latest and (selected is None or (
+                        aid in newly_selected and latest is not None and selected[aid].get(key))):
                     reasons.add(key + "_changed")
             if digest(before) != digest(after):
                 reasons.add("material_changed")
@@ -342,6 +349,10 @@ def compare_activity(previous: dict | None, current: dict) -> dict:
         known_triage = {}
         for aid in added:
             m = new[aid]
+            if m.get("opposite_peers"):
+                # A validated same-session reversal can repeat a result that
+                # already occurred elsewhere in this activity group.
+                reasons.add("session_outcome_changed")
             key = m["group_key"]
             if key is None:
                 reasons.add("incomparable")
@@ -354,7 +365,7 @@ def compare_activity(previous: dict | None, current: dict) -> dict:
             result = group["results"].get(outcome)
             if result is None:
                 reasons.add("new_result")
-            elif m.get("triage"):
+            elif m.get("triage") and (selected is None or selected.get(aid, {}).get("triage")):
                 if (key, outcome) not in known_triage:
                     known_triage[key, outcome] = {
                         old[i]["triage"]["digest"]
@@ -363,7 +374,7 @@ def compare_activity(previous: dict | None, current: dict) -> dict:
                     }
                 if m["triage"]["digest"] not in known_triage[key, outcome]:
                     reasons.add("triage_changed")
-            if m.get("feedback"):
+            if m.get("feedback") and (selected is None or selected.get(aid, {}).get("feedback")):
                 reasons.add("feedback_changed")
             if (
                 len(group["member_ids"])

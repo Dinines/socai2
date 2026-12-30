@@ -157,7 +157,6 @@ class CaseView(Contract):
     scope_revision: int
     current_assessment_id: UUID | None
     classification: Classification | None = None
-    due_at: AwareDatetime | None = None
     current_evidence_artifact_id: UUID | None = None
     created_at: datetime
     created_by: UUID | None
@@ -334,7 +333,24 @@ class AssessmentSourceReference(Contract):
     run_id: UUID | None = Field(default=None, description="Run owning artifact_id; null for a Case-level artifact or another source type.")
 
 
+class CaseRiskImpact(Contract):
+    assessment_id: UUID
+    result_id: UUID | None
+    source_run_id: UUID | None
+    previous_assessment_id: UUID | None
+    previous_conclusion: str | None
+    change_summary: str | None
+    impact_summary: str | None
+    reason: str | None
+    confirmed: list[str]
+    potential: list[str]
+    residual_risks: list[str]
+    limitations: list[str]
+    source_refs: list[str]
+
+
 class CaseDetail(Contract):
+    risk_impact: CaseRiskImpact | None = None
     case: CaseView
     members: list[dict[str, Any]]
     member_count: int

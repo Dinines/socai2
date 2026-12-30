@@ -50,6 +50,8 @@ async def test_opening_history_reaches_wire_but_never_evidence(
     application, worker, history, monkeypatch, tmp_path
 ):
     store, service = application.store, application.service
+    # The preview now verifies the reference in a second, read-only transaction.
+    monkeypatch.setattr(service, "transaction", worker.service.transaction)
     tenant, case = store.tenant_id, store.case_id
     manifest = history.manifest.model_copy(update={"tenant_id": tenant})
     path = Path(os.environ[refs.MANIFEST])

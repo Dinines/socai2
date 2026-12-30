@@ -3,6 +3,7 @@ import hashlib
 import json
 from uuid import uuid5
 
+from app.models.platform_detection import DetectionEvidence
 from app.services.receipt_json import (
     canonical_numbers,
     encoded,
@@ -10,6 +11,7 @@ from app.services.receipt_json import (
     model_value,
 )
 from app.services.received_fields import activity_block, nested, parse_received_time
+from app.services.socai2_clues import extract_clues
 
 VERSION = "socai2.fusion-material.v1"
 STORE_NAMESPACE = "fusion.v1"
@@ -32,6 +34,10 @@ def material_id(alert):
 
 def namespace(alert):
     return "connector:" + str(alert.connector_id) if alert.connector_id else "source:" + alert.source
+
+
+def clue_objects(alert, material, mid):
+    return extract_clues(material, mid, namespace(alert), alert.source)
 
 
 def retained(value, *, numeric_canonical=False):
@@ -59,6 +65,21 @@ def original_vendor(raw):
 
 
 def source_scope(alert):
+    if "platform_detection" in alert.field_metadata:
+        # Finalized detections have a complete, ordered evidence list. The
+        # candidate cap on generic raw alerts must not discard these links.
+        evidence = DetectionEvidence.model_validate(alert.raw_event)
+        refs = [
+            {"source_namespace": namespace(alert), "source_event_id": str(row.event_id),
+             "relation_kind": "source_event", "observed_at": row.occurred_at,
+             "source_path": f"$.raw_json.source_event_ids[{index}]"}
+            for index, row in enumerate(evidence.detection_sources)
+        ]
+        return {
+            "kind": "explicit_sources", "received_count": len(refs), "retained_count": len(refs),
+            "complete": True, "truncated": False, "omission_reason": None,
+            "window_start": evidence.window_start_at.isoformat(), "window_end": evidence.window_end_at.isoformat(),
+        }, refs
     ids = list(dict.fromkeys(v for v in alert.source_event_ids if v.strip()))
     window = alert.field_metadata.get("source_window") or {}
     kind = "explicit_sources" if ids else "unknown"

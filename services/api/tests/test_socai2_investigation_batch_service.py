@@ -44,7 +44,7 @@ from test_socai2_investigation_batch_projection import response_for
 @pytest.fixture
 def job(batched, history, setup, monkeypatch):
     tenant, case, actor = (
-        uuid4(),
+        history.tenant,
         batched.case_id,
         Actor(name=uuid4().hex, user_id=batched.actor_id),
     )
@@ -87,6 +87,14 @@ def job(batched, history, setup, monkeypatch):
         ids = statement.compile().params.values()
         return next((row for row in rows if row["id"] in ids), None)
 
+    history_query = history.execute
+
+    async def execute(statement, params=None):
+        if params is not None or "clock_timestamp" in str(statement):
+            return await history_query(statement, params)
+        return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows))
+
+    monkeypatch.setattr(history, "execute", execute)
     store = SimpleNamespace(
         case=AsyncMock(
             return_value={
@@ -101,13 +109,7 @@ def job(batched, history, setup, monkeypatch):
         receipt=receipt,
         event=event,
         where=lambda table, *args: args,
-        db=SimpleNamespace(
-            execute=AsyncMock(
-                return_value=SimpleNamespace(
-                    mappings=lambda: SimpleNamespace(all=lambda: rows)
-                )
-            )
-        ),
+        db=history,
         read_context_record=AsyncMock(
             return_value=(batched.context_artifact_id, history.context)
         ),
@@ -332,7 +334,11 @@ def next_snapshot(job, batched, monkeypatch):
             },
         )
         if advance:
-            current.sources[job.plan.steps[0].question]["version"] += 1
+            alias = job.plan.steps[0].question
+            current.sources[alias]["version"] += 1
+            for source in current.sources.values():
+                if source.get("question") == alias and "history_index" in source:
+                    source["bound_question_version"] = current.sources[alias]["version"]
         contexts[current.artifact_id] = current
         return BatchContinuationRequest(
             operation_key=uuid4(),

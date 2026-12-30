@@ -145,6 +145,18 @@ def test_c6_signs_each_sentence_and_keeps_pending_without_a_source(sample):
         assert "$.conclusion" in result["use"]["material_paths"]
 
 
+def test_c6_followup_guide_matches_delivery_fields(sample):
+    from app.socai2.baseline_analysis_contract import Followup
+
+    context, base, prior = fixture(sample)
+    prepared = inputs.build("C6", context, base, {}, previous=prior, prior_id=uuid4())
+    prompt = prepared["messages"][0]["content"]
+    guide = prompt.split("analysis.followups", 1)[1].split("不要带初判执行计划", 1)[0]
+    assert all(key in guide for key in Followup.model_fields)
+    assert "binding_id" not in guide and "priority" not in guide
+    assert "还缺什么" in guide and "现有来源编号" in guide
+
+
 def test_c6_severity_prompt_uses_business_view_without_risk_ledger(sample):
     from app.socai2.severity_opinion import PROMPT
     sample["context"]["case"]["risk_metadata"] = {"manual_severity_revision": 9,

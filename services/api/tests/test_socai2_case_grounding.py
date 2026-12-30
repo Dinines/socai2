@@ -50,7 +50,9 @@ def test_c3_limit_gates_schema_parser_partial_and_dispatch(sample, configured, c
     class Service:
         async def query_evidence(self, *args, **kwargs):
             calls.append(args[3])
-            return {"reused": False, "result": {"state": "completed"}, "projection": {"reason": None},
+            bound = next(row for row in bindings.values() if row["binding_id"] == args[3])
+            return {"reused": False, "result": {"state": "completed", "tool_name": bound["tool_name"],
+                    "returned_rows": 0, "truncated": False}, "projection": {"reason": None},
                     "artifact_id": "synthetic", "projection_id": "synthetic"}
 
     async def receive_then_dispatch(receiver):
@@ -79,8 +81,12 @@ def test_c3_limit_gates_schema_parser_partial_and_dispatch(sample, configured, c
 
 def test_historical_three_followups_and_c6_suggestions_remain_readable(sample, configured):
     context, prepared, bindings, answer = request(sample, configured)
-    old_boundary = {k: v for k, v in prepared["case_boundary"].items() if k != "max_followups"}
-    restored = adapter.restore(json.dumps(answer), old_boundary)
+    old_boundary = {k: v for k, v in prepared["case_boundary"].items()
+                    if k not in {"max_followups", "program_output", "coverage_facts"}}
+    # Historical replies contained the coverage question that current C3 assembles in code.
+    old_answer = base.answer_for({**prepared, "case_boundary": old_boundary}, context)
+    old_answer["followups"] = answer["followups"]
+    restored = adapter.restore(json.dumps(old_answer), old_boundary)
     historical = contract.parse(restored, prepared["source_map"], context, prepared["coverage"], bindings=bindings)
     assert len(historical.followups) == 3
     comparison = {"state": "initial", "result_id": None}
@@ -129,9 +135,14 @@ def test_background_summary_uses_receipts_even_when_prior_text_disagrees(sample,
                 {"tool_name": "history", "state": "skipped", "outcome": "not_queried", "returned_rows": None, "truncated": False}]
     for i, value in enumerate(receipts):
         prepared["input_ledger"]["records"].append({"id": f"receipt-{i}", "block": "background_query",
-            "value": value, "alert_ids": list(context.alerts),
+            "value": value, "original_value": copy.deepcopy(value), "alert_ids": list(context.alerts),
             "ref": {"type": "artifact", "id": str(uuid4()), "role": "execution_receipt",
                     "source_path": None, "external": None, "row_keys": []}})
+        # Deep only receives background material selected for its question.
+        row = prepared["input_ledger"]["records"][-1]
+        prior["source_map"][row["id"]] = {"ref": row["ref"], "alert_ids": row["alert_ids"]}
+        next(q for q in prior["analysis"]["questions"] if q["id"] == context.questions[0].id)[
+            "evidence_ids"].append(row["id"])
     before = copy.deepcopy((prepared, prior))
     result = inputs.build(stage, context, prepared, {}, previous=prior, prior_id=uuid4(),
                           question_id=context.questions[0].id if stage == "Deep" else None)
@@ -141,8 +152,11 @@ def test_background_summary_uses_receipts_even_when_prior_text_disagrees(sample,
     for row in status:
         assert result["source_map"][row["source_id"]]["ref"]["role"] == "execution_receipt"
     text = result["messages"][1]["content"]
-    assert text.index("本轮背景查询的程序摘要") > text.index("前序C3判断原文")
-    assert "返回行数=0" in text and "not_queried" in text
+    for row in status:
+        lines = [line for line in text.splitlines() if f"[{row['source_id']}]" in line]
+        expected = "无结果" if row["tool_name"] == "assets" else "未查询"
+        assert any(expected in line for line in lines)
+        assert all("返回行数" not in line and "not_queried" not in line for line in lines)
     assert (prepared, prior) == before
 
 
@@ -198,3 +212,22 @@ def test_conflict_requires_each_findings_original_support_including_partial(samp
                        else outputs.final_format(changed, context, comparison))
         with pytest.raises(SchemaError):
             Draft202012Validator(changed_fmt["json_schema"]["schema"]).validate(answer)
+
+
+@pytest.mark.parametrize("include_relationships", [True, False])
+def test_network_attribution_is_scoped_to_the_relationship_question(sample, configured, include_relationships):
+    key = "member_relationships"
+    if not include_relationships:
+        sample["context"]["questions"] = [q for q in sample["context"]["questions"] if q["id"] != key]
+    before = copy.deepcopy(sample)
+    context, initial = base.prepared_sample(sample)
+    boundary = configured.case_io.config["question_instructions"][key]
+    final = inputs.build("C6", context, initial, {})
+    checks = [(initial, include_relationships), (final, include_relationships)]
+    for question in ([key, "impact"] if include_relationships else ["impact"]):
+        deep = inputs.build("Deep", context, initial, {}, question_id=question)
+        checks.append((deep, question == key))
+    for view, expected in checks:
+        assert view["ready"]
+        assert sum(m["content"].count(boundary) for m in view["messages"]) == int(expected)
+    assert sample == before

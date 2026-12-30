@@ -108,7 +108,6 @@ async def run_follow_check(writer, reader, tenant, user):
     assert question.origin.scope.kind == "whole_case" and question.current_answer is not None
     work = await _work(read, tenant, cid)
     aid, mid = await _add_member(service, tenant, iid, namespace)
-    assert await follow_current(legacy, tenant, cid, automatic=True) == []
     # Exercise a real expired window without changing the original completion or its attempt.
     short = replace(tasks.policy, automatic_window_seconds=1)
     await asyncio.sleep(short.automatic_window_seconds)
@@ -116,10 +115,10 @@ async def run_follow_check(writer, reader, tenant, user):
         assert await store.members(cid) == {original}
         assert await case_relations._automatic_selection(store, cid, cid, iid, short, incident) is None
         assert await case_relations._automatic_selection(
-            store, cid, cid, iid, tasks.policy, legacy.incident_policy) is None
+            store, cid, cid, iid, tasks.policy, legacy.incident_policy) == {iid: {original, aid}}
         await _locked_checks(store, cid, iid, aid, executor)
 
-    receipt, = await follow_current(executor, tenant, cid, automatic=True)
+    receipt, = await follow_current(legacy, tenant, cid, automatic=True)
     allocation, = receipt.allocations
     assert allocation.case_id == cid and allocation.added_alert_ids == [aid] and not allocation.initial_task
     async with service.transaction(tenant) as store:

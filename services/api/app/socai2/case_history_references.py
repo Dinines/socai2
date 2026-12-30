@@ -56,7 +56,8 @@ def _identity(row, source, context, protected, verified):
         if (not identity or scope["membership_basis"] != "history_record_identity"
                 or not isinstance(value, dict) or digest(row.get("original_value", value)) != digest(value)
                 or any(tuple(entry.get("query_record_identity") or ()) != identity
-                       or any(entry.get(k) != v for k, v in scope.items()) for entry in (row, source))):
+                       or any(entry.get(k) != v for k, v in scope.items()
+                              if k in entry or k not in {"proof_alert_ids", "record_material_id"}) for entry in (row, source))):
             return None
     except (KeyError, IndexError, AttributeError, TypeError, ValueError):
         return None

@@ -21,11 +21,10 @@ from .list_query_contracts import AlertExportQuery
 from .page_contracts import AlertFacts, IncidentFacts
 from .page_reader import PageReader
 from .program_facts import RANK
-from .read_sources import lookup_error
+from .read_sources import ReadSources, lookup_error
 from .subject_risk import incident_effective
 
 C, CA, A, I, L = (x.__table__ for x in (m.Cases, m.CaseAlerts, m.Alerts, m.Incidents, m.IncidentAlerts))
-OWNERS = table("users", column("tenant_id"), column("id"), column("username"), schema="public")
 REVERSE_RANK = {v: k for k, v in RANK.items()}
 
 
@@ -54,9 +53,12 @@ class ExportRows:
 
 
 class ListExportService(BaselineService):
-    def __init__(self, sessions, *, limits=None):
+    def __init__(self, sessions, *, limits=None, read_sources=None):
         super().__init__(sessions)
         self.limits = limits or ExportLimits.load()
+        self.read_sources = ReadSources.from_config(read_sources) if read_sources is not None else None
+        schema, name = self.read_sources.owners.split(".") if self.read_sources else ("public", "users")
+        self.owners = table(name, column("tenant_id"), column("id"), column("username"), schema=schema)
 
     async def read(self, tenant, kind, query):
         if kind not in {"alerts", "incidents", "cases"}:
@@ -77,11 +79,12 @@ class ListExportService(BaselineService):
                         queue_open_tasks(tenant).scalar_subquery().label("open_task_count")]
                 else:
                     source, model, prefix = (A if kind == "alerts" else I), (AlertFacts if kind == "alerts" else IncidentFacts), "facts"
-                    clauses, sort_column, _, order = PageReader(store, kind).selection(query)
+                    clauses, sort_column, _, order = PageReader(store, kind, read_sources=self.read_sources).selection(query)
                     if kind == "alerts" and isinstance(query, AlertExportQuery) and query.ids is not None:
                         clauses.append(A.c.id == any_(literal(query.ids, type_=ARRAY(A.c.id.type))))
-                    extra = [select(OWNERS.c.username).where(OWNERS.c.tenant_id == tenant,
-                        OWNERS.c.id == source.c.owner_id).correlate(source).scalar_subquery().label("owner_name")]
+                    owners = self.owners
+                    extra = [select(owners.c.username).where(owners.c.tenant_id == tenant,
+                        owners.c.id == source.c.owner_id).correlate(source).scalar_subquery().label("owner_name")]
                     if kind == "incidents":
                         members = L.join(A, (L.c.tenant_id == A.c.tenant_id) & (L.c.alert_id == A.c.id))
                         scope = [L.c.tenant_id == tenant, L.c.incident_id == I.c.id]

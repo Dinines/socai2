@@ -125,6 +125,36 @@ class Cards(TestCase):
 
 
 class HistoryIO(IsolatedAsyncioTestCase):
+    async def test_mixed_history_retains_only_aligned_assessments_and_never_forwards_content(self):
+        from unittest.mock import AsyncMock
+
+        from app.socai2.baseline_enrichment import citation_roles
+        from app.socai2.evidence_qualification import history_projection
+
+        p = profile()
+        for invalid, valid in (("feedback", "triage"), ("triage", "feedback")):
+            row = source()
+            row[invalid]["input_material_id"] = str(UUID(int=99))
+            card = card_from(row, p)
+            doc = {"id": document_id(TENANT, card), "tenant_id": TENANT,
+                   "content": serialize(card), "chunk_total": 1, "chunk_index": 0}
+            with patch("app.socai2.knowledge_history.source_row", AsyncMock(return_value=row)):
+                result = await retrieval_record(None, TENANT, doc, p, history_key(p)["filters"])
+            self.assertEqual(result[valid], card[valid])
+            self.assertIsNone(result[invalid])
+            self.assertEqual(json.loads(doc["content"])[invalid], card[invalid])
+            # Also replay the older, doubly embedded form. The rejected
+            # assessment must not re-enter a request by either representation.
+            record = {"history": result, "content": doc["content"],
+                      "triage": card["triage"], "feedback": card["feedback"]}
+            hit = {"record": record, "purpose": "historical_case_reference"}
+            roles = citation_roles({"state": "completed", "tool_name": "knowledge", "rows": [hit]})
+            self.assertIn("$.rows.0.record." + valid, roles)
+            self.assertNotIn("$.rows.0.record." + invalid, roles)
+            projected = history_projection(record)
+            self.assertFalse({"content", "triage", "feedback"} & projected.keys())
+            self.assertFalse({"content", "triage", "feedback"} & projected["history"].keys())
+
     async def test_import_reuses_identity_and_index_checks_actual_source(self):
         p, row, writes = profile(), source(), []
         class DB:

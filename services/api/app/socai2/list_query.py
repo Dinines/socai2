@@ -29,8 +29,13 @@ def time_filters(column, query):
 
 
 def fingerprint(tenant, kind, query):
-    return digest({"tenant_id": str(tenant), "kind": kind,
-        **query.model_dump(mode="json", exclude={"limit", "cursor", "before_id"})})
+    filters = query.model_dump(mode="json", exclude={"limit", "cursor", "before_id"})
+    if kind == "alerts":
+        # Preserve v2 cursors issued before the three optional alert filters.
+        for key in ("source", "asset", "event_type"):
+            if filters.get(key) is None:
+                filters.pop(key, None)
+    return digest({"tenant_id": str(tenant), "kind": kind, **filters})
 
 
 def read_cursor(tenant, kind, query, sort_by):

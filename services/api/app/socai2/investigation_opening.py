@@ -9,7 +9,7 @@ from app.models.tenant import User
 
 from .baseline_contracts import Actor
 from .baseline_store import StoreError, digest
-from .case_opening_goal import OpeningRecord, read_opening
+from .case_opening_goal import OpeningRecord, OpeningStatus, read_opening
 from .case_question_continuation import question_at
 from .investigation_memory_contracts import MemoryReceipt, OpenQuestion
 from .investigation_memory_store import ACTION, SCHEMA, read_memory, write_memory
@@ -65,6 +65,22 @@ async def _original_receipt(store, record: OpeningRecord, prior) -> MemoryReceip
     if prior.get("request_hash") != intent:
         raise StoreError("case_opening_binding_invalid")
     return receipt
+
+
+async def opening_status(store, case_id: UUID) -> OpeningStatus:
+    """Read only the original registration. Never create a question from a GET."""
+    record = await read_opening(store, case_id)
+    receipt = None
+    if record is not None:
+        prior = await store.receipt(case_id, record.goal_id, ACTION)
+        if prior is not None:
+            receipt = await _original_receipt(store, record, prior)
+    return OpeningStatus(
+        status="registered" if receipt else "pending" if record else "unspecified",
+        goal_id=record.goal_id if record else None,
+        question_id=receipt.affected_question_ids[0] if receipt else None,
+        question_sequence=receipt.sequence if receipt else None,
+    )
 
 
 async def ensure_opening(store, case_id: UUID, run_id: UUID) -> MemoryReceipt | None:

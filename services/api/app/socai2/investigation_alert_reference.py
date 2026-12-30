@@ -262,6 +262,10 @@ async def _rebuild(service, tenant, hit, approved, key, profile):
         raise SourceUnavailable("history_point_mismatch")
     if not knowledge_history.in_scope(card, key["filters"]):
         raise SourceUnavailable("history_hit_outside_scope")
+    usable = knowledge_history.eligible_at(row,key.get("as_of"))
+    if "usable_saved_judgment" not in usable.values():
+        raise SourceUnavailable("history_no_eligible_assessment")
+    card = knowledge_history.eligible_card(card, "current", usable)
     comparison = card
     network_observation = None
     if network.PORT in key["facets"]:
@@ -284,11 +288,7 @@ async def _rebuild(service, tenant, hit, approved, key, profile):
         "applicability": applicability,
         **({"network_observation": network_observation} if network_observation else {}),
         "record": {
-            "history": {
-                **card,
-                "source_version_state": "current",
-                "assessment_usability": knowledge_history.assessment_usability(row),
-            },
+            "history": {k: v for k, v in card.items() if k not in {"triage", "feedback"}},
             "triage": card["triage"],
             "feedback": card["feedback"],
         },
@@ -296,6 +296,8 @@ async def _rebuild(service, tenant, hit, approved, key, profile):
 
 
 async def query(service, tenant, key, path, manifest):
+    if not path or path != os.environ.get(PROFILE) or key.get("purpose") != PURPOSE:
+        raise SourceUnavailable("history_selector_invalid")
     profile = selected_profile(path, key["profile_sha256"])
     approved = manifest.authorized(tenant, profile, key["profile_sha256"])
     text = _query_text(key, profile)

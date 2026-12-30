@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import AwareDatetime
+
 from investigation_http.analysis_submission_contracts import (
     AnalysisTaskReceipt,
     InvestigateBody,
@@ -22,22 +24,35 @@ from investigation_http.contracts import (
     AssignBody,
     AssignmentState,
     AssociationRequest,
+    CaseAlertSelection,
     CaseCloseRequest,
     CaseCreate,
     CaseDataReceipt,
     CaseDataUpdate,
     CaseDetail,
+    CaseInvestigationPlan,
     CaseLifecycleRequest,
     CaseManagementReceipt,
     CaseManagementUpdate,
     CaseManagementView,
     CaseMetric,
     CasePageData,
+    CasePlanConfirm,
+    CasePlanStart,
+    CasePreparation,
     CaseQueuePage,
     CaseQueueQuery,
+    CaseReportEdition,
+    CaseReportPage,
+    CaseScopeChange,
+    CaseSelectedAlert,
     CaseSort,
+    ChainReviewReceipt,
+    ChainReviewRequest,
+    ChainView,
     Classification,
     ConfirmBody,
+    ConfirmReceipt,
     DirectionReviewBody,
     DirectionReviewPage,
     EvidencePublish,
@@ -48,6 +63,9 @@ from investigation_http.contracts import (
     MoveMembers,
     OpenBody,
     OpenReceipt,
+    ProactiveCaseCreate,
+    RecheckBody,
+    RecheckWork,
     RecordPage,
     Reply,
     ReplyBody,
@@ -55,12 +73,14 @@ from investigation_http.contracts import (
     ResultAdoptionPreview,
     ResultAdoptionReceipt,
     ResultAdoptionRequest,
+    ReviewReport,
     Severity,
     SortOrder,
     StageReportPage,
     WarRoom,
     WarRoomActions,
     WorkStatus,
+    WriteAnswer,
 )
 from investigation_http.dependencies import (
     CurrentUser,
@@ -83,7 +103,6 @@ from investigation_http.run_record_contracts import (
     ResultDetailWithComparison,
     RunDetailWithDirectories,
 )
-from pydantic import AwareDatetime
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("cases:read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("cases:write"))]
@@ -95,6 +114,55 @@ ALLOCATION_RESPONSES = {
     422: {"model": RecordError | RecordValidationError, "description": "invalid_input，或请求字段校验detail数组"},
     503: {"model": RecordError, "description": "service_unavailable；保存未确认时沿原operation_key重放"},
 }
+
+
+@router.post("/proactive", response_model=CasePreparation, status_code=201, responses=ALLOCATION_RESPONSES)
+async def create_proactive_case(request: Request, body: ProactiveCaseCreate, user: WriteUser, service: Service):
+    """主动立案并登记准备项，暂不发起正式调查。"""
+    check_query(request, set())
+    return await invoke_record(service.create_proactive_case(user.tenant_id, body, actor=actor(user)))
+
+
+@router.get("/{case_id}/plan-start", response_model=CasePlanStart, responses=ALLOCATION_RESPONSES)
+async def read_case_plan_start(request: Request, case_id: UUID, user: ReadUser, service: Service):
+    """读取当前范围的计划启动状态、人工补写及已落库报告。"""
+    check_query(request, set())
+    return await invoke_record(service.read_case_plan_start(user.tenant_id, case_id))
+
+
+@router.post("/{case_id}/plan-start", response_model=CasePlanStart, responses=ALLOCATION_RESPONSES)
+async def confirm_case_plan(request: Request, case_id: UUID, body: CasePlanConfirm, user: WriteUser, service: Service):
+    """确认当前主动调查计划并登记正式首轮任务。"""
+    check_query(request, set())
+    return await invoke_record(service.confirm_case_plan(user.tenant_id, case_id, body, actor=actor(user)))
+
+
+@router.post("/{case_id}/scope", response_model=CasePreparation, responses=ALLOCATION_RESPONSES)
+async def change_case_scope(request: Request, case_id: UUID, body: CaseScopeChange, user: WriteUser, service: Service):
+    """按当前范围和计划版本调整调查对象、时间窗或确认扩围建议。"""
+    check_query(request, set())
+    return await invoke_record(service.change_case_scope(user.tenant_id, case_id, body, actor=actor(user)))
+
+
+@router.post("/{case_id}/select-alert", response_model=CaseSelectedAlert, responses=ALLOCATION_RESPONSES)
+async def select_case_alert(request: Request, case_id: UUID, body: CaseAlertSelection, user: WriteUser, service: Service):
+    """从当前计划中显式选入一条带材料版本的告警。"""
+    check_query(request, set())
+    return await invoke_record(service.select_case_alert(user.tenant_id, case_id, body, actor=actor(user)))
+
+
+@router.get("/{case_id}/investigation-plan", response_model=CaseInvestigationPlan, responses=ALLOCATION_RESPONSES)
+async def read_investigation_plan(request: Request, case_id: UUID, user: ReadUser, service: Service):
+    """读取当前范围的调查计划、关联观察与缺口。"""
+    check_query(request, set())
+    return await invoke_record(service.read_investigation_plan(user.tenant_id, case_id))
+
+
+@router.get("/{case_id}/preparation", response_model=CasePreparation, responses=ALLOCATION_RESPONSES)
+async def read_preparation(request: Request, case_id: UUID, user: ReadUser, service: Service):
+    """读取发起方式和当前主动调查范围。"""
+    check_query(request, set())
+    return await invoke_record(service.read_preparation(user.tenant_id, case_id))
 
 
 @router.post("", response_model=CaseAllocationReceipt, status_code=201, responses=ALLOCATION_RESPONSES)
@@ -216,6 +284,35 @@ async def war_room_apply_direction_review(
     ))
 
 
+RECHECKS = "/{case_id}/war-room/questions/{question_id}/rechecks"
+
+
+@router.post(RECHECKS, status_code=202, response_model=RecheckWork, responses=ACTION_RESPONSES,
+             summary="按当前依据受理原题复核")
+async def accept_recheck(request: Request, case_id: UUID, question_id: UUID, body: RecheckBody,
+                         user: WriteUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.accept_recheck(
+        user.tenant_id, case_id, question_id, body, actor=actor(user)))
+
+
+@router.get(RECHECKS + "/{work_id}", response_model=RecheckWork, responses=ACTION_RESPONSES,
+            summary="查看原题复核依据和工作进度")
+async def read_recheck(request: Request, case_id: UUID, question_id: UUID, work_id: UUID,
+                       user: ReadUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.read_recheck(user.tenant_id, case_id, question_id, work_id))
+
+
+@router.post(RECHECKS + "/{work_id}/answer", response_model=RecheckWork, responses=ACTION_RESPONSES,
+             summary="保存原题复核答复和已核依据")
+async def answer_recheck(request: Request, case_id: UUID, question_id: UUID, work_id: UUID,
+                         body: WriteAnswer, user: WriteUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.answer_recheck(
+        user.tenant_id, case_id, question_id, work_id, body, actor=actor(user)))
+
+
 @router.post("/{case_id}/war-room/questions/{question_id}/investigate", response_model=AnalysisTaskReceipt,
              status_code=202, responses=ACTION_RESPONSES, summary="受理本案原题调查，返回原任务查询地址")
 async def war_room_investigate(
@@ -251,7 +348,7 @@ async def war_room_assign(
     ))
 
 
-@router.post("/{case_id}/war-room/questions/{question_id}/confirm", response_model=ActionReceipt,
+@router.post("/{case_id}/war-room/questions/{question_id}/confirm", response_model=ConfirmReceipt,
              responses=ACTION_RESPONSES, summary="按题版和逐项人工核查确认本案原题候选")
 async def war_room_confirm(
     request: Request, case_id: UUID, question_id: UUID, body: ConfirmBody, user: WriteUser, service: Service,
@@ -302,6 +399,31 @@ async def war_room_reply(
 async def case_info_summary(request: Request, case_id: UUID, user: ReadUser, service: Service):
     check_query(request, set())
     return await invoke_record(service.read_info_summary(user.tenant_id, case_id))
+
+
+@router.get("/{case_id}/attack-chain", response_model=ChainView, summary="查看本案攻击链路", responses={
+    404: {"model": RecordError, "description": "案件或所选轮次、版本不存在"},
+    409: {"model": RecordError, "description": "链路与调查依据不一致"},
+    422: {"model": RecordError | RecordValidationError, "description": "固定版本须指定运行"},
+})
+async def case_attack_chain(request: Request, case_id: UUID, user: ReadUser, service: Service,
+                            run_id: UUID | None = None, version_id: UUID | None = None):
+    check_query(request, {"run_id", "version_id"})
+    return await invoke_record(service.read_attack_chain(
+        user.tenant_id, case_id, run_id=run_id, version_id=version_id))
+
+
+@router.post("/{case_id}/attack-chain/reviews", response_model=ChainReviewReceipt,
+             summary="复核当前攻击链路的一项活动或联系", responses={
+    404: {"model": RecordError, "description": "案件不存在"},
+    409: {"model": RecordError, "description": "案件、链路版本、操作键或证据已变化"},
+    422: {"model": RecordError | RecordValidationError, "description": "复核目标、决定或依据不匹配"},
+})
+async def review_attack_chain(request: Request, case_id: UUID, body: ChainReviewRequest,
+                              user: WriteUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.review_attack_chain(
+        user.tenant_id, case_id, body, actor=actor(user)))
 
 
 @router.get("/{case_id}/related-cases", response_model=RelatedCasePage, responses={
@@ -407,6 +529,32 @@ async def result_detail(
 ):
     detail = await invoke(service.read_result(user.tenant_id, case_id, result_id))
     return {**detail, **comparison_links(case_id, detail["result"].comparison_context)}
+
+
+REPORTS = "/{case_id}/results/{result_id}/reports"
+
+
+@router.get(REPORTS, response_model=CaseReportPage, responses=ACTION_RESPONSES,
+            summary="按调查结果查看原始与人工复核报告")
+async def report_editions(request: Request, case_id: UUID, result_id: UUID, user: ReadUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.case_reports(user.tenant_id, case_id, result_id))
+
+
+@router.get(REPORTS + "/{report_id}", response_model=CaseReportEdition, responses=ACTION_RESPONSES,
+            summary="读取固定版调查报告及来源")
+async def report_edition(request: Request, case_id: UUID, result_id: UUID, report_id: UUID,
+                         user: ReadUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.case_reports(user.tenant_id, case_id, result_id, report_id))
+
+
+@router.post(REPORTS, response_model=CaseReportEdition, responses=ACTION_RESPONSES,
+             summary="按选定链版生成独立的人工复核报告")
+async def review_report(request: Request, case_id: UUID, result_id: UUID, body: ReviewReport,
+                        user: WriteUser, service: Service):
+    check_query(request, set())
+    return await invoke_record(service.review_case_report(user.tenant_id, case_id, result_id, body, actor=actor(user)))
 
 
 @router.get("/{case_id}/results/{result_id}/adoption-preview", response_model=ResultAdoptionPreview,

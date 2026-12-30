@@ -69,6 +69,7 @@ class Allocator:
         self.actor, self.key, self.root = actor, operation_key, root
         self.items, self.receivers = {}, {}
         self.excluded = set()
+        self.removals = {}
 
     async def item(self, cid, *, created=False):
         if cid not in self.items:
@@ -124,6 +125,7 @@ class Allocator:
 
     async def remove(self, cid, selected):
         if selected:
+            self.removals[cid] = sorted(selected)
             await self.s.db.execute(delete(CA).where(*self.s.where(CA, CA.c.case_id == cid, CA.c.alert_id.in_(selected))))
             for aid in sorted(selected):
                 await self.s.db.execute(insert(X).values(tenant_id=self.s.tenant_id, case_id=cid, alert_id=aid,
@@ -135,7 +137,7 @@ class Allocator:
         return CaseMemberRemoval(case_id=cid, scope_revision=row['scope_revision'],
             removed_alert_ids=sorted(selected), changed=bool(selected))
 
-    async def allocate(self, primary, explicit, incidents, *, created=False, membership_source=None):
+    async def allocate(self, primary, explicit, incidents, *, created=False, membership_source=None, bind_source=False):
         root = await self.s.case(self.root)
         current = root['receiving_case_id']
         editable(await self.s.case(current))
@@ -151,7 +153,7 @@ class Allocator:
         if namespaces and (len(namespaces) != 1 or not next(iter(namespaces))):
             raise StoreError('case_source_namespace_mismatch')
         if bound is None and selected:
-            if not created:
+            if not (created or bind_source):
                 raise StoreError('case_source_scope_unverified')
             bound = next(iter(namespaces))
             await self.s.db.execute(update(C).where(*self.s.where(C, C.c.id == current)).values(source_namespace=bound))
@@ -219,9 +221,9 @@ class Allocator:
             changed=any(i.changed for i in ordered) or bool(self.receivers), allocations=ordered,
             incident_receivers=[{'incident_id': iid, 'active_case_id': cid} for iid, cid in sorted(self.receivers.items())],
             excluded_alert_ids=sorted(self.excluded))
-        if followed_incident_id is not None:
-            from .investigation_memory_store import append_incident_inflow
-            await append_incident_inflow(self.s, receipt, followed_incident_id, self.actor)
+        if self.removals or any(item.added_alert_ids and not item.created for item in ordered):
+            from .investigation_memory_store import append_member_changes
+            await append_member_changes(self.s, receipt, followed_incident_id, self.actor, self.removals)
         if any(item.created and item.previous_case_id for item in ordered):
             # A single delivery may both fill the old Case and start the next.
             # Freeze only after any affected answers have been suspended.

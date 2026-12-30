@@ -367,15 +367,18 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         "CLICKHOUSE_USER": roles["lake_reader"],
         "CLICKHOUSE_PASSWORD": passwords["lake_reader"],
     }
+    dispatch = load(LOCAL / "analysis-aic-dispatch.example.json")
     env_file(
         temp / "http.env",
         {
             **shared,
+            "SOCAI2_MEMBERSHIP_CONFIG_FILE": "/app/config/membership.json",
             "DATABASE_URL": reader + "?sslmode=" + pg_sslmode,
             "SOCAI2_CASE_DATABASE_URL": writer + "?sslmode=" + pg_sslmode,
             "SOCAI2_PAGE_READ_ENABLED": "true",
             "SOCAI2_ANALYSIS_READ_ENABLED": "true",
             "SOCAI2_CASE_API_ENABLED": "true",
+            "SOCAI2_RESPONSE_ADVICE_POLICY_FILE": dispatch["response_advice_policy_file"],
         },
     )
     env_file(
@@ -412,6 +415,7 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
             "KAFKA_TOPIC_RAW_EVENTS": topics["raw_events"],
             "KAFKA_TOPIC_UEBA_ANOMALIES": topics["ueba.anomalies"],
             "AISOC_ALERT_STORE_SCHEMA": "socai2",
+            "SOCAI2_MEMBERSHIP_CONFIG_FILE": "/app/config/membership.json",
             "AISOC_ALERT_SINK_ENABLED": "true",
             "AISOC_LAKE_WRITER_ENABLED": "true",
             "AISOC_UEBA_FUSION_ENABLED": "true",
@@ -446,6 +450,8 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
     (temp / "dispatch-secrets/analysis-redis-url").write_text(redis + "/3")
     for src, dest in [
         (LOCAL / "analysis-aic-executors.example.json", "analysis-aic-executors.json"),
+        (LOCAL / "response-advice.example.toml", "response-advice.toml"),
+        (LOCAL / "membership.example.json", "membership.json"),
         (LOCAL / "operational-logging.example.json", "analysis-logging.json"),
         (DEPLOY / "http-service/run-records.json", "run-records.json"),
         *(
@@ -458,7 +464,6 @@ def prepare(c, site, temp, *, credentials=None, topics=None):
         ),
     ]:
         shutil.copyfile(src, cfg / dest)
-    dispatch = load(LOCAL / "analysis-aic-dispatch.example.json")
     dispatch.update(enabled=True, tenant_id=c["tenant_id"])
     dispatch["database_connect_args"]["ssl"] = pg_sslmode
     dispatch["dispatch"].update(

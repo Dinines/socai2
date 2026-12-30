@@ -42,10 +42,14 @@ def citation_roles(payload):
                 roles[base] = "prior_analysis"
             if payload["tool_name"] == "history" or (payload["tool_name"] == "knowledge"
                     and row.get("purpose") == "historical_case_reference"):
-                if row["record"].get("triage"):
+                from .evidence_qualification import history_rejections
+                rejected = history_rejections(row)
+                if row["record"].get("triage") and "triage" not in rejected:
                     roles[base + ".record.triage"] = "prior_analysis"
-                if row["record"].get("feedback"):
+                if row["record"].get("feedback") and "feedback" not in rejected:
                     roles[base + ".record.feedback"] = "human_statement"
+        for i, _ in enumerate(payload.get("asset_context", {}).get("model_items", [])):
+            roles[f"$.asset_context.model_items.{i}"] = "source_label"
     return roles
 
 
@@ -171,7 +175,10 @@ class BaselineEnrichment:
             reserved = (min(config["reserved_tool_calls"] if config else 2, (limits.max_tool_calls or 0) // 2)
                 if run["executor_version"] in FULL_EXECUTOR_VERSIONS else 0)
             reason = None
-            if not sources.connected(source):
+            from .case_preparation import scope_matches
+            if not await scope_matches(store, run):
+                reason = "case_scope_changed"
+            elif not sources.connected(source):
                 reason = "source_not_connected"
             elif not keys:
                 reason = "no_supported_frozen_objects"
@@ -192,6 +199,8 @@ class BaselineEnrichment:
                 "limit": min(limits.max_rows_per_query or 0, MAX_QUERY_ROWS),
                 "parameters": {"selectors": keys, "source_scope": "tenant_only",
                     "time_mode": "event_window" if source == "history" else "current_record_snapshot"}}
+            if source in {"history","knowledge"}:
+                args["parameters"]["as_of"] = context.captured_at.isoformat()
             if reserved:
                 args["parameters"]["reserved_tool_calls_for_evidence"] = reserved
             if selection is not None:
@@ -260,6 +269,10 @@ class BaselineEnrichment:
                 error=failure, level=logging.WARNING, extra={
                     "run_id": run_id, "step_id": step_id, "stage": "C2", "operation": "background_query",
                     "dependency": source, "error_code": "source_query_failed", "outcome": state})
+        asset_results = []
+        if source == "assets" and state == "completed":
+            from . import asset_context
+            asset_results = await asset_context.enrich(self.service, tenant_id, run, step_id, context, rows, truncated, args["limit"], dispatch_deadline)
         async with self.service.transaction(tenant_id) as store:
             run = await self.locked(store, case_id, run_id)
             if run["state"] != "running":
@@ -272,7 +285,12 @@ class BaselineEnrichment:
                 "returned_rows": len(rows) if rows is not None else None, "truncated": truncated,
                 "query_id": "local-step:" + str(step_id) if state != "skipped" else None,
                 "error": error(reason, await store.now()) if reason else None, "captured_at": captured.isoformat()}
+            if asset_results:
+                result["asset_context"] = await asset_context.finish(store, asset_results)
             result_id = await self.artifact(store, run, step_id, result, "tool_response", refs)
+            if source == "knowledge":
+                from .case_knowledge_ledger import record_retrieval
+                await record_retrieval(store, run, step_id, context, result_id, result)
             await store.db.execute(update(S).where(*store.where(S, S.c.id == step_id)).values(
                 state=state, ended_at=None if state == "unknown" else await store.now(), output_artifact_id=result_id,
                 returned_rows=result["returned_rows"], error=result["error"] or null()))

@@ -40,6 +40,12 @@ async def test_export_parameters_and_empty_csv_use_dedicated_routes(monkeypatch)
             with pytest.raises(HTTPException):
                 columns_for(kind, bad)
 
+    assert "case.classification" in columns_for("cases", None)
+    assert "case.due_at" not in columns_for("cases", None)
+    with pytest.raises(HTTPException) as invalid:
+        columns_for("cases", "case.due_at")
+    assert invalid.value.status_code == 422
+
     app = real_app
     monkeypatch.setattr(app, "dependency_overrides", {})
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(UUID(int=3), UUID(int=1),

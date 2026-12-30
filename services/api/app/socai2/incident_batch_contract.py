@@ -162,6 +162,8 @@ def batch_context(prepared):
             ref, owners = src["ref"], src["alert_ids"]
             if len(owners) != 1 or ref["role"] not in {"observation", "human_statement"}:
                 continue
+            if src.get("membership_basis") or src.get("query_alert_ids"):
+                continue
             if ref["role"] == "observation" and ref["type"] != "alert_material":
                 continue
             alias = aliases.get(owners[0])
@@ -192,7 +194,8 @@ def _pool(prepared, context):
         require(allowed[alias], "incident_batch_member_evidence_unavailable")
         for entry in context["fields"][alias]:
             src = prepared["source_map"].get(entry["source_id"])
-            require(src and src["alert_ids"] == [aid], "incident_batch_member_source_invalid")
+            require(src and src["alert_ids"] == [aid] and not src.get("membership_basis")
+                    and not src.get("query_alert_ids"), "incident_batch_member_source_invalid")
             if context.get("part_protocol") == PART_PROTOCOL:
                 ref = src["ref"]
                 require(ref["role"] == entry["role"] and (ref["role"] == "human_statement"

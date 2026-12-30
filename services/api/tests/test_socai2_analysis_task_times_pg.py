@@ -12,6 +12,10 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import httpx
+from sqlalchemy import insert, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
 from app.models import socai2 as m
 from app.socai2.analysis_dispatch_config import DispatchPolicy
 from app.socai2.analysis_dispatch_redis import AnalysisQueues
@@ -22,9 +26,6 @@ from app.socai2.analysis_task_policy import AnalysisTaskPolicy
 from app.socai2.analysis_task_store import A, R, S, T
 from app.socai2.analysis_tasks import AnalysisTaskService
 from app.socai2.baseline_store import StoreError, digest, encoded
-from sqlalchemy import insert, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
 def date(value):
@@ -339,15 +340,14 @@ async def run_checks(engine, redis, config, record):
 async def run_incident_capacity_check(engine, config, record):
     """The new preparation pointer must not hide a stopped I Run's profile."""
     from app.socai2 import analysis_incident_executor as incident_module
+    from app.socai2.stage_inputs import VERSION
 
     assert not config["allow_real_models"] and config["source_prefix"].startswith("lyc")
     tenant, aid, sid, rid, fid = UUID(config["tenant_id"]), uuid4(), uuid4(), uuid4(), uuid4()
     policy = AnalysisTaskPolicy(**json.loads(Path(config["lifecycle_file"]).read_text()))
     service = AnalysisTaskService(async_sessionmaker(engine, expire_on_commit=False), policy)
     repository = DispatchRepository(service, tenant)
-    view = {"members": [{"alert": {"id": str(aid)}}], "change_view": {"material_revision": 1}}
     previous_profile, current_profile = {"max_alerts_per_diagnosis": 1}, {"max_alerts_per_diagnosis": 2}
-    old_input = {**copy.deepcopy(view), "capacity_profile": previous_profile}
     async with service.transaction(tenant) as store:
         await store.db.execute(insert(m.Alerts).values(id=aid, tenant_id=tenant,
             source_namespace=config["source_prefix"], connector_type=config["source_prefix"],
@@ -357,6 +357,14 @@ async def run_incident_capacity_check(engine, config, record):
         await store.db.execute(insert(m.IncidentAlerts).values(id=uuid4(), tenant_id=tenant,
             incident_id=sid, alert_id=aid, membership_source="manual", correlation_basis={},
             basis_version="lyc.s5.timing.v1", source_operation_id=uuid4()))
+        mid = uuid4()
+        await store.db.execute(insert(m.AlertMaterials).values(id=mid, tenant_id=tenant, alert_id=aid,
+            revision=1, detection={}, source_scope={}, retention={}, material_state="complete"))
+        await store.db.execute(update(m.Alerts).where(m.Alerts.tenant_id == tenant,
+            m.Alerts.id == aid).values(latest_material_id=mid))
+        view = await incident_module.source_input(store, "incident_diagnosis", sid,
+            validated_triage=True, incident_limit=1)
+        old_input = {**view, "capacity_profile": previous_profile}
     old_task = (await service.submit(tenant, kind="incident_diagnosis", subject_id=sid,
         intent="check", source="user", operation_key=uuid4()))["task_id"]
     async with service.transaction(tenant) as store:
@@ -367,9 +375,12 @@ async def run_incident_capacity_check(engine, config, record):
             trigger="manual", state="running", started_at=now, input_artifact_id=fid,
             operation_key=str(uuid4()), request_hash=digest(old_input), executor_version="lyc.s5.controlled.v1"))
         await store.db.execute(insert(m.Artifacts).values(id=fid, tenant_id=tenant, incident_id=sid,
-            run_id=rid, kind="input_snapshot", schema_version="lyc.s5.timing.v1", captured_at=now,
+            run_id=rid, kind="input_snapshot", schema_version=VERSION, captured_at=now,
             mime_type="application/json", material_state="complete", source_refs=[], retention={},
             content_json=old_input, sha256=digest(old_input), size_bytes=len(encoded(old_input))))
+        await store.db.execute(insert(m.IncidentDiagnoses).values(id=uuid4(), tenant_id=tenant, incident_id=sid,
+            source_run_id=rid, revision=1, state="failed", requested_at=now, input_artifact_id=fid,
+            source_fingerprint=digest(old_input), producer="lyc.s5.controlled.v1"))
         await store.bind_run(old_attempt["id"], rid, input_digest=digest(view["change_view"]))
         await store.db.execute(update(R).where(*store.where(R, R.c.id == rid)).values(
             state="failed", ended_at=await store.now(), stop_reason="capacity_exceeded"))
@@ -388,7 +399,7 @@ async def run_incident_capacity_check(engine, config, record):
 
     executor = incident_module.IncidentTaskExecutor(service, service,
         incident_module.IncidentTaskPolicy(max_alerts_per_diagnosis=2, scan_batch_size=1), gateway_factory=no_gateway)
-    source = AsyncMock(return_value=copy.deepcopy(view))
+    source = AsyncMock(wraps=incident_module.source_input)
     with patch.object(incident_module, "source_input", source), patch.object(incident_module, "execution_policy"), \
             patch.object(executor, "capacity_profile", return_value=current_profile):
         async with service.transaction(tenant, readonly=True) as store:

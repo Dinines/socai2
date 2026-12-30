@@ -4,10 +4,17 @@
   "database_increment": "services/api/migrations/128_socai2_analysis_lifecycle.sql",
   "installer": "deploy/database/install_reader.py analysis-lifecycle --profile <explicit-profile>",
   "patches": {
+    "services/api/app/socai2/change_work.py": "app/socai2/change_work.py",
+    "services/api/app/socai2/change_reader.py": "app/socai2/change_reader.py",
     "services/api/app/models/socai2.py": "app/models/socai2.py",
     "services/api/app/socai2/analysis_task_policy.py": "app/socai2/analysis_task_policy.py",
     "services/api/app/socai2/analysis_task_store.py": "app/socai2/analysis_task_store.py",
     "services/api/app/socai2/analysis_tasks.py": "app/socai2/analysis_tasks.py",
+    "services/api/app/socai2/analysis_status.py": "app/socai2/analysis_status.py",
+    "services/api/investigation_http/analysis_task_contracts.py": "investigation_http/analysis_task_contracts.py",
+    "services/api/investigation_http/adapters/analysis_tasks.py": "investigation_http/adapters/analysis_tasks.py",
+    "services/api/investigation_http/external_routes/analysis_tasks.py": "investigation_http/external_routes/analysis_tasks.py",
+    "services/api/investigation_http/ports.py": "investigation_http/ports.py",
     "services/api/app/socai2/baseline_store.py": "app/socai2/baseline_store.py",
     "services/api/app/socai2/baseline_service.py": "app/socai2/baseline_service.py",
     "services/api/app/socai2/case_reader.py": "app/socai2/case_reader.py",
@@ -27,13 +34,15 @@
     }
   },
   "activation_order": [
-    "Apply migration128 and migration133 using the explicit database and time limits before loading current ORM/core; include the S5 coordinated timing fragment for dispatcher/HTTP/page changes.",
+    "Apply migration128, migration133, migration145 (after 144) and migration146 using the explicit database and time limits before loading current ORM/core. Include the S5 coordinated timing fragment for dispatcher/HTTP/page changes.",
     "Merge the core and selected configuration into the coordinated frozen release; HTTP adapters are maintained separately.",
     "This fragment does not enable a scheduler, consumer or model execution. Automatic producers remain a later step."
   ],
   "notes": "No standalone deployment command, schema reset, historical task backfill or V1 modification. Combine with the final change release and verify actual runtime configuration.",
   "current_source_migrations": [
     "128_socai2_analysis_lifecycle.sql",
-    "133_socai2_analysis_task_times.sql"
+    "133_socai2_analysis_task_times.sql",
+    "145_socai2_incident_initial_wait.sql",
+    "146_socai2_analysis_subject_guard.sql"
   ]
 }

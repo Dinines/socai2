@@ -24,6 +24,8 @@ def metadata(body, ref):
         return {"knowledge_exclusion": exclusion}
     history = row.get("record", {}).get("history")
     identity = {"document_id": row["record_id"], "content_sha256": row["content_sha256"]}
+    if row.get("binding"):
+        identity["source_version"] = row["binding"]["source_version"]
     if history:
         identity["historical_source"] = history["source"]
     args = body.get("actual_args") or {}
@@ -37,6 +39,8 @@ def metadata(body, ref):
         members, paths = selector["alert_ids"], selector.get("source_paths", [])
     origin = {"ref": copy.deepcopy(ref), "purpose": row["purpose"], "purpose_label": row.get("purpose_label"),
               "use": row.get("use"), "source_paths": paths, "query_alert_ids": members}
+    if row.get("binding"):
+        origin["binding"] = row["binding"]
     applicability = row.get("applicability") or {}
     if "question_scopes" in applicability:
         origin["question_scopes"] = applicability["question_scopes"]

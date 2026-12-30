@@ -479,6 +479,7 @@ def prepare_synthesis(prepared, context, checked_parts=None):
         user, review, extra = incident_synthesis_v5.prepare_direct(
             context, pool, evidence, checks, groups, required, labels, saved_rows, mapping, matrix, upper,
             prepared["data"]["members"])
+        user += prepared.get("knowledge_suffix", "")
         final = {**prepared, "user": user, "source_map": source_map, "purpose": SYNTHESIS_TASK,
                  "batch_review": review}
         messages = [{"role": "system", "content": incident_synthesis_v5.system_prompt(context, review)},
@@ -499,7 +500,7 @@ def prepare_synthesis(prepared, context, checked_parts=None):
         + (" 独用序号 原因(C冲突/B反证/E例外/X待核/R关系端点/-普通)" if scoped else ""),
     ])
     scope_notice = incident_scope_notice(prepared.get("program_facts", {}))
-    user = prefix + ("。" + scope_notice if scope_notice else "") + "\n" + matrix
+    user = prefix + ("。" + scope_notice if scope_notice else "") + "\n" + matrix + prepared.get("knowledge_suffix", "")
     ceiling = _output_bound(pool, checks)
     system, version = SYSTEM, {}
     if protocol != LEGACY_SYNTHESIS:

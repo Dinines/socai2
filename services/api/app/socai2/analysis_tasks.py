@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, literal, select, tuple_
+from sqlalchemy import func, literal, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 
 from app.models import socai2 as m
@@ -64,7 +64,15 @@ async def project_task(store, original, observed_at):
                 "elapsed_seconds", anomalies), "anomalies": anomalies}
     fields = ("attempt_no", "run_id", "enqueued_at", "started_at", "local_ended_at", "interruption_observed_at",
               "local_state", "outcome", "failed_at", "error_code", "error_stage", "error_detail", "retryable")
-    return {"task_id": original["id"], **{k: original[k] for k in (
+    details = {}
+    if original["kind"] == "incident_diagnosis" and original["intent"] == "initial":
+        wait = await store.one(text("""
+            SELECT ready_at,deadline_at,reason_code,first_batch FROM socai2.incident_initial_waits
+            WHERE tenant_id=:tenant AND task_id=:task AND incident_id=:incident
+        """).bindparams(tenant=store.tenant_id, task=original["id"], incident=original["subject_id"]))
+        if wait:
+            details["initial_wait"] = dict(wait)
+    return {**details, "task_id": original["id"], **{k: original[k] for k in (
         "subject_type", "subject_id", "kind", "intent", "source", "submitted_at", "request_payload",
         "first_enqueued_at", "last_enqueued_at")},
         "status": "accepted" if root["state"] in {"accepted", "waiting"} else root["state"],
@@ -116,6 +124,21 @@ class AnalysisTaskService(BaselineService):
             )
             return {"task_id": task_id, "subject_type": "case",
                     "subject_id": case_id, "status": "accepted"}
+
+    async def read_status(self, tenant_id, subject_type, subject_id, *, run_id=None):
+        from .analysis_status import read_status
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read_status(store, subject_type, subject_id, run_id=run_id)
+
+    async def read_updates(self, tenant_id, subject_type, subject_id, *, limit=None, cursor=None,
+                           change_id=None, run_id=None):
+        from .change_reader import read_updates
+
+        size = self.policy.page_size(limit)
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read_updates(store, subject_type, subject_id, limit=size, cursor=cursor,
+                                      change_id=change_id, run_id=run_id)
 
     async def read_task(self, tenant_id, subject_type, subject_id, task_id):
         async with self.transaction(tenant_id, readonly=True) as store:

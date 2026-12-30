@@ -57,7 +57,7 @@ class ResultAdoptionPreview(Contract):
 
 class HumanAssessmentRequest(Contract):
     operation_key: UUID
-    expected_assessment_id: UUID
+    expected_assessment_id: UUID | None
     expected_scope_revision: int = Field(strict=True, ge=0)
     human_verdict: BusinessVerdict
     conclusion: str = Field(min_length=1, pattern=r"\S")
@@ -73,7 +73,7 @@ class HumanAssessmentRequest(Contract):
 
 class HumanAssessmentReceipt(Contract):
     case_id: UUID
-    previous_assessment_id: UUID
+    previous_assessment_id: UUID | None
     assessment_id: UUID
     assessment_revision: int
     case_row_version: int

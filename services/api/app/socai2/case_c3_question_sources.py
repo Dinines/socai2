@@ -4,6 +4,7 @@ from collections import defaultdict
 from .baseline_semantics import material_event, project
 from .baseline_store import encoded
 from .case_c3_input_selection import MISSING, material_path
+from .exploration_matching import matching_value
 from .material_model_boundary import same_json_value
 
 # Named identity fields in the existing event semantics. These are observation
@@ -37,7 +38,14 @@ def member_objects(member, aid, material, visible):
         row = visible.get(path)
         if (row and same_json_value(obj.get("raw_value"), row["original_value"])
                 and same_json_value(row["original_value"], material_path(material, path))):
-            identity = obj["object_key"], obj.get("object_type"), obj.get("namespace")
+            algorithm = None
+            if obj.get("object_type") == "hash":
+                if not obj.get("normalized_value"):
+                    continue
+                _, algorithm, rejection = matching_value(obj)
+                if rejection:
+                    continue
+            identity = obj["object_key"], obj.get("object_type"), obj.get("namespace"), algorithm
             registered[identity].add(row["id"])
 
     participants = set()
@@ -90,7 +98,7 @@ def question_sources(questions, context, materials, rows, purposes):
             registered, participants, references = members[aid]
             allowed = set()
             for identity, source_ids in registered.items():
-                key, object_type, namespace = identity
+                key, object_type, namespace, _ = identity
                 if key in case_keys and (key in keys or (not keys and not restricted)):
                     allowed.update(source_ids)
                     if object_type and namespace:

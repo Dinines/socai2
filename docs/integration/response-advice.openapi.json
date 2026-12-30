@@ -1,0 +1,1207 @@
+{
+  "components": {
+    "schemas": {
+      "AdviceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "enum": [
+              "verify_activity",
+              "inspect_asset",
+              "collect_evidence",
+              "scan_endpoint",
+              "isolate_endpoint",
+              "terminate_process",
+              "quarantine_file",
+              "block_indicator",
+              "restrict_network_access",
+              "lock_account",
+              "disable_account",
+              "reset_credentials",
+              "revoke_session",
+              "require_mfa",
+              "remediate_vulnerability",
+              "remediate_configuration",
+              "notify_owner",
+              "create_ticket",
+              "monitor_activity",
+              "no_intervention"
+            ],
+            "title": "Action Type",
+            "type": "string"
+          },
+          "business_impact": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Business Impact",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "investigation",
+              "endpoint",
+              "network",
+              "identity",
+              "remediation",
+              "coordination",
+              "observation"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "escalation_condition": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Condition"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Instruction",
+            "type": "string"
+          },
+          "intent": {
+            "enum": [
+              "verify",
+              "monitor",
+              "contain",
+              "remediate",
+              "coordinate",
+              "no_intervention"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "knowledge_refs": {
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Knowledge Refs",
+            "type": "array"
+          },
+          "limitations": {
+            "items": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Limitations",
+            "type": "array"
+          },
+          "member_refs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Member Refs",
+            "type": "array"
+          },
+          "observation_minutes": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Minutes"
+          },
+          "playbook_refs": {
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Playbook Refs",
+            "type": "array"
+          },
+          "preconditions": {
+            "items": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Preconditions",
+            "type": "array"
+          },
+          "priority": {
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "risk_level": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical",
+              "unknown"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "target_ref": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Target Ref",
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "alert",
+              "incident",
+              "case",
+              "observation",
+              "asset",
+              "endpoint",
+              "process",
+              "file",
+              "ip",
+              "domain",
+              "url",
+              "network_flow",
+              "account",
+              "vulnerability",
+              "configuration"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          },
+          "timing": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Timing",
+            "type": "string"
+          },
+          "verification": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Verification",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_type",
+          "priority",
+          "risk_level",
+          "instruction",
+          "timing",
+          "reason",
+          "preconditions",
+          "business_impact",
+          "limitations",
+          "verification",
+          "escalation_condition",
+          "observation_minutes",
+          "id",
+          "sequence",
+          "category",
+          "intent",
+          "target_type",
+          "target_ref",
+          "member_refs",
+          "evidence_refs",
+          "knowledge_refs",
+          "playbook_refs"
+        ],
+        "title": "AdviceItem",
+        "type": "object"
+      },
+      "AdviceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Id"
+          },
+          "assessment_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Revision"
+          },
+          "diagnosis_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis Revision"
+          },
+          "material_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Revision"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "scope_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Revision"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_type": {
+            "enum": [
+              "alert",
+              "incident",
+              "case"
+            ],
+            "title": "Subject Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "run_id",
+          "result_id",
+          "material_revision",
+          "diagnosis_revision",
+          "scope_revision",
+          "assessment_id",
+          "assessment_revision"
+        ],
+        "title": "AdviceSource",
+        "type": "object"
+      },
+      "AdviceView": {
+        "additionalProperties": false,
+        "properties": {
+          "advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseAdvice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdviceSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_state": {
+            "enum": [
+              "current",
+              "historical",
+              "missing",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Source State",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_generated",
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "unknown",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_type": {
+            "enum": [
+              "alert",
+              "incident",
+              "case"
+            ],
+            "title": "Subject Type",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "source_state",
+          "source",
+          "task_id",
+          "state",
+          "attempt",
+          "error_code",
+          "advice"
+        ],
+        "title": "AdviceView",
+        "type": "object"
+      },
+      "CaseAdviceView": {
+        "additionalProperties": false,
+        "properties": {
+          "advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseAdvice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "chain_reviews": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ChainAdviceReview"
+            },
+            "title": "Chain Reviews",
+            "type": "array"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdviceSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_state": {
+            "enum": [
+              "current",
+              "historical",
+              "missing",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Source State",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_generated",
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "unknown",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_type": {
+            "enum": [
+              "alert",
+              "incident",
+              "case"
+            ],
+            "title": "Subject Type",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "source_state",
+          "source",
+          "task_id",
+          "state",
+          "attempt",
+          "error_code",
+          "advice"
+        ],
+        "title": "CaseAdviceView",
+        "type": "object"
+      },
+      "ChainAdviceReview": {
+        "additionalProperties": false,
+        "properties": {
+          "advice_id": {
+            "format": "uuid",
+            "title": "Advice Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "advice_id",
+          "item_id",
+          "version_id",
+          "run_id"
+        ],
+        "title": "ChainAdviceReview",
+        "type": "object"
+      },
+      "RecordError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RecordErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RecordError",
+        "type": "object"
+      },
+      "RecordErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "RecordErrorDetail",
+        "type": "object"
+      },
+      "RecordValidationError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RecordValidationError",
+        "type": "object"
+      },
+      "ResponseAdvice": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Id"
+          },
+          "assessment_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Revision"
+          },
+          "diagnosis_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis Revision"
+          },
+          "gaps": {
+            "items": {
+              "enum": [
+                "no_eligible_target",
+                "insufficient_evidence",
+                "incomplete_scope",
+                "invalid_response",
+                "generation_failed",
+                "generation_unknown",
+                "not_generated",
+                "source_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceItem"
+            },
+            "maxItems": 3,
+            "title": "Items",
+            "type": "array"
+          },
+          "material_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Revision"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "schema_version": {
+            "const": "socai2.response-advice.v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "scope_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Revision"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_type": {
+            "enum": [
+              "alert",
+              "incident",
+              "case"
+            ],
+            "title": "Subject Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "run_id",
+          "result_id",
+          "material_revision",
+          "diagnosis_revision",
+          "scope_revision",
+          "assessment_id",
+          "assessment_revision",
+          "schema_version",
+          "generated_at",
+          "status",
+          "items",
+          "gaps"
+        ],
+        "title": "ResponseAdvice",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "socai2 Independent Investigation API",
+    "version": "2.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/socai2/alerts/{subject_id}/response-advice": {
+      "get": {
+        "description": "默认读取当前发布结果。查询历史版本时同时指定 run_id 和 result_id。读取不触发生成或处置。",
+        "operationId": "read_advice_api_v1_socai2_alerts__subject_id__response_advice_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdviceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "subject_not_found / advice_source_not_found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Read Advice Api V1 Socai2 Alerts  Subject Id  Response Advice Get"
+                }
+              }
+            },
+            "description": "invalid_input 或字段校验错误"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "service_unavailable"
+          }
+        },
+        "summary": "读取告警响应建议",
+        "tags": [
+          "socai2-alerts"
+        ]
+      }
+    },
+    "/api/v1/socai2/cases/{subject_id}/response-advice": {
+      "get": {
+        "description": "默认读取当前采用的判断。历史版本指定 assessment_id，可另传配对的 run_id 和 result_id 核对模型来源。",
+        "operationId": "read_case_advice_api_v1_socai2_cases__subject_id__response_advice_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assessment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assessment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseAdviceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "subject_not_found / advice_source_not_found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Read Case Advice Api V1 Socai2 Cases  Subject Id  Response Advice Get"
+                }
+              }
+            },
+            "description": "invalid_input 或字段校验错误"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "service_unavailable"
+          }
+        },
+        "summary": "读取案件响应建议",
+        "tags": [
+          "socai2-cases"
+        ]
+      }
+    },
+    "/api/v1/socai2/incidents/{subject_id}/response-advice": {
+      "get": {
+        "description": "默认读取当前发布结果。查询历史版本时同时指定 run_id 和 result_id。读取不触发生成或处置。",
+        "operationId": "read_advice_api_v1_socai2_incidents__subject_id__response_advice_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdviceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "subject_not_found / advice_source_not_found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Read Advice Api V1 Socai2 Incidents  Subject Id  Response Advice Get"
+                }
+              }
+            },
+            "description": "invalid_input 或字段校验错误"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "service_unavailable"
+          }
+        },
+        "summary": "读取事件响应建议",
+        "tags": [
+          "socai2-incidents"
+        ]
+      }
+    }
+  }
+}

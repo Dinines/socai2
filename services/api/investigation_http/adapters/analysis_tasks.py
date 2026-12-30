@@ -28,6 +28,18 @@ class AnalysisTaskBackend:
     def __init__(self, sessions, *, policy=None):
         self.reader = AnalysisTaskService(sessions, policy if policy is not None else AnalysisTaskPolicy.load())
 
+    async def status(self, tenant, kind, identity, *, run_id=None):
+        try:
+            return await self.reader.read_status(tenant, kind, identity, run_id=run_id)
+        except DBAPIError:
+            raise StoreError("service_unavailable", 503) from None
+
+    async def updates(self, tenant, kind, identity, **query):
+        try:
+            return await self.reader.read_updates(tenant, kind, identity, **query)
+        except DBAPIError:
+            raise StoreError("service_unavailable", 503) from None
+
     async def detail(self, tenant, kind, identity, task_id):
         try:
             return task_view(await self.reader.read_task(tenant, kind, identity, task_id))

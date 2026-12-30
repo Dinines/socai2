@@ -22,7 +22,7 @@ DEFAULTS = {
         "derived.member_count", "derived.first_activity_at", "derived.last_activity_at", "facts.handling_status",
         "facts.owner_id", "owner_name", "facts.assignment_state", "facts.tags", "facts.created_at", "facts.business_updated_at"),
     "cases": ("case.id", "case.title", "case.handling_status", "case.severity", "case.owner_id", "case.assignment_state",
-        "case.classification", "case.due_at", "member_count", "open_task_count", "case.tags", "case.created_at", "case.business_updated_at"),
+        "case.classification", "member_count", "open_task_count", "case.tags", "case.created_at", "case.business_updated_at"),
 }
 
 
@@ -39,7 +39,7 @@ def validate_parameters(request, kind):
     allowed = {"columns", "q", "severity", "handling_status", "owner_id", "assignment_state",
         "time_from", "time_to", "sort_by", "sort_order"}
     if kind == "alerts":
-        allowed.add("ids")
+        allowed |= {"ids", "source", "asset", "event_type"}
     elif kind == "cases":
         allowed |= {"metric", "classification"}
     if set(request.query_params) - allowed:

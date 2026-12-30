@@ -29,8 +29,10 @@ def _fields(state, question, review, mapping, context):
     }
     entries = []
     for check in review.answer.checks:
-        binding = mapping[check.ref]
         try:
+            binding = mapping[check.ref]
+            if binding["question"] != review.question:
+                raise StoreError("memory_candidate_invalid")
             field = BoundField.model_validate(
                 {key: binding[key] for key in BoundField.model_fields}
             )
@@ -74,6 +76,10 @@ async def current_candidate(
         or review.version != question.version
         or review.question_id != question_id
     ):
+        raise StoreError("memory_candidate_stale")
+    from .investigation_context_history import current_history
+
+    if not await current_history(store,context,review.question):
         raise StoreError("memory_candidate_stale")
     original_id, original = await store.read_context_record(
         state.case_id, context.run_id
@@ -138,6 +144,7 @@ async def current_candidate(
         target_question_id=selection.target.question_id,
         first_check=proof,
         answer=review.answer,
+        knowledge_refs=review.knowledge_refs,
         feedback_checks=review.feedback_checks,
         feedback_sources=feedback_sources,
         reply_checks=review.reply_checks,

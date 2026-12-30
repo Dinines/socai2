@@ -34,6 +34,16 @@ class StoreError(Exception):
         super().__init__(code)
 
 
+def is_case_closed(case) -> bool:
+    return case["handling_status"] == "resolved"
+
+
+def require_open_case(case) -> None:
+    """Check the locked Case after replaying any existing operation receipt."""
+    if is_case_closed(case):
+        raise StoreError("case_reopen_required")
+
+
 def encoded(value) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
                       allow_nan=False).encode("utf-8")
@@ -99,6 +109,8 @@ class BaselineStore:
             await self.db.execute(insert(TGT).values(id=uuid4(), tenant_id=self.tenant_id,
                 activity_id=aid, **{field: target_id}, before_value=before if before is not None else null(),
                 after_value=after if after is not None else null(), result_state="succeeded", reason=activity_reason))
+
+        return aid
 
     async def receipt(self, case_id, operation_id, action):
         row = await self.one(select(TGT.c.after_value).join(ACT,
@@ -216,7 +228,7 @@ class BaselineStore:
     async def claim(self, case_id: UUID, run_id: UUID, request: Start, *,
                     actor: Actor, executor_version: str, limits: Limits, attempt_id: UUID | None = None,
                     query_policy=None, update_context=None, question_selection=None, incident_policy=None,
-                    continue_pending=False, first_check=None) -> Claim:
+                    continue_pending=False, first_check=None, confirmed_plan=None) -> Claim:
         cas = await self.case(case_id)
         run = await self.run(case_id, run_id)
         intent_fields = {"case_id": str(case_id), "actor": str(actor.user_id),
@@ -265,7 +277,16 @@ class BaselineStore:
         await initialize_for_analysis(self, "case", case_id)
         options = {"incident_policy": incident_policy} if incident_policy is not None else {}
         context = await c1.capture(self.db, self.tenant_id, case_id, request, **options)
-        if not context.alerts:
+        from .case_preparation import current
+        preparation = await current(self, case_id)
+        if confirmed_plan is not None:
+            if (not preparation or not attempt_id or preparation["status"] != "started"
+                    or preparation["scope_version"] != confirmed_plan["scope_version"]):
+                raise StoreError("case_scope_revision_conflict")
+            context = context.model_copy(update={"update_context": {"confirmed_plan": confirmed_plan}})
+        elif preparation:
+            raise StoreError("case_confirmation_required")
+        elif not context.alerts:
             raise StoreError("baseline_scope_empty")
         if query_policy is not None:
             from .case_execution_input import prepare
@@ -323,6 +344,8 @@ class BaselineStore:
         snapshot = {"schema_version": "socai2.page-model.v1", "run_kind": "baseline",
             "scope_revision": cas["scope_revision"], "scope": context.scope.model_dump(mode="json"),
             "source_materials": [context_ref, policy_ref, *refs],
+            "basis_binding": {"context_id": str(context_id), "context_sha256": digest(payload),
+                              "policy_id": str(policy_id), "policy_sha256": digest(policy_snapshot)},
             "prior_results": sorted(context.prior_results),
             "task_revisions": sorted({r["id"] for r in refs if r["type"] == "task_revision"}),
             "comparison_result_id": str(request.comparison_result_id) if request.comparison_result_id else None,
@@ -331,6 +354,10 @@ class BaselineStore:
                           for o in context.omissions], "captured_at": now.isoformat()}
         if update_context is not None:
             snapshot["comparison_context"] = update_context["comparison_context"]
+        if confirmed_plan is not None:
+            snapshot["confirmed_scope"] = {
+                key: confirmed_plan[key] for key in ("task_id", "scope_version", "plan_version")
+            }
         await self.save_input_artifact(case_id, run_id, artifact_id, snapshot, kind="input_snapshot",
             schema="socai2.page-model.v1", captured_at=now, refs=[context_ref, policy_ref, *refs], actor_id=actor.user_id)
         await self.db.execute(update(R).where(*self.where(R, R.c.id == run_id)).values(
@@ -392,9 +419,22 @@ class BaselineStore:
             raise StoreError("case_query_citation_roles_invalid", 422)
         return context["id"], value
 
+    async def lock_basis(self, run_id):
+        """Hold the mutable sources until this Case write commits."""
+        await self.db.execute(text("SELECT socai2.lock_baseline_basis(:tenant,:run)"),
+                              {"tenant": self.tenant_id, "run": run_id})
+
+    async def write_freshness(self, run_id):
+        from .knowledge_lifecycle import freshness
+        result = (await self.db.execute(text("SELECT socai2.baseline_write_freshness(:tenant,:run)"),
+                                     {"tenant": self.tenant_id, "run": run_id})).scalar_one()
+
+        return await freshness(self, run_id, result)
+
     async def input_freshness(self, run_id):
         from .case_query_snapshot import input_freshness
-        return await input_freshness(self.db, self.tenant_id, run_id)
+        from .knowledge_lifecycle import freshness
+        return await freshness(self, run_id, await input_freshness(self.db, self.tenant_id, run_id))
 
     async def read_material(self, case_id, run_id, material_id):
         """Read an immutable version, never the alert's latest pointer. No GET writes."""
@@ -496,7 +536,8 @@ class BaselineStore:
                 if artifact is None or artifact["kind"] not in kinds:
                     raise StoreError("result_artifact_kind_or_run_mismatch", 422)
 
-    async def publish(self, case_id: UUID, run_id: UUID, publication: Publication, *, result_id: UUID | None = None):
+    async def publish(self, case_id: UUID, run_id: UUID, publication: Publication, *, result_id: UUID | None = None,
+                      on_adopted=None, chain_prepared=False, adoption_hold=None, log_basis=False):
         await self.case(case_id)
         run = await self.run(case_id, run_id)
         payload = publication.model_dump(mode="json")
@@ -545,24 +586,43 @@ class BaselineStore:
             vals = m.model_dump(mode="json", exclude={"alert_id", "read_state"})
             await self.db.execute(insert(RESM).values(id=uuid4(), tenant_id=self.tenant_id,
                 case_id=case_id, result_id=result_id, run_id=run_id, alert_id=m.alert_id, **vals))
-        freshness = await self.input_freshness(run_id)
-        if any(reason in {"case_query_version_unsupported", "paired_alert_queries_changed"}
-               for reason in freshness["reasons"]):
-            adoption = {"state": "stale_input", "input_freshness": freshness}
+        if publication.terminal_state == "completed" and not chain_prepared:
+            from . import case_attack_store as chains
+            await chains.optional(
+                self, chains.publish, run, result_id, publication.graph_artifact_id)
+        from .case_preparation import scope_matches
+        from .knowledge_lifecycle import run_dependencies
+
+        if not adoption_hold and not await scope_matches(self, run):
+            adoption_hold = "stale_scope"
+        if adoption_hold:
+            adoption = {"state": adoption_hold}
+        elif await run_dependencies(self, run_id):
+            adoption = {"state":"stale_input", "input_freshness":await self.input_freshness(run_id)}
         else:
             adoption = (await self.db.execute(text(
                 "SELECT socai2.auto_adopt_baseline_result(:tenant, :result)"),
                 {"tenant": self.tenant_id, "result": result_id})).scalar_one()
-        if publication.conclusion_origin == "system" and publication.validation_state == "system_only" and publication.conclusion:
+        if log_basis and not members and adoption["state"] == "no_conclusion_coverage":
+            from .proactive_execution import _log_assessment
+            adoption = await _log_assessment(self, await self.case(case_id), run, publication, result_id)
+        if not adoption_hold and publication.conclusion_origin == "system" and publication.validation_state == "system_only" and publication.conclusion:
             from .baseline_closing import record_case_closing
             adoption = await record_case_closing(self, run, result_id, publication.conclusion)
         outcome = {"result_id": str(result_id), "run_id": str(run_id), "adoption": adoption}
+        freshness = adoption.get("input_freshness") or await self.input_freshness(run_id)
         await self.event(case_id, publication.operation_key,
             {"type": "service", "user_id": None, "name_snapshot": None,
              "service_name": "socai2.baseline", "service_version": run["executor_version"]},
-            "baseline_published", {"payload_hash": payload_hash, "run_id": str(run_id), "outcome": outcome},
+            "baseline_published", {"payload_hash": payload_hash, "run_id": str(run_id),
+             "input_freshness": freshness, "outcome": outcome},
             [("run_id", run_id, {"state": run["state"]}, {"state": publication.terminal_state}),
              ("result_id", result_id, None, {"adoption": adoption})])
+        if on_adopted and adoption["state"] == "adopted":
+            await on_adopted(self, case_id, UUID(adoption["assessment_id"]))
+        if publication.terminal_state == "completed":
+            from .case_report_editions import capture_if_possible
+            await capture_if_possible(self, run, result_id)
         return outcome
 
     async def prepare_model_view(self, case_id, run_id, *, case_boundary=False):
@@ -578,7 +638,9 @@ class BaselineStore:
         if prior:
             if digest(prior["content_json"]) != prior["sha256"]:
                 raise StoreError("model_view_receipt_invalid")
-            return {"artifact_id": str(prior["id"]), **prior["content_json"]}
+            if not case_boundary or run["state"] != "running" or not any(
+                    row.get("knowledge") for row in prior["content_json"].get("input_ledger",{}).get("records",[])):
+                return {"artifact_id": str(prior["id"]), **prior["content_json"]}
         if run["state"] != "running":
             raise StoreError("baseline_not_running")
         stage = await self.one(select(c2.S).where(*self.where(c2.S,
@@ -599,6 +661,10 @@ class BaselineStore:
             if not artifact or digest(artifact["content_json"]) != artifact["sha256"]:
                 raise StoreError("enrichment_receipt_invalid")
             payload = artifact["content_json"]
+            if payload.get("tool_name") == "knowledge":
+                from .knowledge_lifecycle import recheck
+
+                payload = await recheck(self,payload,context.captured_at)
             evidence.append((artifact["id"], payload, c2.citation_roles(payload)))
             states.append({"source": source["source"], "outcome": source["outcome"],
                 "truncated": source["truncated"], "reason": source["reason"],
@@ -608,6 +674,8 @@ class BaselineStore:
                      for aid, alert in context.alerts.items() if alert.material}
         payload = builder.build(context, c1_row["id"], evidence, states, materials,
             execution_time=run["started_at"], run_id=run["id"])
+        if prior:
+            return {"artifact_id": str(prior["id"]), **payload}
         if payload["ready"] or (case_boundary and payload.get("case_group_trigger")):
             from .model_input_view import frozen_items
             if case_boundary:

@@ -2,15 +2,14 @@
 import copy
 
 from .baseline_analysis_contract import AnalysisRejected
+from .evidence_qualification import is_direct
 
 
 def direct_observations(sources, members):
     members = set(members)
     return {sid: source for sid, source in sources.items()
-        if source["ref"]["role"] == "observation"
-        and not source.get("knowledge")
-        and source.get("membership_basis") != "query_binding_only"
-        and members.intersection(source["alert_ids"])}
+        if is_direct(source) and source["alert_ids"] and set(source["alert_ids"]) <= members
+        and set((source.get("original_scope") or {}).get("alert_ids", ())) <= members}
 
 
 def conflict_errors(root, sources):
@@ -32,7 +31,10 @@ def conflict_errors(root, sources):
                 errors.append({"path": ["conflicts", i, "evidence_ids"], "code": "conflict_original_support_missing",
                     "subject_id": conflict["id"], "finding_id": fid, "uncovered_members": sorted(members - covered),
                     "allowed_support_ids": sorted(original)})
-        if len(selected) < 2 or selected - allowed:
+        distinct = {(sources[s]["ref"].get("type"), sources[s]["ref"].get("id"),
+                     sources[s]["ref"].get("source_path"), tuple(sources[s]["ref"].get("row_keys", ())))
+                    for s in selected & allowed}
+        if len(distinct) < 2 or selected - allowed:
             errors.append({"path": ["conflicts", i, "evidence_ids"], "code": "conflict_requires_original_observations",
                 "subject_id": conflict["id"], "invalid_source_ids": sorted(selected - allowed)})
     return errors
@@ -41,12 +43,7 @@ def conflict_errors(root, sources):
 def validate_conflicts(root, sources, *, citation_review=None, path="$"):
     errors = conflict_errors(root, sources)
     if errors:
-        if citation_review is None:
-            raise AnalysisRejected(errors[0]["code"])
-        from .citation_quality import issue
-        for error in errors:
-            issue(citation_review, error["code"], path + "." + ".".join(map(str, error["path"])),
-                  **{k: v for k, v in error.items() if k not in {"path", "code"}})
+        raise AnalysisRejected(errors[0]["code"])
 
 
 def constrain_findings(fmt, sources, members, *, program_owned=False):

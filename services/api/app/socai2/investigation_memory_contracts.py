@@ -136,6 +136,7 @@ class CandidateMemberCheck(Contract):
 
 
 class ConfirmCandidate(Contract):
+    knowledge_item_ids: list[UUID] = Field(default_factory=list, exclude_if=lambda v: not v)
     operation_key: UUID
     question_id: UUID
     expected_version: Version
@@ -422,6 +423,31 @@ class IncomingMember(Contract):
         return self
 
 
+class FeedbackDependency(Contract):
+    task_id: UUID
+    task_revision_id: UUID
+    question_id: UUID | None
+    origin_question_version: Version | None
+
+
+class CaseMembership(Stamp):
+    """A single manual change to one Case. Moves have two independent records."""
+
+    kind: Literal["case_membership"] = "case_membership"
+    operation_key: UUID
+    scope_revision: Version
+    added: list[IncomingMember]
+    removed_alert_ids: list[UUID]
+    feedback: list[FeedbackDependency]
+
+    @model_validator(mode="after")
+    def validate_delta(self):
+        identities = [m.alert_id for m in self.added] + self.removed_alert_ids
+        if not identities or len(set(identities)) != len(identities):
+            raise ValueError("Expected a nonempty Case membership difference")
+        return self
+
+
 class IncidentInflow(Contract):
     """An allocation fact, never a human answer or a withdrawal of evidence."""
 
@@ -435,6 +461,7 @@ class IncidentInflow(Contract):
     service_name: Text | None = None
     service_version: Text | None = None
     added: list[IncomingMember] = Field(min_length=1)
+    feedback: list[FeedbackDependency] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_allocation(self):
@@ -445,6 +472,17 @@ class IncidentInflow(Contract):
         if len({member.alert_id for member in self.added}) != len(self.added):
             raise ValueError("Duplicate incoming alert")
         return self
+
+
+class MembershipCorrection(Stamp):
+    """The member remains in this Case. Only the event association changed."""
+
+    kind: Literal["membership_review"] = "membership_review"
+    decision_id: UUID
+    alert_id: UUID
+    incident_id: UUID
+    target_incident_id: UUID
+    reason: Text
 
 
 class MemoryReceipt(Contract):
@@ -464,7 +502,9 @@ class MemoryChange(Contract):
         | FieldCorrection
         | Assignment
         | IncidentInflow
+        | CaseMembership
         | MaterialRevision
+        | MembershipCorrection
     ) = Field(discriminator="kind")
 
 
@@ -498,9 +538,9 @@ class CaseMemory(BaseModel, extra="forbid"):
     sequence: int = 0
     questions: list[QuestionMemory] = Field(default_factory=list)
     corrections: list[FieldCorrection] = Field(default_factory=list)
-    inflows: list[IncidentInflow] = Field(default_factory=list)
+    inflows: list[IncidentInflow | CaseMembership] = Field(default_factory=list)
     material_revisions: list[MaterialRevision] = Field(default_factory=list)
-    _allocations: set[tuple[UUID, UUID]] = PrivateAttr(default_factory=set)
+    _allocations: set[tuple[UUID, UUID | None]] = PrivateAttr(default_factory=set)
     # The latest formal field labels survive a pause, for comparison only.
     _last_directions: dict[UUID, dict[BoundField, str]] = PrivateAttr(
         default_factory=dict

@@ -4,13 +4,18 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from investigation_http.contracts import (
     Actor,
     AlertFeedback,
     AlertFeedbackBatch,
+    AlertFeedbackReviewBatch,
+    AlertFeedbackReviewError,
+    AlertFeedbackReviewReceipt,
     AlertManagementBatch,
     AlertManagementUpdate,
+    FeedbackReviewConflict,
     IncidentManagementBatch,
     IncidentManagementUpdate,
     SelectedSubject,
@@ -42,12 +47,37 @@ async def apply(
             Actor(user_id=user.user_id, name=user.email),
             feedback=feedback,
         )
+    except FeedbackReviewConflict as exc:
+        error = AlertFeedbackReviewError(detail=exc.code, conflicts=exc.conflicts)
+        return JSONResponse(status_code=exc.status, content=error.model_dump(mode="json"))
     except StoreError as exc:
         raise HTTPException(exc.status, exc.code) from None
 
 
 @router.post("/alerts/feedback-batch", response_model=SubjectBatchReceipt)
 async def feedback_batch(body: AlertFeedbackBatch, user: User, service: Service):
+    return await apply(
+        service,
+        user,
+        "alerts",
+        body.items,
+        body.feedback,
+        body.operation_key,
+        feedback=True,
+    )
+
+
+@router.post(
+    "/alerts/feedback-reviews",
+    response_model=AlertFeedbackReviewReceipt,
+    summary="按所见材料和上次人工反馈提交告警判定",
+    responses={
+        404: {"description": "所选告警不存在"},
+        409: {"model": AlertFeedbackReviewError, "description": "所见材料、原人工反馈或操作键冲突"},
+    },
+)
+async def feedback_reviews(body: AlertFeedbackReviewBatch, user: User, service: Service):
+    """整批核对后保存。仅改派或分诊晚到不阻止提交。同键同请求重放原回执。"""
     return await apply(
         service,
         user,

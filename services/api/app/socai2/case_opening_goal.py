@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import MultipleResultsFound
 
@@ -11,7 +11,7 @@ from .baseline_contracts import Actor, Contract
 from .baseline_store import C, F, StoreError, digest, encoded
 from .case_allocation import CI
 from .case_allocation_contracts import CaseAllocationReceipt
-from .case_contracts import CaseCreate
+from .case_contracts import CaseCreate, Label
 from .investigation_memory_contracts import Text
 
 SCHEMA = "socai2.case-opening-goal.v1"
@@ -33,6 +33,27 @@ class OpeningGoal(Contract):
     ]
     proposition: Text
     next_step: Text
+
+
+class IncidentInvestigationRequest(Contract):
+    operation_key: UUID
+    title: Label = Field(pattern=r"\S")
+    description: str | None = Field(default=None, max_length=20000)
+    expected_row_version: int = Field(strict=True, ge=1)
+    opening_goal: OpeningGoal | None = Field(default=None, description="省略或为空时明确未指定调查目标。")
+
+
+class OpeningStatus(Contract):
+    status: Literal["unspecified", "pending", "registered"]
+    goal_id: UUID | None
+    question_id: UUID | None
+    question_sequence: int | None
+
+
+class IncidentInvestigationReceipt(Contract):
+    incident_id: UUID
+    allocation: CaseAllocationReceipt
+    opening: OpeningStatus
 
 
 class CaseCreateWithGoal(CaseCreate):

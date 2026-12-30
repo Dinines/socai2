@@ -30,11 +30,13 @@ def profile_file(tmp_path):
     transport.write_text("OPENAI_API_KEY=synthetic-unit-credential\nDATABASE_URL=not-used\nOPENAI_BASE_URL=not-used\n")
     private = tmp_path / "private"
     private.mkdir()
-    for name in ("analysis-projection.json", "analysis-tasks.json"):
+    for name in ("analysis-projection.json", "analysis-tasks.json", "membership.json", "subject-risk.json"):
         (tmp_path / name).write_text("{}")
     source = (HERE / "production-profile.example.toml").read_text()
     replacements = {"sha256:REPLACE_WITH_VERIFIED_IMAGE_DIGEST": "sha256:" + "b" * 64,
         "/opt/sting-aisoc-socai2/private/analysis-projection.json": str(tmp_path / "analysis-projection.json"),
+        "/opt/sting-aisoc-socai2/private/membership.json": str(tmp_path / "membership.json"),
+        "/opt/sting-aisoc-socai2/private/subject-risk.json": str(tmp_path / "subject-risk.json"),
         "/opt/sting-aisoc-socai2/private/analysis-tasks.json": str(tmp_path / "analysis-tasks.json"),
         "/opt/sting-aisoc-socai2/config/investigation-policy.toml": str(policy),
         "/opt/sting-aisoc-socai2/private/processing-handoff/runtime.env": str(transport),
@@ -127,6 +129,12 @@ def test_installer_and_job_use_same_profile_and_readonly_policy_mount(tmp_path, 
     assert args[args.index("--network") + 1] == "configured_network"
     assert "--memory=3g" in args and "--pids-limit=144" in args and profile.image.id in args
     assert f"type=bind,src={profile.paths.policy_file},dst={profile.paths.policy_mount},readonly" in args
+    for name in ("membership", "subject_risk"):
+        key = "SOCAI2_" + name.upper() + "_CONFIG_FILE"
+        source, target = getattr(profile.paths, name + "_file"), getattr(profile.paths, name + "_mount")
+        assert f"type=bind,src={source},dst={target},readonly" in args
+        assert env[key] == target
+        assert f"{key}={target}" in (launcher.PRIVATE / "ingress.env").read_text().splitlines()
     assert not any("ca.crt" in value or "/run/certs" in value for value in args)
     assert kwargs["input"] == "" and "synthetic-unit-credential" not in capsys.readouterr().out
     # A changed policy cannot run against an old generated env file.
@@ -181,6 +189,8 @@ async def test_ingress_child_has_password_connection_without_certificate_env(mon
     import processing_job
 
     configured = {"SOCAI2_PROJECTION_CONFIG_FILE": "/config/projection.json",
+        "SOCAI2_MEMBERSHIP_CONFIG_FILE": "/config/membership.json",
+        "SOCAI2_SUBJECT_RISK_CONFIG_FILE": "/config/subject-risk.json",
         "SOCAI2_INGRESS_URL": "postgresql+asyncpg://fixture:fixture@database:5432/selected?sslmode=require",
         "SOCAI2_PROCESSING_FUSION_PYTHONPATH": "/opt/processor/smoke-fusion",
         "PGSSLMODE": "require", "SOCAI2_SERVICE_DATABASE_NAME": "selected",
@@ -190,13 +200,23 @@ async def test_ingress_child_has_password_connection_without_certificate_env(mon
         monkeypatch.setenv(key, value)
     for key in ("PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "SSL_CERT_FILE"):
         monkeypatch.delenv(key, raising=False)
-    child = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"{}", b"")))
+    tenant, native, upstream, direct, linked = (uuid4() for _ in range(5))
+    selection = {"status": "ready", "tenant_id": str(tenant), "incident_scopes": {
+        str(native): {"kind": "native"},
+        str(upstream): {"kind": "upstream", "alert_ids": [str(direct), str(linked)]},
+    }}
+    child = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(json.dumps(selection).encode(), b"")))
     spawn = AsyncMock(return_value=child)
     monkeypatch.setattr(processing_job.asyncio, "create_subprocess_exec", spawn)
-    await processing_job.prepare_production_subjects(
-        SimpleNamespace(command="case-create", alert_id=[uuid4()], incident_id=[]), uuid4())
+    args = SimpleNamespace(command="case-create", alert_id=[direct], incident_id=[native, upstream, native])
+    await processing_job.prepare_production_subjects(args, tenant)
+    assert args.alert_id == [direct, linked] and args.incident_id == [native]
+    with pytest.raises(processing_job.Refused, match="ingress_scope_unconfirmed"):
+        processing_job.case_selection(tenant, [direct], [native, upstream], {**selection, "incident_scopes": {}})
     env = spawn.call_args.kwargs["env"]
     assert env["DATABASE_URL"] == configured["SOCAI2_INGRESS_URL"]
+    for key in ("SOCAI2_MEMBERSHIP_CONFIG_FILE", "SOCAI2_SUBJECT_RISK_CONFIG_FILE"):
+        assert env[key] == configured[key]
     assert env["PGSSLMODE"] == "require"
     assert not {"PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "SSL_CERT_FILE"} & env.keys()
 

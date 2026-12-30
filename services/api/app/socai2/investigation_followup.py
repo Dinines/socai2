@@ -243,6 +243,7 @@ def review_followup(content, context, parent, targets):
     }
     direct = {q["ref"]: reply_refs(q) for q in context.packets[0].view["questions"]}
     for row in initial:
+        row.pop("knowledge_refs", None)
         row.pop("feedback_checks", None)
         row.pop("reply_checks", None)
     originals = {

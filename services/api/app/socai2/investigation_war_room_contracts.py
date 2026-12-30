@@ -66,7 +66,21 @@ class CandidateFeedbackCheck(Contract):
     impact: Text
 
 
+class KnowledgeAssessment(Contract):
+    verdict: str
+    rationale: str
+
+
+class CandidateKnowledgeRef(Contract):
+    item_id: UUID
+    alias: str
+    event_time: str
+    triage: KnowledgeAssessment | None
+    feedback: KnowledgeAssessment | None
+
+
 class CandidateOption(Contract):
+    knowledge_refs: list[CandidateKnowledgeRef] = Field(default_factory=list)
     option_id: UUID
     run_id: UUID
     version: Version
@@ -107,7 +121,58 @@ class QuestionInvestigation(Contract):
     stop_reason: Text | None
 
 
+class RecheckBody(Contract):
+    operation_key: UUID
+    expected_version: Version
+    expected_scope_revision: Count
+    basis_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class FeedbackChange(Contract):
+    task_id: UUID
+    previous_revision_id: UUID | None
+    task_revision_id: UUID
+    change: Literal["added", "changed", "withdrawn"]
+
+
+class RecheckWork(Contract):
+    work_id: UUID | None
+    question_id: UUID
+    question_version: Version
+    scope_revision: Count
+    answer_sequence: Version | None
+    basis_digest: str
+    materials: dict[UUID, UUID | None]
+    feedback: list[FeedbackChange]
+    state: Literal["available", "accepted", "answered", "stale"]
+    answered_sequence: Version | None = None
+
+
+class FeedbackReview(Contract):
+    """Coverage of a human statement, independent of agreement or adoption."""
+
+    task_id: UUID
+    task_revision_id: UUID
+    revision: Version
+    checked: bool
+    reason: Literal[
+        "checked",
+        "unchanged",
+        "candidate_checked",
+        "added",
+        "changed",
+        "withdrawn",
+        "withdrawal_checked",
+        "outside_scope",
+        "awaiting_feedback",
+    ]
+    checked_revision_id: UUID | None
+    answer_sequence: Version | None
+
+
 class QuestionActions(Contract):
+    feedback_reviews: list[FeedbackReview] = Field(default_factory=list)
+    recheck: RecheckWork | None = None
     question_id: UUID
     version: Version
     assignment_version: Count
@@ -171,6 +236,7 @@ class AssignBody(Contract):
 
 
 class ConfirmBody(Contract):
+    knowledge_item_ids: list[UUID] = Field(default_factory=list)
     operation_key: UUID
     option_id: UUID
     expected_version: Version
@@ -183,6 +249,10 @@ class ActionReceipt(Contract):
     question_id: UUID
     operation_key: UUID
     sequence: Version
+
+
+class ConfirmReceipt(ActionReceipt):
+    adopted_knowledge_item_ids: list[UUID]
 
 
 class OpenReceipt(ActionReceipt):

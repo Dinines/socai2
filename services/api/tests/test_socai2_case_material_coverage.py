@@ -112,7 +112,7 @@ def test_unverified_aggregate_cannot_become_shared_or_restored(sample, gap):
     assert Context.model_validate_json(context.model_dump_json()) == context
 
 
-def test_only_reviewed_member_receives_overall_opinions_without_changing_update_signal(sample):
+def test_only_reviewed_member_receives_overall_opinions_and_removal_changes_scope(sample):
     item, paths, selected = retained(sample)
     material = item["analysis_material"]
     material["units"].extend({**material["units"][1], "path": "$." + key, "value": {key: None}}
@@ -130,7 +130,7 @@ def test_only_reviewed_member_receives_overall_opinions_without_changing_update_
     context.incidents[iid] = context.incidents[iid].model_copy(update={
         "diagnosis_usable": False, "diagnosis_scope": {**item["diagnosis_scope"], "case_covered_alert_ids": []}})
     assert source_members(context, ref, {}) == []
-    assert unchanged(old, business_view(context), incident_ids={iid})
+    assert not unchanged(old, business_view(context), incident_ids={iid})
 
 
 def test_only_the_linked_question_recovers_an_outside_retained_finding(sample):

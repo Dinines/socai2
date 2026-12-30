@@ -13,6 +13,17 @@ RISK_OUTPUT_FIELDS = ("severity", "severity_source", "risk_metadata", "priority_
                       "priority_state", "priority_source", "priority_basis")
 
 
+def known_versions_sql(body):
+    # Absent extensions follow the original contract. An explicit NULL is not a known version.
+    versions = {"triage_validation_version": TRIAGE_VALIDATION_VERSION,
+                "query_receipts_version": QUERY_RECEIPTS_VERSION,
+                "triage_citation_quality_version": TRIAGE_CITATION_VERSION,
+                "risk_input_version": RISK_INPUT_VERSION}
+    return " AND ".join(
+        f"(NOT ({body} ? '{key}') OR {body}->>'{key}' IS NOT DISTINCT FROM '{version}')"
+        for key, version in versions.items())
+
+
 def comparison_source(source, *, risk_version=None):
     if "change_view" in source:
         return source["change_view"]
@@ -69,6 +80,111 @@ SOURCE_SQL = """SELECT jsonb_build_object('version',CAST(:version AS text),'kind
    (SELECT 1 FROM socai2.incident_alerts l WHERE l.tenant_id=a.tenant_id AND l.alert_id=a.id AND l.incident_id=:id)))), '[]'::jsonb))"""
 
 
+def batch_run_sql(run):
+    """Either marker requires the stronger check, including a saved plan without its step."""
+    from .incident_inputs import BATCH_STAGE, PLAN_SCHEMA
+
+    return f"""(EXISTS (SELECT 1 FROM socai2.artifacts bp WHERE bp.tenant_id={run}.tenant_id
+        AND bp.run_id={run}.id AND bp.incident_id={run}.incident_id AND bp.schema_version='{PLAN_SCHEMA}')
+        OR EXISTS (SELECT 1 FROM socai2.run_steps bs WHERE bs.tenant_id={run}.tenant_id
+        AND bs.run_id={run}.id AND bs.kind='stage' AND bs.name='{BATCH_STAGE}'))"""
+
+
+def _batch_sql(body, *, original=None):
+    from .incident_inputs import BATCH_ALERT_MANAGEMENT_FIELDS, BATCH_MANAGEMENT_FIELDS
+
+    # Same exclusions as batch_basis. The verified semantic view is compared
+    # separately, so the v1/v2 format itself cannot invalidate an old batch.
+    filtered = risk_comparison_sql(body)
+    if original:
+        # Use precisely the extensions that the original batch had frozen.
+        for flag, field in (("query_receipts_version", "triage_queries"),
+                            ("triage_citation_quality_version", "triage_citation_quality")):
+            filtered = f"({filtered}) - CASE WHEN {original} ? '{flag}' THEN ARRAY[]::text[] ELSE ARRAY['{flag}','{field}'] END"
+    parent_fields = "ARRAY[" + ",".join(f"'{key}'" for key in BATCH_MANAGEMENT_FIELDS) + "]"
+    alert_fields = "ARRAY[" + ",".join(f"'{key}'" for key in BATCH_ALERT_MANAGEMENT_FIELDS) + "]"
+    return f"""(SELECT jsonb_set(jsonb_set(jsonb_set(
+            doc-ARRAY['capacity_profile','selection_priority','change_view'],
+            '{{input_selection}}',(doc->'input_selection')-'captured_at'),
+            '{{parent}}',(doc->'parent')-{parent_fields}-
+                CASE WHEN doc#>>'{{parent,handling_status}}'='resolved' THEN ARRAY[]::text[]
+                     ELSE ARRAY['handling_status'] END),
+            '{{members}}',(SELECT jsonb_agg(jsonb_set(m,'{{alert}}',(m->'alert')-{alert_fields}) ORDER BY n)
+                           FROM jsonb_array_elements(doc->'members') WITH ORDINALITY member(m,n)))
+        FROM (SELECT {filtered}) batch_input(doc))"""
+
+
+def selected_freshness_sql(body, subject, batch, *, limit=None):
+    """Replay the saved selection in one snapshot. Invalid history never supplies a limit."""
+    from .incident_inputs import checked_view_sql, frozen_priority_sql
+
+    bound = f"CAST({body}->'input_selection'->>'limit' AS bigint)"
+    if limit:
+        bound = f"coalesce(CAST({limit} AS bigint),{bound})"
+    current = incident_source_sql(with_queries=True, with_citation_quality=True,
+        selection_limit=bound, priority_sql=frozen_priority_sql(body))
+    current = current.replace(":kind", "'incident_diagnosis'").replace(":id", subject).replace(":version", "'" + VERSION + "'")
+    return f"""(WITH verified(view) AS MATERIALIZED (SELECT {checked_view_sql(body, subject)})
+      SELECT CASE WHEN view IS NULL THEN 'unverified' ELSE (
+        WITH live(body) AS MATERIALIZED ({current})
+        SELECT CASE
+          -- Replaying protected IDs cannot by itself detect a new member
+          -- outside that list. Compare the scope separately from A/H content.
+          WHEN live.body#>'{{input_selection,total_member_count}}' IS DISTINCT FROM
+               {body}#>'{{input_selection,total_member_count}}' THEN 'stale'
+          WHEN EXISTS (SELECT FROM jsonb_array_elements({body}->'members') saved
+                       JOIN jsonb_array_elements(live.body->'members') actual
+                         ON saved#>'{{alert,id}}'=actual#>'{{alert,id}}'
+                       WHERE saved#>'{{membership,id}}' IS DISTINCT FROM actual#>'{{membership,id}}')
+            THEN 'stale'
+          WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(live.body->'members') m
+                       WHERE m->'material'->>'id' IS NULL OR m->'material'->>'revision' IS NULL)
+            THEN 'unverified'
+          WHEN view IS DISTINCT FROM live.body->'change_view' THEN 'stale'
+          WHEN {batch} THEN CASE WHEN {_batch_sql(body)}={_batch_sql("live.body", original=body)}
+            THEN 'current' ELSE 'stale' END
+          ELSE 'current' END FROM live)
+      END FROM verified)"""
+
+
+def valid_original(artifact, input_digest):
+    """Verify the stored bytes/digest under their original protocol, before comparing."""
+    from .baseline_store import digest, encoded
+
+    if not artifact or artifact["material_state"] != "complete" or artifact["blob_ref"] is not None:
+        return False
+    source = artifact["content_json"]
+    return (isinstance(source, dict) and artifact["schema_version"] == VERSION
+            and artifact["sha256"] == digest(source) and artifact["size_bytes"] == len(encoded(source))
+            and input_digest == digest(source.get("change_view")))
+
+
+async def incident_freshness(store, incident_id, run_id):
+    """Pair SQL freshness with the canonical Python hashes, never jsonb::text hashes."""
+    from sqlalchemy import text
+
+    sql = f"""SELECT {freshness_sql("incident_diagnosis", ":subject", ":run")} AS freshness,
+        f.*, a.id AS attempt_id, a.input_digest AS attempt_digest, a.input_artifact_id AS attempt_input
+      FROM socai2.runs r JOIN socai2.artifacts f ON f.tenant_id=r.tenant_id AND f.run_id=r.id
+        AND f.incident_id=r.incident_id AND f.kind='input_snapshot' AND f.id=r.input_artifact_id
+      LEFT JOIN socai2.analysis_attempts a ON a.tenant_id=r.tenant_id AND a.run_id=r.id
+        AND a.subject_type='incident' AND a.subject_id=r.incident_id AND a.kind=r.kind
+      WHERE r.tenant_id=:tenant AND r.id=:run AND r.incident_id=:subject AND r.kind='incident_diagnosis'"""
+    row = await store.one(text(sql).bindparams(tenant=store.tenant_id, subject=incident_id, run=run_id))
+    if not row or row["material_state"] != "complete" or row["content_json"] is None or row["blob_ref"] is not None:
+        return "unavailable", None
+    source = row["content_json"]
+    if (isinstance(source, dict) and "selection_version" in source
+            and (not row["attempt_id"] or row["attempt_input"] != row["id"]
+                 or not valid_original(row, row["attempt_digest"]))):
+        return "unverified", None
+    if row["freshness"] == "current" and "selection_priority" in source:
+        from .incident_priority import priority_freshness
+
+        return await priority_freshness(store, incident_id, row["attempt_id"], source), row
+    return row["freshness"], row
+
+
 def freshness_sql(kind, subject_sql, run_sql):
     # Only hard-coded server SQL fragments are accepted by callers. Source and
     # frozen input are compared as JSONB in the SAME statement snapshot. Large
@@ -83,11 +199,24 @@ def freshness_sql(kind, subject_sql, run_sql):
         source = f"SELECT CASE WHEN sf.content_json->>'triage_citation_quality_version'='{TRIAGE_CITATION_VERSION}' THEN CASE WHEN sf.content_json ? 'query_receipts_version' THEN ({incident_source_sql(with_queries=True, with_citation_quality=True)}) ELSE ({incident_source_sql(with_citation_quality=True)}) END ELSE {legacy} END"
     selected_freshness = ""
     if kind == "incident_diagnosis":
-        from .incident_inputs import SELECTION_VERSION, frozen_priority_sql
-        selected = incident_source_sql(selection_limit="CAST(sf.content_json->'input_selection'->>'limit' AS integer)",
-                                       priority_sql=frozen_priority_sql("sf.content_json"))
-        selected = selected.replace(":kind", "'incident_diagnosis'").replace(":id", "st.sid").replace(":version", "'" + VERSION + "'")
-        selected_freshness = f"WHEN sf.content_json->>'selection_version'='{SELECTION_VERSION}' THEN CASE WHEN sf.content_json->'change_view'=(({selected})->'change_view') THEN 'current' ELSE 'stale' END"
+        batch = batch_run_sql("sr")
+        selected_freshness = f"""WHEN EXISTS (
+          SELECT FROM socai2.membership_reviews mr WHERE mr.tenant_id=sr.tenant_id
+          AND (mr.source_incident_id=sr.incident_id OR mr.target_incident_id=sr.incident_id)
+          AND mr.decided_at>=sr.started_at) THEN 'stale'
+          WHEN sf.content_json ?| ARRAY['selection_version','input_selection','change_view']
+          THEN CASE WHEN sf.blob_ref IS NULL AND EXISTS (
+            SELECT 1 FROM socai2.incident_diagnoses sd
+              JOIN socai2.analysis_attempts sa ON sa.tenant_id=sd.tenant_id AND sa.run_id=sd.source_run_id
+                AND sa.subject_type='incident' AND sa.subject_id=sd.incident_id AND sa.kind='incident_diagnosis'
+                AND sa.input_artifact_id=sd.input_artifact_id AND sa.input_digest IS NOT NULL
+              JOIN socai2.analysis_tasks stask ON stask.tenant_id=sa.tenant_id AND stask.id=sa.task_id
+                AND stask.subject_type=sa.subject_type AND stask.subject_id=sa.subject_id AND stask.kind=sa.kind
+                AND (stask.observed_input_digest IS NULL OR stask.observed_input_digest=sa.input_digest)
+              WHERE sd.tenant_id=sr.tenant_id
+              AND sd.incident_id=sr.incident_id AND sd.source_run_id=sr.id
+              AND sd.input_artifact_id=sf.id AND sd.source_fingerprint=sf.sha256)
+          THEN {selected_freshness_sql("sf.content_json", "st.sid", batch)} ELSE 'unverified' END"""
     source = source.replace(":kind", "'" + kind + "'").replace(":id", "st.sid").replace(":version", "'" + VERSION + "'")
     risk_freshness = (f"WHEN sf.content_json->>'risk_input_version'='{RISK_INPUT_VERSION}' THEN CASE WHEN "
         f"{risk_comparison_sql('sf.content_json')}={risk_comparison_sql('(' + source + ')')} THEN 'current' ELSE 'stale' END"
@@ -96,9 +225,7 @@ def freshness_sql(kind, subject_sql, run_sql):
        WHEN sf.id IS NULL OR sf.material_state<>'complete' OR sf.content_json IS NULL THEN 'unavailable'
        WHEN sf.schema_version<>'{VERSION}' OR sf.content_json->>'version' IS DISTINCT FROM '{VERSION}' THEN 'unverified'
        WHEN sf.content_json->>'kind' IS DISTINCT FROM '{kind}' THEN 'unverified'
-       WHEN sf.content_json ? 'triage_validation_version' AND sf.content_json->>'triage_validation_version'<>'{TRIAGE_VALIDATION_VERSION}' THEN 'unverified'
-       WHEN sf.content_json ? 'query_receipts_version' AND sf.content_json->>'query_receipts_version'<>'{QUERY_RECEIPTS_VERSION}' THEN 'unverified'
-       WHEN sf.content_json ? 'triage_citation_quality_version' AND sf.content_json->>'triage_citation_quality_version'<>'{TRIAGE_CITATION_VERSION}' THEN 'unverified'
+       WHEN NOT ({known_versions_sql("sf.content_json")}) THEN 'unverified'
        {selected_freshness}
        {risk_freshness}
        WHEN sf.content_json=({source}) THEN 'current' ELSE 'stale' END

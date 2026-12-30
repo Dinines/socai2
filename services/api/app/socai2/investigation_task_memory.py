@@ -477,10 +477,14 @@ async def _select(store, row, context, catalog, state, *, pending_only=False):
     )
 
 
+class InapplicableMemory(StoreError):
+    """A validated in-flight attempt has lost its live scope or sources."""
+
+
 async def resolve(store, case_id, task_id, run_id, case, *, current=None):
     from .investigation_memory_store import current_materials_match, read_memory
 
-    if case["handling_status"] == "resolved":
+    if case["handling_status"] == "resolved" and not current:
         raise StoreError("resolved_case_memory_read_only")
     row, policy = await _binding(store, case_id, task_id, run_id, current=current)
     context_id, context = await store.read_context_record(case_id, run_id)
@@ -494,14 +498,20 @@ async def resolve(store, case_id, task_id, run_id, case, *, current=None):
         context.case_id != case_id
         or type(revision) is not int
         or revision != row["scope_revision"]
-        or revision != case["scope_revision"]
-        or set(context.scope.alert_ids) != await store.members(case_id)
     ):
         raise StoreError("memory_context_changed")
+    if current and case["handling_status"] == "resolved":
+        raise InapplicableMemory("resolved_case_memory_read_only")
+    if revision != case["scope_revision"] or set(context.scope.alert_ids) != await store.members(case_id):
+        raise InapplicableMemory("memory_context_changed")
     catalog = build_catalog(run_id, context_id, context)
     pointers = material_digest((a.alert_id, a.material_id) for a in catalog.alerts)
     if not await current_materials_match(store, case_id, pointers, lock=False):
-        raise StoreError("memory_material_changed")
+        raise InapplicableMemory("memory_material_changed")
+    if current:
+        freshness = await store.write_freshness(run_id)
+        if freshness["state"] != "current":
+            raise InapplicableMemory(freshness["reasons"][0])
     state = await read_memory(store, case_id)
     selection, questions, blocked, reason = await _select(
         store, row, context, catalog, state, pending_only=periodic

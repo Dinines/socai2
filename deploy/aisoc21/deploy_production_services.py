@@ -168,7 +168,11 @@ def host(mode, paths, processing_profile):
             SOCAI2_PROJECTION_CONFIG_HOST_FILE=settings["projection_file"],
             SOCAI2_PROJECTION_CONFIG_MOUNT=settings["projection_mount"],
             SOCAI2_ANALYSIS_TASKS_HOST_FILE=settings["analysis_tasks_file"],
-            SOCAI2_ANALYSIS_TASKS_MOUNT=settings["analysis_tasks_mount"])
+            SOCAI2_ANALYSIS_TASKS_MOUNT=settings["analysis_tasks_mount"],
+            SOCAI2_MEMBERSHIP_HOST_FILE=settings["membership_file"],
+            SOCAI2_MEMBERSHIP_MOUNT=settings["membership_mount"],
+            SOCAI2_SUBJECT_RISK_HOST_FILE=settings["subject_risk_file"],
+            SOCAI2_SUBJECT_RISK_MOUNT=settings["subject_risk_mount"])
         projection = json.loads(Path(settings["projection_file"]).read_text())
         need(receipt.get("database") == "aisoc" and receipt.get("db_role") == "socai2_prod_processor"
              and receipt.get("lake_table") == "aisoc.raw_events" and receipt.get("model_calls") == 0,

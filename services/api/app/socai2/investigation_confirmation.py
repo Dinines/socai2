@@ -46,6 +46,9 @@ def confirmation_command(
     answer = preview.answer
     model = {check.ref: check for check in answer.checks}
     fields = {entry.ref: entry for entry in preview.fields}
+    if (len(model) != len(answer.checks) or len(fields) != len(preview.fields)
+            or model.keys() != fields.keys()):
+        raise StoreError("memory_candidate_invalid", 422)
     directions = {ref: check.direction for ref, check in model.items()}
     required = {
         (entry.inflow_sequence, entry.field.alert_id)
@@ -86,6 +89,12 @@ def confirmation_command(
     if required:
         raise StoreError("memory_candidate_coverage", 422)
 
+    needed = {"supported": "support", "refuted": "counter"}.get(answer.verdict)
+    if needed and not any(fields[ref].field.role == "observation" and direction == needed
+                          for ref, direction in directions.items()):
+        raise StoreError("memory_observation_required", 422)
+    if not needed and (not answer.gaps or not answer.next_step):
+        raise StoreError("memory_candidate_followup_required", 422)
     details = CandidateConfirmation(
         source=request.source,
         first_check=preview.first_check,

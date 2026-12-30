@@ -245,7 +245,7 @@ def decode_source_maps(row, tasks, replies):
         row[name] = [{"ref": ref, **raw[ref]} for ref in refs]
 
 
-def prepare_questions(context):
+def prepare_questions(context, *, cite_history=True):
     questions, mapping = project_questions(context)
     mapped = context.answer_protocol == SOURCE_MAP_PROTOCOL
     rule = source_rules(questions.values(), mapped)
@@ -283,6 +283,15 @@ def prepare_questions(context):
         # The shared row schema cannot require a judgment from an unrelated question.
         if all(reply_refs(item) for item in questions.values()):
             answer["required"].append("reply_checks")
+    history = [entry["ref"] for q in questions.values() for entry in q["history"]]
+    if history and cite_history:
+        messages[0]["content"] += (
+            "\nknowledge_refs 只列本题实际引用的 history.ref，未引用填空数组。历史经验不能替代本案观察。"
+        )
+        answer = schema["$defs"]["QuestionAnswer"]
+        answer["properties"]["knowledge_refs"] = {
+            "type": "array", "items": {"type": "string", "enum": history}
+        }
     return messages, mapping, schema
 
 
@@ -412,6 +421,7 @@ def review_answers(content, context, mapping):
         q = item["ref"]
         rows, source = by_question[q], context.sources[q]
         answer, feedback, replies = None, [], []
+        knowledge = []
         if not rows:
             issues = ["missing_question"]
         elif len(rows) > 1:
@@ -426,6 +436,13 @@ def review_answers(content, context, mapping):
                     feedback = review_feedback(rows[0], refs, expected[q])
                 if direct or (with_replies and "reply_checks" in rows[0]):
                     replies = review_replies(rows[0], direct, expected[q], feedback)
+                knowledge = rows[0].pop("knowledge_refs", [])
+                allowed = {h["ref"] for h in context.packets[0].view.get("history", [])
+                           if h["question"] == q}
+                if (not isinstance(knowledge, list)
+                        or any(not isinstance(k, str) or k not in allowed for k in knowledge)
+                        or len(set(knowledge)) != len(knowledge)):
+                    raise ValueError("Invalid history reference")
                 answer = QuestionAnswer.model_validate(rows[0], strict=True)
             except (KeyError, ValueError):
                 issues = ["invalid_answer"]
@@ -438,6 +455,7 @@ def review_answers(content, context, mapping):
                 version=source["version"],
                 status="rejected" if issues else "candidate",
                 answer=None if issues else answer,
+                knowledge_refs=[] if issues else knowledge,
                 feedback_checks=feedback,
                 reply_checks=replies,
                 issues=issues,

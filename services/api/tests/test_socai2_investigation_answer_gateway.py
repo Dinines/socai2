@@ -317,6 +317,7 @@ async def test_unsent_and_unknown_do_not_invent_usage_or_retry(setup):
     gateway.complete.side_effect = TimeoutError(gateway.config.api_key)
     unknown = await adapter.execute_call(gateway, request, 1)
     assert unknown["execution"] == "unknown" and unknown["error"] == "call_timeout"
+    assert unknown.get("request_dispatched") is None
     assert unknown["content"] is None and unknown["usage"]["total_tokens"] is None
     assert gateway.config.api_key.encode() not in encoded(unknown)
     gateway.complete.assert_awaited_once()
@@ -334,6 +335,7 @@ async def test_explicit_provider_rejection_has_no_invented_answer(setup):
     assert (
         result["execution"] == "failed" and result["error"] == "model_schema_rejected"
     )
+    assert result["request_dispatched"] is True
     assert result["content"] is None and gateway.config.api_key.encode() not in encoded(
         result
     )

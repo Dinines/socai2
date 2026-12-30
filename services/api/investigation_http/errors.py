@@ -46,7 +46,9 @@ def provide(factory, *args):
 
 
 def record_error(code, status):
-    messages = {"run_not_found": "调查记录不存在", "step_not_found": "该调查中没有此步骤",
+    messages = {"joint_changed": "所选事件或候选依据已变化，请刷新", "clue_not_found": "主体范围内没有该线索", "clue_changed": "线索或查询范围已经变化，请刷新",
+                "run_not_found": "调查记录不存在", "step_not_found": "该调查中没有此步骤",
+                "advice_source_not_found": "该对象下没有指定的响应建议来源",
                 "subject_not_found": "业务对象不存在", "analysis_task_not_found": "该对象下的分析任务不存在",
                 "operation_conflict": "同一操作编号已用于不同请求", "subject_closed": "业务对象已关闭",
                 "empty_scope": "业务对象没有可分析成员",

@@ -46,7 +46,8 @@ def test_public_case_post_passes_only_business_intent(monkeypatch, transport, mo
         assert response.json() == {"task_id": str(TASK), "subject_type": "case", "subject_id": str(CASE),
             "status": "accepted", "status_url": f"/api/v1/socai2/cases/{CASE}/analysis-tasks/{TASK}"}
         assert calls == [(TENANT, {"kind": "case_investigation", "subject_id": CASE,
-            "intent": mode, "source": "user", "operation_key": KEY, "submitted_by": ACTOR})]
+            "intent": mode, "source": "user", "operation_key": KEY, "submitted_by": ACTOR,
+            "request_payload": {}})]
 
     asyncio.run(check())
 
@@ -66,6 +67,8 @@ def test_public_case_submission_rejects_old_execution_and_identity_parameters(mo
                 ("expected_scope_revision", 1), ("comparison_result_id", str(TASK)),
                 ("window_start", "2026-11-15T00:00:00Z"), ("tenant_id", str(TENANT)),
                 ("actor_id", str(ACTOR)), ("kind", "case_investigation"))]
+            invalid += [{**body, "mode": mode, "request_payload": payload}
+                        for mode in ("check", "rerun") for payload in ({}, {"actor_id": str(ACTOR)})]
             for value in invalid:
                 response = await client.post(path, json=value)
                 assert response.status_code == 422

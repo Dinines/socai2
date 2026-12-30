@@ -126,7 +126,9 @@ def test_single_separates_replies_from_direct_evidence_and_other_questions(
     result = with_replies(context, replies)
     messages, mapping, constrained = prepare_questions(result)
     assert mapping == fields and constrained == schema
-    assert messages[0]["content"] == plain[0]["content"] + RULE
+    # The field-map and knowledge citation instructions can follow the reply rule.
+    assert messages[0]["content"].count(RULE) == 1
+    assert messages[0]["content"].replace(RULE, "", 1) == plain[0]["content"]
     for q in json.loads(messages[-1]["content"])["questions"]:
         assert_scoped(q, replies, result.sources[q["ref"]])
     result.packets[0].view["questions"][0]["human_statements"][0]["body"] = uuid4().hex

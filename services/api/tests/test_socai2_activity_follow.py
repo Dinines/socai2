@@ -23,39 +23,23 @@ def scan(monkeypatch):
 
     executor = SimpleNamespace(service=SimpleNamespace(transaction=transaction),
                                allocation_policy=object(), task_service=SimpleNamespace(policy=object()))
-    item = SimpleNamespace(linked_from_case=True, analysis_material=None)
-    capture = AsyncMock(return_value=SimpleNamespace(incidents={str(iid): item}))
     follow = AsyncMock(return_value=object())
-    monkeypatch.setattr(scanner, "capture", capture)
     monkeypatch.setattr(scanner.case_relations, "follow", follow)
-    return executor, tenant, cid, item, db, capture, follow
-
-
-@pytest.mark.parametrize("with_policy", [False, True])
-async def test_legacy_waits_for_linked_terminal_material(scan, with_policy):
-    executor, tenant, cid, item, _, capture, follow = scan
-    if with_policy:
-        executor.incident_policy = SimpleNamespace()
-    assert await scanner.follow_current(executor, tenant, cid, automatic=True) == []
-    item.analysis_material = object()
-    item.linked_from_case = False
-    assert await scanner.follow_current(executor, tenant, cid, automatic=True) == []
-    follow.assert_not_awaited()
-    item.linked_from_case = True
-    assert await scanner.follow_current(executor, tenant, cid, automatic=True) == [follow.return_value]
-    assert capture.await_count == 3
-    assert follow.await_args.kwargs["incident_policy"] is getattr(executor, "incident_policy", None)
+    return executor, tenant, cid, db, follow
 
 
 @pytest.mark.parametrize("automatic", [False, True])
-async def test_follow_forwards_only_automatic_policy_and_honors_locked_refusal(scan, automatic):
-    executor, tenant, cid, _, db, capture, follow = scan
-    executor.incident_policy = SimpleNamespace(activity=object())
-    follow.return_value = None
-    assert await scanner.follow_current(executor, tenant, cid, automatic=automatic) == []
-    capture.assert_not_awaited()
-    follow.assert_awaited_once()
+@pytest.mark.parametrize("activity", [False, True])
+async def test_follow_checks_link_and_receiver_without_reading_model(scan, automatic, activity):
+    executor, tenant, cid, db, follow = scan
+    executor.incident_policy = SimpleNamespace(activity=object() if activity else None)
+    receipt = follow.return_value
+    assert await scanner.follow_current(executor, tenant, cid, automatic=automatic) == [receipt]
+    query = str(db.execute.await_args.args[0])
+    assert "case_incidents" in query and "active_case_id" in query
+    assert "incident_diagnoses" not in query and "latest_diagnosis_id" not in query
     kwargs = follow.await_args.kwargs
     assert kwargs["automatic"] is automatic
     assert kwargs["incident_policy"] is (executor.incident_policy if automatic else None)
-    assert ("case_incidents" in str(db.execute.await_args.args[0])) is automatic
+    follow.return_value = None
+    assert await scanner.follow_current(executor, tenant, cid, automatic=automatic) == []

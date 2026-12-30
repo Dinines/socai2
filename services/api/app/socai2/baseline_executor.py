@@ -128,5 +128,7 @@ class BaselineExecutor(ModelSteps):
         # question. The final model only consumes the accounting, not candidates.
         if self.before_finalize is not None:
             await self.before_finalize(claim)
+        from .case_attack_assessment import assess_if_possible
+        await assess_if_possible(self, claim, graph["artifact_id"])
         # C6 performs post-evidence synthesis and report generation in one call.
         return await self.service.finalize(tenant_id, case_id, run_id, gateway=self.gateway)

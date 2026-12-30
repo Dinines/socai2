@@ -17,9 +17,11 @@ from app.socai2.case_service import CaseService
 from app.socai2.exploration import ExplorationService
 from app.socai2.exploration_state import ExplorationStateService
 from app.socai2.grouping_summary import GroupingSummaryService
+from app.socai2.statistics_service import StatisticsService
 from app.socai2.human_task_service import HumanTaskService
 from app.socai2.list_export import ListExportService
 from app.socai2.page_reader import PageReadService
+from app.socai2.response_advice_tasks import ResponseAdviceService
 from app.socai2.stage_reader import StageReadService
 from app.socai2.subject_management import SubjectManagementService
 
@@ -39,6 +41,7 @@ from investigation_http.ports import (
     AnalysisReads,
     CaseOperations,
     PageReads,
+    ResponseAdviceReads,
     SubjectManagement,
     TaskOperations,
 )
@@ -50,6 +53,20 @@ def lake_reads():
 
 
 class CaseBackend(CaseService):
+    async def confirm_case_plan(self, tenant_id, case_id, request, *, actor):
+        return await allocation_call(super().confirm_case_plan(tenant_id, case_id, request, actor=actor))
+
+    async def change_case_scope(self, tenant_id, case_id, request, *, actor):
+        return await allocation_call(super().change_case_scope(tenant_id, case_id, request, actor=actor))
+
+    async def select_case_alert(self, tenant_id, case_id, request, *, actor):
+        return await allocation_call(super().select_case_alert(tenant_id, case_id, request, actor=actor))
+
+    async def create_incident_investigation(self, tenant_id, incident_id, request, *, actor):
+        receipt = await allocation_call(
+            super().create_incident_investigation(tenant_id, incident_id, request, actor=actor))
+        return member_change_urls(receipt)
+
     async def create_case(self, tenant_id, request, *, actor):
         receipt = await allocation_call(super().create_case(tenant_id, request, actor=actor))
         return allocation_urls(receipt)
@@ -95,7 +112,12 @@ def case_sessions(method):
 
 
 def cases(method) -> CaseOperations:
-    return CaseBackend(case_sessions(method))
+    backend = CaseBackend(case_sessions(method))
+    if method != "GET" and settings.SOCAI2_RESPONSE_ADVICE_POLICY_FILE:
+        from app.socai2.response_advice_runtime import configure_case_writer
+
+        configure_case_writer(backend, settings.SOCAI2_RESPONSE_ADVICE_POLICY_FILE)
+    return backend
 
 
 def comments(method):
@@ -146,6 +168,12 @@ def run_directory():
     return RunDirectoryBackend(AsyncSessionLocal)
 
 
+def response_advice() -> ResponseAdviceReads:
+    if not settings.SOCAI2_ANALYSIS_READ_ENABLED:
+        raise StoreError("service_unavailable", 503)
+    return ResponseAdviceService(AsyncSessionLocal)
+
+
 def analysis_tasks():
     if not settings.SOCAI2_ANALYSIS_READ_ENABLED:
         raise StoreError("service_unavailable", 503)
@@ -175,6 +203,12 @@ def exports():
     return ExportBackend(AsyncSessionLocal)
 
 
+def statistics():
+    if not settings.SOCAI2_PAGE_READ_ENABLED:
+        raise StoreError("socai2_page_read_not_enabled", 503)
+    return StatisticsService(AsyncSessionLocal)
+
+
 def grouping():
     if not settings.SOCAI2_PAGE_READ_ENABLED:
         raise StoreError("socai2_page_read_not_enabled", 503)
@@ -195,3 +229,26 @@ def alert_hosts():
     if not settings.SOCAI2_PAGE_READ_ENABLED:
         raise StoreError("socai2_page_read_not_enabled", 503)
     return AlertHostService(AsyncSessionLocal)
+
+
+def membership(method):
+    from app.socai2.membership_review import MembershipReviewService
+    return MembershipReviewService(case_sessions(method))
+
+
+def clues():
+    from app.socai2.clue_search import ClueSearchService
+
+    return ClueSearchService(case_sessions("GET"))
+
+
+def risks():
+    from app.socai2.risk_reads import RiskService
+
+    return RiskService(case_sessions("GET"))
+
+
+def joint(method):
+    from app.socai2.joint_service import JointService
+
+    return JointService(case_sessions(method))

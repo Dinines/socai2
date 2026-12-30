@@ -38,7 +38,14 @@ class Checks:
         if quality_only and severity in {"error", "warning"}:
             from .citation_quality import issue
             issue(self.citation_review, code, path, category=category, **details)
-            severity = "warning"
+            if code not in {"alert_answer_source_missing", "alert_answer_source_invalid",
+                            "alert_answer_requires_direct_source", "alert_decision_basis_not_direct",
+                            "incident_answer_source_invalid", "incident_answer_source_missing",
+                            "incident_source_wrong_member", "incident_source_scope_not_covered",
+                            "incident_member_not_read", "incident_unread_member_has_sources",
+                            "incident_member_direct_source_required", "incident_diagnosis_unreviewed_scope",
+                            "incident_finding_direct_source_required", "incident_answer_requires_direct_source"}:
+                severity = "warning"
         if severity == "error" and self.first_error is None:
             self.first_error = code
         if len(self.entries) < 64:

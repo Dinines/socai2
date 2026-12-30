@@ -14,7 +14,6 @@ from app.models.alert import (
     ConfidenceFactor,
     FusedAlert,
     FusionDecision,
-    IncidentSummary,
     RawAlert,
 )
 from app.services.alert_enricher import AlertEnricher
@@ -37,7 +36,7 @@ logger = structlog.get_logger()
 
 def _to_narrative_inputs(
     fused: FusedAlert,
-    incident: IncidentSummary,
+    incident_alert_count: int,
     top_promotion: EntityRiskRecord | None,
 ) -> NarrativeInputs:
     """Project a fully-scored ``FusedAlert`` into ``NarrativeInputs``.
@@ -102,7 +101,7 @@ def _to_narrative_inputs(
         url=raw.url,
         mitre_tactics=tuple(raw.mitre_tactics),
         mitre_techniques=tuple(raw.mitre_techniques),
-        incident_alert_count=incident.alert_count,
+        incident_alert_count=incident_alert_count,
         correlation_decision=correlation_decision,
         rba_entity=rba_entity,
         rba_score=rba_score,
@@ -112,13 +111,20 @@ def _to_narrative_inputs(
     )
 
 
+def render_narrative(fused, incident_alert_count, top_promotion=None):
+    try:
+        fused.narrative = build_narrative(_to_narrative_inputs(fused, incident_alert_count, top_promotion))
+    except Exception as exc:
+        logger.warning("narrative_build_failed", alert_id=str(fused.id), error=str(exc))
+
+
 class FusionEngine:
     """Orchestrates the full alert fusion pipeline."""
 
     def __init__(
         self,
-        deduplicator: Deduplicator,
-        correlator: Correlator,
+        deduplicator: Deduplicator | None,
+        correlator: Correlator | None,
         ml_scorer: MLScorer | None = None,
         entity_risk: EntityRiskEngine | None = None,
         confidence_scorer: ConfidenceScorer | None = None,
@@ -155,6 +161,8 @@ class FusionEngine:
           2. Correlation: group into an existing or new incident
           3. ML scoring: anomaly_score (Isolation Forest) + priority_score (LightGBM)
         """
+        if self._dedup is None or self._correlator is None:
+            raise RuntimeError("legacy_fusion_components_unavailable")
         # --- Step 1: Deduplication ---
         is_dup, original_id = await self._dedup.is_duplicate(alert)
         if is_dup:
@@ -190,6 +198,95 @@ class FusionEngine:
             alert=alert,
         )
 
+        fused = await self._score(fused)
+
+        # --- Step 3e: Attack-chain auto-grouping at fuse time (Phase C4) ---
+        # Form/extend the entity's attack chain so related alerts collapse into
+        # one ordered incident narrative as they arrive. Additive: a failure
+        # never blocks the alert.
+        if self._chain_grouper is not None:
+            try:
+                assignment = await self._chain_grouper.assign(alert)
+                if assignment is not None:
+                    fused.enrichments["attack_chain"] = assignment.to_dict()
+            except Exception as exc:
+                logger.warning("attack_chain_grouping_failed", error=str(exc))
+
+        top_promotion = await self._observe_risk(alert)
+
+        # --- Step 5: Correlation narrative ---
+        # Deterministic, Markdown-light prose composed from the values already
+        # on ``fused`` plus the RBA promotion (if any) and incident roll-up.
+        # The narrative is cached on the ``alerts`` row so the API and the
+        # InvestigationRail never have to round-trip an LLM to show "why".
+        # Failures here are never fatal — the API will recompute on first read
+        # via the same builder (vendored in ``services/api/app/_vendor/``).
+        render_narrative(fused, incident.alert_count, top_promotion)
+
+        logger.info(
+            "Alert fusion complete",
+            alert_id=str(alert.id),
+            decision=decision,
+            incident_id=str(incident.id),
+            incident_alert_count=incident.alert_count,
+            anomaly_score=fused.anomaly_score,
+            priority_score=fused.priority_score,
+            confidence=fused.confidence_label.value,
+            narrative_present=fused.narrative is not None,
+        )
+
+        return fused
+
+    async def process_unassigned(self, alert: RawAlert) -> FusedAlert:
+        """Prepare enrichments without reserving any Redis state or choosing an incident."""
+        fused = await self._score(FusedAlert(
+            id=alert.id, tenant_id=alert.tenant_id, alert=alert, fusion_decision=FusionDecision.NEW_ALERT,
+        ))
+        if self._chain_grouper is not None:
+            assignment = await self._chain_grouper.preview(alert)
+            if assignment is not None:
+                fused.enrichments["attack_chain"] = assignment.to_dict()
+        return fused
+
+    async def after_commit(self, fused: FusedAlert) -> None:
+        """Best-effort auxiliary indexes. Never change the frozen delivery."""
+        chain = fused.enrichments.get("attack_chain")
+        if self._chain_grouper is not None and chain:
+            try:
+                await self._chain_grouper.commit(fused.alert, chain["chain_id"])
+            except Exception as exc:  # noqa: BLE001 -- post-commit cache failures cannot undo a durable receipt
+                logger.warning("attack_chain_commit_failed", error_type=type(exc).__name__)
+        await self._observe_risk(fused.alert)
+
+    async def _observe_risk(self, alert: RawAlert) -> EntityRiskRecord | None:
+        # --- Step 4: Risk-Based Alerting (entity rollup) ---
+        # RBA accumulates points on the entities this alert touches and may
+        # promote one or more of them to an entity-incident. Failures here
+        # never block the alert pipeline — RBA is additive signal, not
+        # the primary correlation path.
+        top_promotion: EntityRiskRecord | None = None
+        if self._entity_risk is not None and self._entity_risk.enabled:
+            try:
+                promotions = await self._entity_risk.observe(alert)
+                if promotions:
+                    # Pick the highest-scoring promoted entity as the rail's
+                    # headline for the RBA call-out. Ties break on score then
+                    # entity_value for determinism (sorted is stable).
+                    top_promotion = max(
+                        promotions,
+                        key=lambda r: (r.score, r.entity_value),
+                    )
+                    logger.info(
+                        "rba_promotions",
+                        alert_id=str(alert.id),
+                        promoted=[f"{p.entity_type}:{p.entity_value}" for p in promotions],
+                    )
+            except Exception as exc:
+                logger.warning("rba_observation_failed", error=str(exc))
+        return top_promotion
+
+    async def _score(self, fused: FusedAlert) -> FusedAlert:
+        alert = fused.alert
         # --- Step 2.5: Fuse-time enrichment (Wave 1) ---
         # Populate fused.enrichments with TI / vuln matches BEFORE confidence +
         # vuln-boost read it, so the threat_intel factor and exploit-in-wild
@@ -236,67 +333,6 @@ class FusionEngine:
                 fused = apply_ueba_boost(fused, signal)
             except Exception as exc:
                 logger.warning("ueba_boost_failed", error=str(exc))
-
-        # --- Step 3e: Attack-chain auto-grouping at fuse time (Phase C4) ---
-        # Form/extend the entity's attack chain so related alerts collapse into
-        # one ordered incident narrative as they arrive. Additive: a failure
-        # never blocks the alert.
-        if self._chain_grouper is not None:
-            try:
-                assignment = await self._chain_grouper.assign(alert)
-                if assignment is not None:
-                    fused.enrichments["attack_chain"] = assignment.to_dict()
-            except Exception as exc:
-                logger.warning("attack_chain_grouping_failed", error=str(exc))
-
-        # --- Step 4: Risk-Based Alerting (entity rollup) ---
-        # RBA accumulates points on the entities this alert touches and may
-        # promote one or more of them to an entity-incident. Failures here
-        # never block the alert pipeline — RBA is additive signal, not
-        # the primary correlation path.
-        top_promotion: EntityRiskRecord | None = None
-        if self._entity_risk is not None and self._entity_risk.enabled:
-            try:
-                promotions = await self._entity_risk.observe(alert)
-                if promotions:
-                    # Pick the highest-scoring promoted entity as the rail's
-                    # headline for the RBA call-out. Ties break on score then
-                    # entity_value for determinism (sorted is stable).
-                    top_promotion = max(
-                        promotions,
-                        key=lambda r: (r.score, r.entity_value),
-                    )
-                    logger.info(
-                        "rba_promotions",
-                        alert_id=str(alert.id),
-                        promoted=[f"{p.entity_type}:{p.entity_value}" for p in promotions],
-                    )
-            except Exception as exc:
-                logger.warning("rba_observation_failed", error=str(exc))
-
-        # --- Step 5: Correlation narrative ---
-        # Deterministic, Markdown-light prose composed from the values already
-        # on ``fused`` plus the RBA promotion (if any) and incident roll-up.
-        # The narrative is cached on the ``alerts`` row so the API and the
-        # InvestigationRail never have to round-trip an LLM to show "why".
-        # Failures here are never fatal — the API will recompute on first read
-        # via the same builder (vendored in ``services/api/app/_vendor/``).
-        try:
-            fused.narrative = build_narrative(_to_narrative_inputs(fused, incident, top_promotion))
-        except Exception as exc:
-            logger.warning("narrative_build_failed", alert_id=str(alert.id), error=str(exc))
-
-        logger.info(
-            "Alert fusion complete",
-            alert_id=str(alert.id),
-            decision=decision,
-            incident_id=str(incident.id),
-            incident_alert_count=incident.alert_count,
-            anomaly_score=fused.anomaly_score,
-            priority_score=fused.priority_score,
-            confidence=fused.confidence_label.value,
-            narrative_present=fused.narrative is not None,
-        )
 
         return fused
 

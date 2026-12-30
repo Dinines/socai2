@@ -119,6 +119,9 @@ def source_members(context, ref, tool_payloads):
         return sorted(members & {d["alert_id"] for d in context.prior_results[path[2]].get("member_deliveries", [])})
     if len(path) > 1 and path[1] == "current_assessment":
         return sorted(members & {m["alert_id"] for m in context.assessment_members})
+    if len(path) == 4 and path[1:3] == ["asset_context", "model_items"]:
+        owners = tool_payloads[ref["id"]]["asset_context"]["model_alert_ids"][int(path[3])]
+        return sorted(members.intersection(owners))
     if len(path) > 2 and path[1] == "rows":
         payload = tool_payloads[ref["id"]]
         row = payload["rows"][int(path[2])]

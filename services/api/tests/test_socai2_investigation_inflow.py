@@ -171,3 +171,28 @@ def test_inflow_requires_unique_members_unambiguous_actor_and_material_pair(run)
         IncomingMember(alert_id=uuid4(), material_id=uuid4(), revision=None)
     with pytest.raises(ValidationError):
         IncomingMember(alert_id=uuid4(), material_id=None, revision=1)
+
+
+async def test_correcting_membership_pauses_only_real_references(run):
+    from app.socai2.investigation_memory import prepare_membership_correction
+    from app.socai2.investigation_memory_contracts import MembershipCorrection
+
+    await run.submit(run.question(0))
+    await run.submit(run.question(1))
+    whole, other = run.state.questions
+    await run.submit(answer(whole, support=[run.field()]))
+    prior = run.state.questions[0]
+    item = MembershipCorrection(
+        sequence=run.state.sequence + 1, actor_id=run.actor_id, recorded_at=datetime.now(UTC),
+        decision_id=uuid4(), alert_id=run.rows[0]["alert_id"], incident_id=uuid4(),
+        target_incident_id=uuid4(), reason="事件归属已变",
+    )
+    change = prepare_membership_correction(run.state, item)
+    assert change.affected_question_ids == [whole.question_id]
+    apply_change(run.state, MemoryChange.model_validate_json(change.model_dump_json()))
+    current, still = run.state.questions
+    assert still == other
+    assert current.applicability == "needs_review" and current.current_answer is None
+    assert current.previous_answer_sequences == [prior.current_answer.sequence]
+    assert current.paused_fields == prior.current_answer.support
+    assert not run.state.corrections and not run.state.material_revisions and not run.state.inflows

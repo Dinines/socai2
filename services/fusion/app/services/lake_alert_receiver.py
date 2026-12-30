@@ -18,8 +18,6 @@ from app.services import socai2_projection as projection
 from app.services.alert_sink import PersistOutcome
 from app.services.delivery_recovery import (
     DeliveryHold,
-    DeliveryRecovery,
-    make_snapshot,
     restore_snapshot,
 )
 from app.services.lake_alert_selection import SelectionPolicy, field, select_alert
@@ -167,21 +165,6 @@ class LakeAlertReceiver:
                 or sink.analysis_policy != policy.body["initial_analysis"]):
             raise ValueError("receiver_sink_policy_mismatch")
 
-    async def _fuse(self, alert):
-        dedup = self.engine._dedup
-        recovery = DeliveryRecovery(dedup._redis, self.policy.body["limits"]["recovery_ttl_seconds"],
-                                    max_bytes=self.sink.snapshot_max_bytes)
-        fused = await recovery.load(alert)
-        if fused is None:
-            duplicate, _ = await dedup.is_duplicate(alert)
-            if duplicate:
-                raise ReceiptHold("fusion_dedup_without_first_result")
-            fused = await recovery.remember(await self.engine.process(alert))
-        prior = lake_input(fused.alert)
-        if prior is None or prior["lake_ref"]["source_version"] != lake_input(alert)["lake_ref"]["source_version"]:
-            raise ReceiptHold("recovered_source_content_conflict")
-        return fused
-
     async def _read_receipt(self, conn, saved, alert, *, state):
         tenant, aid, mid = alert.tenant_id, saved["alert_id"], saved["material_id"]
         body = await conn.fetchrow("""SELECT a.id,m.raw_text,f.content_json,ia.incident_id
@@ -194,16 +177,16 @@ class LakeAlertReceiver:
         _, _, _, version = decode(body["raw_text"].encode())
         if version != saved["source_version"]:
             raise ReceiptHold("saved_receipt_content_conflict")
-        restore_snapshot(decoded(body["content_json"]), alert, max_bytes=self.sink.snapshot_max_bytes)
+        frozen = restore_snapshot(decoded(body["content_json"]), alert, max_bytes=self.sink.snapshot_max_bytes)
         tasks = []
-        for kind, subject_type, identity in (("alert_triage", "alert", aid), ("incident_diagnosis", "incident", body["incident_id"])):
+        for kind, subject_type, identity in (("alert_triage", "alert", aid), ("incident_diagnosis", "incident", frozen.incident_id)):
             task = await conn.fetchval("""SELECT id FROM socai2.analysis_tasks
                 WHERE tenant_id=$1 AND kind=$2 AND operation_key=$3 AND subject_id=$4""",
                 tenant, kind, initial_key(identity, subject_type), identity)
             tasks.append(str(task) if task else None)
         if tasks[0] is None:
             raise ReceiptHold("initial_alert_task_unproven")
-        return ReceiveResult(state, alert_id=str(aid), material_id=str(mid), incident_id=str(body["incident_id"]),
+        return ReceiveResult(state, alert_id=str(aid), material_id=str(mid), incident_id=str(frozen.incident_id),
                              initial_alert_task_id=tasks[0], initial_incident_task_id=tasks[1])
 
     async def lookup_receipt(self, row, *, decision=None):
@@ -244,34 +227,37 @@ class LakeAlertReceiver:
             if pool is None:
                 return ReceiveResult("failed", "receiver_database_unavailable")
             async with asyncio.timeout(self.policy.body["limits"]["receive_timeout_seconds"]):
-                async with pool.acquire() as conn, conn.transaction():
+                async with pool.acquire() as conn, conn.transaction(isolation="read_committed"):
                     if await conn.fetchval("SELECT current_database()") != self.policy.body["postgres_database"]:
                         raise ReceiptHold("receiver_database_mismatch")
                     await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", str(alert.tenant_id))
                     await conn.execute("SELECT set_config('lock_timeout',$1,true)", str(self.policy.body["limits"]["lock_timeout_seconds"])+"s")
-                    mid = projection.material_id(alert)
-                    inserted = await conn.fetchval("""INSERT INTO socai2.lake_alert_receipts
-                        (source_subject_id,tenant_id,source_event_id,source_namespace,lake_database,source_version,alert_id,material_id,lake_ref)
-                        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
-                        ON CONFLICT (source_subject_id) DO NOTHING RETURNING source_subject_id""",
-                        alert.source_alert_id, alert.tenant_id, lake["source_event_id"], lake["lake_ref"]["source_namespace"],
-                        lake["lake_database"], lake["lake_ref"]["source_version"], alert.id, mid, encoded(lake["lake_ref"]))
-                    saved = await conn.fetchrow("""SELECT * FROM socai2.lake_alert_receipts
-                        WHERE tenant_id=$1 AND source_subject_id=$2""", alert.tenant_id, alert.source_alert_id)
+                    # The single writer takes the receipt clock before it waits.
+                    # A global key collision below rolls the entire assignment back.
+                    outcome = await self.sink._write(conn, None, alert, None, lake_engine=self.engine)
+                    if outcome is PersistOutcome.INSERTED:
+                        saved = await conn.fetchrow("""INSERT INTO socai2.lake_alert_receipts
+                            (source_subject_id,tenant_id,source_event_id,source_namespace,lake_database,
+                             source_version,alert_id,material_id,lake_ref)
+                            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+                            ON CONFLICT (source_subject_id) DO NOTHING RETURNING *""",
+                            alert.source_alert_id, alert.tenant_id, lake["source_event_id"], lake["lake_ref"]["source_namespace"],
+                            lake["lake_database"], lake["lake_ref"]["source_version"], alert.id,
+                            projection.material_id(alert), encoded(lake["lake_ref"]))
+                    else:
+                        saved = await conn.fetchrow("""SELECT * FROM socai2.lake_alert_receipts
+                            WHERE tenant_id=$1 AND source_subject_id=$2""", alert.tenant_id, alert.source_alert_id)
                     if saved is None or any(saved[k] != v for k,v in {
                             "source_event_id": lake["source_event_id"], "source_namespace": lake["lake_ref"]["source_namespace"],
                             "lake_database": lake["lake_database"], "alert_id": alert.id}.items()):
                         raise ReceiptHold("global_source_identity_scope_conflict")
+
                     if saved["source_version"] != lake["lake_ref"]["source_version"]:
-                        raise ReceiptHold("immutable_source_content_conflict")
-                    if inserted is not None:
-                        if await conn.fetchval("SELECT 1 FROM socai2.alerts WHERE tenant_id=$1 AND id=$2", alert.tenant_id, alert.id):
-                            raise ReceiptHold("existing_alert_without_lake_receipt")
-                        fused = await self._fuse(alert)
-                        snapshot = make_snapshot(fused, max_bytes=self.sink.snapshot_max_bytes)
-                        if await self.sink._write(conn, fused, alert, snapshot) is not PersistOutcome.INSERTED:
-                            raise ReceiptHold("first_lake_receipt_not_inserted")
-                    result = await self._read_receipt(conn, saved, alert, state="created" if inserted else "duplicate")
+                        # Raising here would also roll back the conflict record.
+                        result = ReceiveResult("held", "immutable_source_content_conflict")
+                    else:
+                        state = "created" if outcome is PersistOutcome.INSERTED else "duplicate"
+                        result = await self._read_receipt(conn, saved, alert, state=state)
                     committing = True
             return result
         except ReceiptHold as exc:

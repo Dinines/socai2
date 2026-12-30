@@ -150,3 +150,39 @@ def test_gateway_bypass_keeps_three_rejections_and_signed_siblings(request_case)
         assert json.loads(text) == unit["value"]
         assert hashlib.sha256(text.encode()).hexdigest() == unit["value_sha256"]
     assert json.loads(raw) == answer
+
+
+def test_single_sentence_option_only_narrows_streamed_statement_text(request_case, monkeypatch):
+    from dataclasses import replace
+
+    from app.socai2 import runtime_policy
+
+    request, context, comparison = request_case
+    fmt = final_format(request, context, comparison)
+    original = deepcopy(fmt)
+    gateway = SimpleNamespace(model="offline", provider="chat_completions", schema_profile="standard")
+    policy = runtime_policy.active_policy()
+
+    def submit(stream):
+        return reasoning_body(gateway, "C6", request["messages"], fmt, stream=stream)["response_format"]
+
+    assert submit(True) == original
+    selected = replace(policy.model, schema_profile="standard", incident_max_structure_whitespace=None,
+                       c6_stream_single_sentence=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime_policy, "active_policy", lambda: replace(policy, model=selected))
+        constrained = submit(True)
+        assert fmt == original == submit(False)
+    schema = constrained["json_schema"]["schema"]
+    Draft202012Validator.check_schema(schema)
+    defs = schema["$defs"]
+    for key in ("C6Supported", "C6PendingQuestion", "C6PendingConclusion"):
+        validator = Draft202012Validator(defs[key]["properties"]["text"])
+        assert validator.is_valid("“版本 1.2，地址 192.0.2.1，目标 service.example.test。”")
+        assert validator.is_valid("还需核对授权")
+        assert not validator.is_valid("尚无授权材料。需要补查。")
+        assert not validator.is_valid("情况待核\n请核实。")
+        assert not validator.is_valid("是否授权？未证实。")
+        assert not validator.is_valid("文" * 1201)
+        defs[key]["properties"]["text"] = original["json_schema"]["schema"]["$defs"][key]["properties"]["text"]
+    assert constrained == original

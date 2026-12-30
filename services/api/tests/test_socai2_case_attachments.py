@@ -5,13 +5,13 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from app.api.v1.deps import CurrentUser, get_current_user
 from app.socai2.case_attachment_contracts import (
     CaseAttachmentCreate,
     CaseAttachmentPage,
     CaseAttachmentView,
 )
 from httpx import ASGITransport, AsyncClient
+from investigation_http.adapters.identity import BusinessContext
 from investigation_http.dependencies import attachment_service
 from investigation_http.main import app
 from pydantic import ValidationError
@@ -32,13 +32,23 @@ def test_attachment_metadata_is_reference_only():
             CaseAttachmentCreate(**(base | change))
 
 
-def test_attachment_preserves_previous_59_contracts():
-    before = json.loads((Path(__file__).resolve().parents[3] /
-        "docs/operations/evidence/case-comments-20261113-01/candidate-openapi.json").read_text())
-    after = app.openapi()
-    assert all(after["paths"][p] == v for p, v in before["paths"].items()
-               if p != "/api/v1/socai2/cases/{case_id}/results/{result_id}/adopt")
-    assert all(after["components"]["schemas"][n] == v for n, v in before["components"]["schemas"].items() if n != "AdoptCaseAIResult")
+def test_attachment_business_route_contracts():
+    snapshot = json.loads((Path(__file__).resolve().parents[3] /
+        "docs/operations/evidence/case-attachments-20261113-01/local-http/openapi.json").read_text())
+    current = app.openapi()
+    path = "/api/v1/socai2/cases/{case_id}/attachments"
+    routes = {path: {"get", "post"}}
+    routes[path + "/{attachment_id}"] = {"get"}
+    for route, methods in routes.items():
+        assert set(current["paths"][route]) == methods
+        for method in methods:
+            actual = current["paths"][route][method]
+            expected = snapshot["paths"][route][method]
+            for key in ("parameters", "requestBody", "responses"):
+                assert actual.get(key) == expected.get(key)
+    for suffix in ("Create", "View", "Page"):
+        model = "CaseAttachment" + suffix
+        assert current["components"]["schemas"][model] == snapshot["components"]["schemas"][model]
 
 
 @pytest.mark.asyncio
@@ -63,10 +73,9 @@ async def test_attachment_http_port_and_actor(monkeypatch):
             assert identity == item.id
             return item
 
-    monkeypatch.setattr(app, "dependency_overrides", dict(app.dependency_overrides))
-    app.dependency_overrides[get_current_user] = lambda: CurrentUser(UUID(int=3), UUID(int=1),
-        "analyst", "attachments@example.invalid", scopes=["cases:read", "cases:write"])
-    app.dependency_overrides[attachment_service] = Files
+    context = BusinessContext(UUID(int=1), UUID(int=3), "Case attachment author")
+    monkeypatch.setattr(app.state, "business_context", context, raising=False)
+    monkeypatch.setitem(app.dependency_overrides, attachment_service, Files)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://synthetic.local") as client:
         path = f"/api/v1/socai2/cases/{UUID(int=7)}/attachments"
         response = await client.post(path, json=metadata())

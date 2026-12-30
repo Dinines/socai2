@@ -79,6 +79,23 @@ class TestProductionProjection(unittest.IsolatedAsyncioTestCase):
             await sync_subject(conn, sink, self.tenant, self.alert, False, expected_incident=UUID(int=1), source_prefetch=self.config["source_prefetch"])
         sink._write.assert_not_awaited()
 
+    async def test_native_incident_precedes_upstream_and_upstream_selects_only_explicit_members(self):
+        from app.services.alert_sink import PersistOutcome
+
+        async def cursor(*args, **kwargs):
+            yield self.row
+
+        native = UUID(int=3)
+        scopes = {}
+        sink = SimpleNamespace(_write=AsyncMock(return_value=PersistOutcome.INSERTED))
+        conn = SimpleNamespace(cursor=cursor, fetchval=AsyncMock(side_effect=[True, False, None]))
+        for uid in (native, self.incident):
+            await sync_subject(conn, sink, self.tenant, uid, True, source_prefetch=self.config["source_prefetch"],
+                               incident_scopes=scopes)
+        self.assertEqual(scopes, {str(native): {"kind": "native"},
+            str(self.incident): {"kind": "upstream", "alert_ids": [str(self.alert)]}})
+        sink._write.assert_awaited_once()
+
     async def test_activate_fixes_start_and_never_advances_existing_offset(self):
         consumer = MagicMock(commit=AsyncMock())
         pos = {"0": {"begin": 0, "end": 4, "committed": None}}

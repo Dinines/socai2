@@ -225,6 +225,10 @@ def collect(site, original, *, expected_site=None):
         )
     }
     dispatch = read_json(site, "config/dispatcher.json")
+    if "response_advice_policy_file" in dispatch:
+        same("http.SOCAI2_RESPONSE_ADVICE_POLICY_FILE",
+             env["http"].get("SOCAI2_RESPONSE_ADVICE_POLICY_FILE"),
+             dispatch["response_advice_policy_file"])
     require(
         isinstance(dispatch["database_connect_args"], dict),
         "dispatcher.database_connect_args",

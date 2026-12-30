@@ -14,13 +14,19 @@ __all__ = [
     "attachment_service",
     "case_investigation_history_service",
     "case_service",
+    "clue_service",
+    "risk_service",
+    "joint_service",
     "comment_service",
     "exploration_service",
     "export_service",
     "grouping_service",
+    "statistics_service",
+    "membership_service",
     "page_service",
     "require_case_enabled",
     "require_permission",
+    "response_advice_service",
     "story_service",
     "subject_service",
     "task_service",
@@ -78,6 +84,10 @@ def export_service():
     return provide(services.exports)
 
 
+def statistics_service():
+    return provide(services.statistics)
+
+
 def grouping_service():
     return provide(services.grouping)
 
@@ -115,6 +125,13 @@ def run_directory_service():
         raise record_error("service_unavailable", 503) from exc
 
 
+def response_advice_service():
+    try:
+        return services.response_advice()
+    except StoreError as exc:
+        raise record_error("service_unavailable", 503) from exc
+
+
 def analysis_task_service():
     try:
         return services.analysis_tasks()
@@ -125,5 +142,30 @@ def analysis_task_service():
 def analysis_submission_service():
     try:
         return services.analysis_submissions()
+    except StoreError as exc:
+        raise record_error("service_unavailable", 503) from exc
+
+
+def membership_service(request: Request):
+    return provide(services.membership, request.method)
+
+
+def clue_service():
+    try:
+        return services.clues()
+    except StoreError as exc:
+        raise record_error("service_unavailable", 503) from exc
+
+
+def risk_service():
+    try:
+        return services.risks()
+    except StoreError as exc:
+        raise record_error("service_unavailable", 503) from exc
+
+
+def joint_service(request: Request):
+    try:
+        return services.joint(request.method)
     except StoreError as exc:
         raise record_error("service_unavailable", 503) from exc

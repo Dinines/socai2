@@ -49,14 +49,21 @@ def window(context, alert_ids, policy):
     return min(times) - timedelta(seconds=policy.before_seconds), max(times) + timedelta(seconds=policy.after_seconds)
 
 
+def pending_scope(context):
+    return sorted(aid for aid, item in context.alerts.items()
+                  if (getattr(item, "membership", None) or {}).get("query_scope_pending"))
+
+
 def prepare(context, policy, limits):
     start, end = window(context, context.alerts, policy)
     missing = sorted(aid for aid, item in context.alerts.items() if event_time(item.alert) is None)
     scope = context.scope.model_copy(update={"window_start": start, "window_end": end})
+    pending = pending_scope(context)
     return context.model_copy(update={
         "scope": scope,
         "questions": [question.model_copy(update={"scope": scope}) for question in context.questions],
         "query_preparation": {**policy.snapshot(),
+            **({"query_scope_pending_alert_ids": pending} if pending else {}),
             "effective_max_rows_per_query": min(policy.max_rows_per_query, limits.max_rows_per_query or 0),
             "missing_time_alert_ids": missing},
         "omissions": [*context.omissions, *(Omission(section="log_query", source_id=UUID(aid),

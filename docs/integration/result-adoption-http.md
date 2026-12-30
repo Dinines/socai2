@@ -8,6 +8,8 @@
 
 `POST /cases/{case_id}/assessments` 仅接收 `operation_key, expected_assessment_id, expected_scope_revision, human_verdict, conclusion, reason`。前版与范围来自同一次案件详情读取。判定沿用整案枚举，正文和理由需有非空白内容。服务端生成作者和时间。成功按回执的 `previous_assessment_id, assessment_id, assessment_revision` 读回前后版本。仅需说明时使用原回应入口。
 
+安装 155 并同步服务、平台合同后，在办案件从未保存判断时可直接由人工填写首版。必须先成功读取本案最新详情，确认 `current_assessment_id` 为空，提交时保留 `expected_assessment_id` 键并显式传 `null`。成功后 `previous_assessment_id` 为空。若已有判断或收到版本冲突，重读再确认。不能把读取失败当成尚无判断。人工版不补建模型结果。
+
 案件详情的 `current_assessment.value` 和历史 `items[]` 返回 `human_verdict, previous_assessment_id`。独立判断用 `origin=human`，`business_verdict` 仍只指唯一已采用模型结果的判定。沿前版 ID 找原模型正文、结果和原轮，旧记录缺项保持空。后续调查沿调查历史查新结果及其限制，当前人工判断保持不变。选择模型结果时仍须按下列步骤预览和明确采用。
 
 ## 调用顺序

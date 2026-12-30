@@ -290,6 +290,53 @@
         "title": "CandidateFeedbackCheck",
         "type": "object"
       },
+      "CandidateKnowledgeRef": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "event_time": {
+            "title": "Event Time",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item_id",
+          "alias",
+          "event_time",
+          "triage",
+          "feedback"
+        ],
+        "title": "CandidateKnowledgeRef",
+        "type": "object"
+      },
       "CandidateMemberCheck": {
         "additionalProperties": false,
         "properties": {
@@ -354,6 +401,13 @@
               "type": "string"
             },
             "title": "Gaps",
+            "type": "array"
+          },
+          "knowledge_refs": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateKnowledgeRef"
+            },
+            "title": "Knowledge Refs",
             "type": "array"
           },
           "next_step": {
@@ -551,6 +605,14 @@
             "title": "Expected Version",
             "type": "integer"
           },
+          "knowledge_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Knowledge Item Ids",
+            "type": "array"
+          },
           "operation_key": {
             "format": "uuid",
             "title": "Operation Key",
@@ -575,6 +637,48 @@
           "checks"
         ],
         "title": "ConfirmBody",
+        "type": "object"
+      },
+      "ConfirmReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "adopted_knowledge_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Adopted Knowledge Item Ids",
+            "type": "array"
+          },
+          "case_id": {
+            "format": "uuid",
+            "title": "Case Id",
+            "type": "string"
+          },
+          "operation_key": {
+            "format": "uuid",
+            "title": "Operation Key",
+            "type": "string"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "question_id",
+          "operation_key",
+          "sequence",
+          "adopted_knowledge_item_ids"
+        ],
+        "title": "ConfirmReceipt",
         "type": "object"
       },
       "EvidenceRef": {
@@ -638,6 +742,146 @@
           "role"
         ],
         "title": "EvidenceRef",
+        "type": "object"
+      },
+      "FeedbackChange": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "changed",
+              "withdrawn"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "previous_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Revision Id"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "task_revision_id": {
+            "format": "uuid",
+            "title": "Task Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "previous_revision_id",
+          "task_revision_id",
+          "change"
+        ],
+        "title": "FeedbackChange",
+        "type": "object"
+      },
+      "FeedbackReview": {
+        "additionalProperties": false,
+        "description": "Coverage of a human statement, independent of agreement or adoption.",
+        "properties": {
+          "answer_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Sequence"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "checked_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Revision Id"
+          },
+          "reason": {
+            "enum": [
+              "checked",
+              "unchanged",
+              "candidate_checked",
+              "added",
+              "changed",
+              "withdrawn",
+              "withdrawal_checked",
+              "outside_scope",
+              "awaiting_feedback"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "task_revision_id": {
+            "format": "uuid",
+            "title": "Task Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "task_revision_id",
+          "revision",
+          "checked",
+          "reason",
+          "checked_revision_id",
+          "answer_sequence"
+        ],
+        "title": "FeedbackReview",
+        "type": "object"
+      },
+      "FieldRef": {
+        "additionalProperties": false,
+        "properties": {
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 2000,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "path"
+        ],
+        "title": "FieldRef",
         "type": "object"
       },
       "InvestigateBody": {
@@ -713,6 +957,25 @@
           "reason"
         ],
         "title": "InvestigationQuery",
+        "type": "object"
+      },
+      "KnowledgeAssessment": {
+        "additionalProperties": false,
+        "properties": {
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "rationale"
+        ],
+        "title": "KnowledgeAssessment",
         "type": "object"
       },
       "OpenBody": {
@@ -893,6 +1156,13 @@
             "title": "Candidates",
             "type": "array"
           },
+          "feedback_reviews": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackReview"
+            },
+            "title": "Feedback Reviews",
+            "type": "array"
+          },
           "investigate_reason": {
             "anyOf": [
               {
@@ -925,6 +1195,16 @@
             "format": "uuid",
             "title": "Question Id",
             "type": "string"
+          },
+          "recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecheckWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "minimum": 1.0,
@@ -1120,6 +1400,147 @@
           "stop_reason"
         ],
         "title": "QuestionInvestigation",
+        "type": "object"
+      },
+      "RecheckBody": {
+        "additionalProperties": false,
+        "properties": {
+          "basis_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Basis Digest",
+            "type": "string"
+          },
+          "expected_scope_revision": {
+            "minimum": 0.0,
+            "title": "Expected Scope Revision",
+            "type": "integer"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "operation_key": {
+            "format": "uuid",
+            "title": "Operation Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_key",
+          "expected_version",
+          "expected_scope_revision",
+          "basis_digest"
+        ],
+        "title": "RecheckBody",
+        "type": "object"
+      },
+      "RecheckWork": {
+        "additionalProperties": false,
+        "properties": {
+          "answer_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Sequence"
+          },
+          "answered_sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered Sequence"
+          },
+          "basis_digest": {
+            "title": "Basis Digest",
+            "type": "string"
+          },
+          "feedback": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackChange"
+            },
+            "title": "Feedback",
+            "type": "array"
+          },
+          "materials": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Materials",
+            "type": "object"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "question_version": {
+            "minimum": 1.0,
+            "title": "Question Version",
+            "type": "integer"
+          },
+          "scope_revision": {
+            "minimum": 0.0,
+            "title": "Scope Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "accepted",
+              "answered",
+              "stale"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Id"
+          }
+        },
+        "required": [
+          "work_id",
+          "question_id",
+          "question_version",
+          "scope_revision",
+          "answer_sequence",
+          "basis_digest",
+          "materials",
+          "feedback",
+          "state"
+        ],
+        "title": "RecheckWork",
         "type": "object"
       },
       "RecordError": {
@@ -1381,6 +1802,117 @@
           "questions"
         ],
         "title": "WarRoomActions",
+        "type": "object"
+      },
+      "WriteAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "alternatives": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "answer": {
+            "pattern": "\\S",
+            "title": "Answer",
+            "type": "string"
+          },
+          "change_reason": {
+            "pattern": "\\S",
+            "title": "Change Reason",
+            "type": "string"
+          },
+          "counter": {
+            "items": {
+              "$ref": "#/components/schemas/FieldRef"
+            },
+            "title": "Counter",
+            "type": "array"
+          },
+          "disputed": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Disputed",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "gaps": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "operation_key": {
+            "format": "uuid",
+            "title": "Operation Key",
+            "type": "string"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "support": {
+            "items": {
+              "$ref": "#/components/schemas/FieldRef"
+            },
+            "title": "Support",
+            "type": "array"
+          },
+          "verdict": {
+            "enum": [
+              "supported",
+              "refuted",
+              "unresolved"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "verdict",
+          "answer",
+          "change_reason",
+          "gaps",
+          "next_step",
+          "operation_key",
+          "expected_version",
+          "support",
+          "counter"
+        ],
+        "title": "WriteAnswer",
         "type": "object"
       }
     }
@@ -1705,7 +2237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionReceipt"
+                  "$ref": "#/components/schemas/ConfirmReceipt"
                 }
               }
             },
@@ -1863,6 +2395,319 @@
           }
         },
         "summary": "受理本案原题调查，返回原任务查询地址",
+        "tags": [
+          "socai2-cases"
+        ]
+      }
+    },
+    "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/rechecks": {
+      "post": {
+        "operationId": "accept_recheck_api_v1_socai2_cases__case_id__war_room_questions__question_id__rechecks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecheckWork"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "案件、原题或办理人不可用"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "操作键冲突、案件已结、选项或版本已变化"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Accept Recheck Api V1 Socai2 Cases  Case Id  War Room Questions  Question Id  Rechecks Post"
+                }
+              }
+            },
+            "description": "请求或逐项核查不符合要求"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "服务或人员配置不可用，提交结果未知时先回读"
+          }
+        },
+        "summary": "按当前依据受理原题复核",
+        "tags": [
+          "socai2-cases"
+        ]
+      }
+    },
+    "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/rechecks/{work_id}": {
+      "get": {
+        "operationId": "read_recheck_api_v1_socai2_cases__case_id__war_room_questions__question_id__rechecks__work_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Work Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecheckWork"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "案件、原题或办理人不可用"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "操作键冲突、案件已结、选项或版本已变化"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Read Recheck Api V1 Socai2 Cases  Case Id  War Room Questions  Question Id  Rechecks  Work Id  Get"
+                }
+              }
+            },
+            "description": "请求或逐项核查不符合要求"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "服务或人员配置不可用，提交结果未知时先回读"
+          }
+        },
+        "summary": "查看原题复核依据和工作进度",
+        "tags": [
+          "socai2-cases"
+        ]
+      }
+    },
+    "/api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/rechecks/{work_id}/answer": {
+      "post": {
+        "operationId": "answer_recheck_api_v1_socai2_cases__case_id__war_room_questions__question_id__rechecks__work_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Work Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecheckWork"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "案件、原题或办理人不可用"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "操作键冲突、案件已结、选项或版本已变化"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Answer Recheck Api V1 Socai2 Cases  Case Id  War Room Questions  Question Id  Rechecks  Work Id  Answer Post"
+                }
+              }
+            },
+            "description": "请求或逐项核查不符合要求"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            },
+            "description": "服务或人员配置不可用，提交结果未知时先回读"
+          }
+        },
+        "summary": "保存原题复核答复和已核依据",
         "tags": [
           "socai2-cases"
         ]

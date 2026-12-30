@@ -21,7 +21,7 @@ from app.socai2.investigation_activity_store import (
     save_activity,
 )
 from app.socai2.stage_results import artifact
-from sqlalchemy import URL, insert, select, update
+from sqlalchemy import URL, insert, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_socai2_activity_snapshot import POLICY, observation
 
@@ -30,6 +30,11 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.skipif(not _PROFILE, reason="isolated PostgreSQL required"),
 ]
+
+
+async def _tenant_store(db, tenant):
+    await db.execute(text("SELECT set_config('app.current_tenant_id', :tenant, true)"), {"tenant": str(tenant)})
+    return BaselineStore(db, tenant)
 
 
 async def _add(store, model, **values):
@@ -165,7 +170,7 @@ async def _subjects(store, source):
 async def test_full_incident_and_allocated_case_versions_on_isolated_postgresql(engine):
     tenant, source = uuid4(), observation()
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         now = await store.now()
         incident, case = await _subjects(store, source)
         assert (await capture_activity(store, "case", case, POLICY))["members"] == {}
@@ -182,7 +187,7 @@ async def test_full_incident_and_allocated_case_versions_on_isolated_postgresql(
         assert await save_activity(store, first, now=now) == first_id
 
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         saved = await read_activity(store, "incident", incident)
         assert saved["artifact_id"] == str(first_id) and saved["sequence"] == 1
         assert {k: saved[k] for k in first} == first
@@ -228,7 +233,7 @@ async def test_full_incident_and_allocated_case_versions_on_isolated_postgresql(
         revised_id = await save_activity(store, revised_case, now=now)
 
     async with engine.connect() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         latest = await read_activity(store, "incident", incident)
         assert latest["artifact_id"] == str(updated_id) and latest[
             "previous_artifact_id"
@@ -278,7 +283,7 @@ async def test_fusion_clock_revision_moves_fills_and_withdraws_on_both_subjects(
     # A stale OCSF clock cannot stand in for the versioned RawAlert clock.
     source["ocsf_json"]["time"] = int(original.timestamp() * 1000)
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         now = await store.now()
         incident, case = await _subjects(store, source)
         alert, _ = await _member(store, incident, source, case)
@@ -301,7 +306,7 @@ async def test_fusion_clock_revision_moves_fills_and_withdraws_on_both_subjects(
                 snapshot = await capture_activity(store, kind, subject, POLICY)
                 receipts[kind].append(await save_activity(store, snapshot, now=now))
     async with engine.connect() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         for kind, subject in subjects:
             first, moved, withdrawn = [
                 await read_activity(store, kind, subject, identity)
@@ -345,7 +350,7 @@ async def test_frozen_c1_never_takes_a_later_member_material_or_filled_gap(
     source["source_version"] = FUSION_MATERIAL
     source["raw_json"] = {"event_time": source["event_time"].isoformat()}
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         incident, case = await _subjects(store, source)
         alert, original = await _member(store, incident, source, case)
         gap, _ = await _member(
@@ -360,7 +365,7 @@ async def test_frozen_c1_never_takes_a_later_member_material_or_filled_gap(
             store, "case", case, POLICY, case_context=context
         )
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         moved = source["event_time"] + timedelta(seconds=POLICY.window_seconds)
         replacement = await _material(
             store, alert, dict(source, raw_json={"event_time": moved.isoformat()}), 2
@@ -372,7 +377,7 @@ async def test_frozen_c1_never_takes_a_later_member_material_or_filled_gap(
             update(c).where(*store.where(c, c.c.id == case)).values(scope_revision=2)
         )
     async with engine.begin() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         frozen = await capture_activity(
             store, "case", case, POLICY, case_context=context
         )
@@ -393,7 +398,7 @@ async def test_frozen_c1_never_takes_a_later_member_material_or_filled_gap(
             await capture_activity(store, "case", uuid4(), POLICY, case_context=context)
         locator = await save_activity(store, frozen, now=await store.now())
     async with engine.connect() as db:
-        store = BaselineStore(db, tenant)
+        store = await _tenant_store(db, tenant)
         restored = await read_activity(store, "case", case, locator)
         assert restored["members"] == frozen["members"]
         assert (

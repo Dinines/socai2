@@ -120,7 +120,8 @@ class BaselineDelivery(ModelSteps):
     async def final_inputs(self, store, run):
         """Read the same closed C4 routing and actual C3 output for both paths."""
         case_id, run_id = run["case_id"], run["id"]
-        context = await store.read_context(case_id, run_id)
+        from .case_history_memory import current_references
+        context = await current_references(store, await store.read_context(case_id, run_id))
         from .case_model_boundary import selected_profile
         selected_profile(context)
         steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)))).mappings().all()
@@ -311,8 +312,15 @@ class BaselineDelivery(ModelSteps):
                 "input_artifact_ids": prepared["input_artifact_ids"], "domain_artifact_ids": domains,
                 "execution": execution, "limitations": limits + ["structure_scope_checked_citations_recorded_not_truth_proven"],
                 "captured_at": now.isoformat()}
+            if result_id and pub.terminal_state == "completed":
+                from . import case_attack_store as chains
+                original = await chains.optional(store, chains.publish, run, result_id, pub.graph_artifact_id, current)
+                if original:
+                    report["attack_chain"] = chains.report_reference(original)
+                    refs = [*refs, reference("artifact", original.version_id, "execution_receipt")]
             detail_id = await self.save(store, run, stage_id, report, "source_snapshot", refs)
             report_core = {"schema_version": contract.SCHEMA, "result_id": str(result_id) if result_id else None,
+                **({"attack_chain": report["attack_chain"]} if "attack_chain" in report else {}),
                 "citation_review": report["citation_review"],
                 "program_facts": report["program_facts"],
                 **{k: report["result"][k] for k in ("title", "conclusion", "business_verdict", "closing_note", "findings", "questions",
@@ -331,7 +339,7 @@ class BaselineDelivery(ModelSteps):
             # step commit together. Failure cannot publish a different report.
             outcome = ({"run_id": str(run_id), "result_id": None,
                 "adoption": {"state": "not_eligible", "reason": "unknown_call_present"}} if uncertain
-                else await store.publish(case_id, run_id, pub, result_id=result_id))
+                else await store.publish(case_id, run_id, pub, result_id=result_id, chain_prepared=True))
             from .subject_risk_opinions import apply_saved
             await apply_saved(store, run)
             summary = {"schema_version": contract.SCHEMA, "type": "delivery_receipt", "run_id": str(run_id),
@@ -347,6 +355,10 @@ class BaselineDelivery(ModelSteps):
             await store.save_input_artifact(case_id, run_id, summary_id, summary, kind="source_snapshot",
                 schema=contract.SCHEMA, captured_at=now, refs=[reference("artifact", report_id, "execution_receipt")],
                 actor_id=run["requested_by"], step_id=stage_id)
+            # signed_conclusion needs the C6 receipt above, including its outcome.
+            adopted = outcome["adoption"]
+            if self.service.on_case_adopted and adopted["state"] == "adopted":
+                await self.service.on_case_adopted(store, case_id, UUID(adopted["assessment_id"]))
         return summary
 
     async def save_markdown(self, store, run, step_id, text, report_id, detail_id):

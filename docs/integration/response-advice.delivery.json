@@ -1,0 +1,1392 @@
+{
+  "$defs": {
+    "AdviceItem": {
+      "additionalProperties": false,
+      "properties": {
+        "action_type": {
+          "enum": [
+            "verify_activity",
+            "inspect_asset",
+            "collect_evidence",
+            "scan_endpoint",
+            "isolate_endpoint",
+            "terminate_process",
+            "quarantine_file",
+            "block_indicator",
+            "restrict_network_access",
+            "lock_account",
+            "disable_account",
+            "reset_credentials",
+            "revoke_session",
+            "require_mfa",
+            "remediate_vulnerability",
+            "remediate_configuration",
+            "notify_owner",
+            "create_ticket",
+            "monitor_activity",
+            "no_intervention"
+          ],
+          "title": "Action Type",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "urgent",
+            "high",
+            "normal",
+            "low"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "risk_level": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical",
+            "unknown"
+          ],
+          "title": "Risk Level",
+          "type": "string"
+        },
+        "instruction": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Instruction",
+          "type": "string"
+        },
+        "timing": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Timing",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        },
+        "preconditions": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "business_impact": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Business Impact",
+          "type": "string"
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Limitations",
+          "type": "array"
+        },
+        "verification": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Verification",
+          "type": "string"
+        },
+        "escalation_condition": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Escalation Condition"
+        },
+        "observation_minutes": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Observation Minutes"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "category": {
+          "enum": [
+            "investigation",
+            "endpoint",
+            "network",
+            "identity",
+            "remediation",
+            "coordination",
+            "observation"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "intent": {
+          "enum": [
+            "verify",
+            "monitor",
+            "contain",
+            "remediate",
+            "coordinate",
+            "no_intervention"
+          ],
+          "title": "Intent",
+          "type": "string"
+        },
+        "target_type": {
+          "enum": [
+            "alert",
+            "incident",
+            "case",
+            "observation",
+            "asset",
+            "endpoint",
+            "process",
+            "file",
+            "ip",
+            "domain",
+            "url",
+            "network_flow",
+            "account",
+            "vulnerability",
+            "configuration"
+          ],
+          "title": "Target Type",
+          "type": "string"
+        },
+        "target_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target Ref",
+          "type": "string"
+        },
+        "member_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Member Refs",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "knowledge_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Knowledge Refs",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "playbook_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Playbook Refs",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "action_type",
+        "priority",
+        "risk_level",
+        "instruction",
+        "timing",
+        "reason",
+        "preconditions",
+        "business_impact",
+        "limitations",
+        "verification",
+        "escalation_condition",
+        "observation_minutes",
+        "id",
+        "sequence",
+        "category",
+        "intent",
+        "target_type",
+        "target_ref",
+        "member_refs",
+        "evidence_refs",
+        "knowledge_refs",
+        "playbook_refs"
+      ],
+      "title": "AdviceItem",
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "verify_activity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "investigation"
+              },
+              "intent": {
+                "const": "verify"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "inspect_asset"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "investigation"
+              },
+              "intent": {
+                "const": "verify"
+              },
+              "target_type": {
+                "enum": [
+                  "asset",
+                  "endpoint"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "collect_evidence"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "investigation"
+              },
+              "intent": {
+                "const": "verify"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation",
+                  "asset",
+                  "endpoint",
+                  "process",
+                  "file",
+                  "ip",
+                  "domain",
+                  "url",
+                  "network_flow",
+                  "account",
+                  "vulnerability",
+                  "configuration"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "scan_endpoint"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "investigation"
+              },
+              "intent": {
+                "const": "verify"
+              },
+              "target_type": {
+                "enum": [
+                  "endpoint"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "isolate_endpoint"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "endpoint"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "endpoint"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "terminate_process"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "endpoint"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "process"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "quarantine_file"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "endpoint"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "file"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "block_indicator"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "network"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "ip",
+                  "domain",
+                  "url"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "restrict_network_access"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "network"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "network_flow"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "lock_account"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "identity"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "account"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "disable_account"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "identity"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "account"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "reset_credentials"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "identity"
+              },
+              "intent": {
+                "const": "remediate"
+              },
+              "target_type": {
+                "enum": [
+                  "account"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "revoke_session"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "identity"
+              },
+              "intent": {
+                "const": "contain"
+              },
+              "target_type": {
+                "enum": [
+                  "account"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "require_mfa"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "identity"
+              },
+              "intent": {
+                "const": "remediate"
+              },
+              "target_type": {
+                "enum": [
+                  "account"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "remediate_vulnerability"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "remediation"
+              },
+              "intent": {
+                "const": "remediate"
+              },
+              "target_type": {
+                "enum": [
+                  "vulnerability"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "remediate_configuration"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "remediation"
+              },
+              "intent": {
+                "const": "remediate"
+              },
+              "target_type": {
+                "enum": [
+                  "configuration"
+                ]
+              },
+              "preconditions": {
+                "minItems": 1
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "notify_owner"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "coordination"
+              },
+              "intent": {
+                "const": "coordinate"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation",
+                  "asset",
+                  "endpoint",
+                  "process",
+                  "file",
+                  "ip",
+                  "domain",
+                  "url",
+                  "network_flow",
+                  "account",
+                  "vulnerability",
+                  "configuration"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "create_ticket"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "coordination"
+              },
+              "intent": {
+                "const": "coordinate"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation",
+                  "asset",
+                  "endpoint",
+                  "process",
+                  "file",
+                  "ip",
+                  "domain",
+                  "url",
+                  "network_flow",
+                  "account",
+                  "vulnerability",
+                  "configuration"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "monitor_activity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "observation"
+              },
+              "intent": {
+                "const": "monitor"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation",
+                  "asset",
+                  "endpoint",
+                  "process",
+                  "file",
+                  "ip",
+                  "domain",
+                  "url",
+                  "network_flow",
+                  "account",
+                  "vulnerability",
+                  "configuration"
+                ]
+              },
+              "observation_minutes": {
+                "type": "integer"
+              },
+              "escalation_condition": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action_type": {
+                "const": "no_intervention"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "category": {
+                "const": "observation"
+              },
+              "intent": {
+                "const": "no_intervention"
+              },
+              "target_type": {
+                "enum": [
+                  "alert",
+                  "incident",
+                  "case",
+                  "observation",
+                  "asset",
+                  "endpoint",
+                  "process",
+                  "file",
+                  "ip",
+                  "domain",
+                  "url",
+                  "network_flow",
+                  "account",
+                  "vulnerability",
+                  "configuration"
+                ]
+              },
+              "observation_minutes": {
+                "type": "null"
+              },
+              "escalation_condition": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "subject_type": {
+      "enum": [
+        "alert",
+        "incident",
+        "case"
+      ],
+      "title": "Subject Type",
+      "type": "string"
+    },
+    "subject_id": {
+      "format": "uuid",
+      "title": "Subject Id",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Run Id"
+    },
+    "result_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Result Id"
+    },
+    "material_revision": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Material Revision"
+    },
+    "diagnosis_revision": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Diagnosis Revision"
+    },
+    "scope_revision": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Scope Revision"
+    },
+    "assessment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Assessment Id"
+    },
+    "assessment_revision": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Assessment Revision"
+    },
+    "schema_version": {
+      "const": "socai2.response-advice.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "generated_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Generated At"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "unavailable"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/AdviceItem"
+      },
+      "maxItems": 3,
+      "title": "Items",
+      "type": "array",
+      "allOf": [
+        {
+          "if": {
+            "contains": {
+              "properties": {
+                "action_type": {
+                  "const": "no_intervention"
+                }
+              }
+            }
+          },
+          "then": {
+            "maxItems": 1
+          }
+        },
+        {
+          "prefixItems": [
+            {
+              "properties": {
+                "sequence": {
+                  "const": 1
+                }
+              }
+            },
+            {
+              "properties": {
+                "sequence": {
+                  "const": 2
+                }
+              }
+            },
+            {
+              "properties": {
+                "sequence": {
+                  "const": 3
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "gaps": {
+      "items": {
+        "enum": [
+          "no_eligible_target",
+          "insufficient_evidence",
+          "incomplete_scope",
+          "invalid_response",
+          "generation_failed",
+          "generation_unknown",
+          "not_generated",
+          "source_changed"
+        ],
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "subject_type",
+    "subject_id",
+    "run_id",
+    "result_id",
+    "material_revision",
+    "diagnosis_revision",
+    "scope_revision",
+    "assessment_id",
+    "assessment_revision",
+    "schema_version",
+    "generated_at",
+    "status",
+    "items",
+    "gaps"
+  ],
+  "title": "ResponseAdvice",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "complete"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1
+          },
+          "gaps": {
+            "maxItems": 0
+          },
+          "generated_at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partial"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1
+          },
+          "gaps": {
+            "minItems": 1
+          },
+          "generated_at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "unavailable"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "maxItems": 0
+          },
+          "gaps": {
+            "minItems": 1
+          },
+          "generated_at": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subject_type": {
+            "const": "alert"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assessment_id": {
+            "type": "null"
+          },
+          "assessment_revision": {
+            "type": "null"
+          },
+          "diagnosis_revision": {
+            "type": "null"
+          },
+          "material_revision": {
+            "not": {
+              "type": "null"
+            }
+          },
+          "scope_revision": {
+            "type": "null"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "result_id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "target_type": {
+                  "not": {
+                    "enum": [
+                      "case",
+                      "incident"
+                    ]
+                  }
+                },
+                "member_refs": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subject_type": {
+            "const": "incident"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assessment_id": {
+            "type": "null"
+          },
+          "assessment_revision": {
+            "type": "null"
+          },
+          "diagnosis_revision": {
+            "not": {
+              "type": "null"
+            }
+          },
+          "material_revision": {
+            "type": "null"
+          },
+          "scope_revision": {
+            "type": "null"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "result_id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "target_type": {
+                  "not": {
+                    "enum": [
+                      "alert",
+                      "case"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "subject_type": {
+            "const": "case"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assessment_id": {
+            "not": {
+              "type": "null"
+            }
+          },
+          "assessment_revision": {
+            "not": {
+              "type": "null"
+            }
+          },
+          "diagnosis_revision": {
+            "type": "null"
+          },
+          "material_revision": {
+            "type": "null"
+          },
+          "scope_revision": {
+            "not": {
+              "type": "null"
+            }
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "target_type": {
+                  "not": {
+                    "enum": [
+                      "alert",
+                      "incident"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "run_id": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result_id": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "result_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

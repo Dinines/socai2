@@ -59,6 +59,7 @@ JSON_FILES = (
     + tuple("workbench/" + name + ".json" for name in ("service", "upstream", "viewer"))
     + ("db-credentials.json", "topics.json")
 )
+MEMBERSHIP = "config/membership.json"
 POLICY = "config/investigation-policy.toml"
 SECRET_FILES = (
     "dispatch-secrets/analysis-database-url",
@@ -79,7 +80,7 @@ def read_file(site, name):
             # The same absolute site may be reached through an OS directory alias.
             values["SITE_DIR"] = str(Path(values["SITE_DIR"]).resolve())
         return values
-    if name in JSON_FILES or name in ("config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
+    if name in JSON_FILES or name in (MEMBERSHIP, "config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
         return read_json(site, name)
     if name in SECRET_FILES:
         return read_secret(site, name)
@@ -460,13 +461,21 @@ def capture_runtime(site, c):
             parent = parent_at(contents, path)
             parent.pop(path[-1], None)
         runtime[name] = contents
+    if "SOCAI2_MEMBERSHIP_CONFIG_FILE" in runtime["fusion.env"]:
+        runtime[MEMBERSHIP] = read_file(site, MEMBERSHIP)
     return runtime
 
 
 def render(c, site):
     runtime = c["runtime"]
-    require(set(runtime) == set(FILES) - set(SECRET_FILES), "runtime.files")
+    expected = set(FILES) - set(SECRET_FILES)
     output = {}
+    # Keep older sites importable without silently selecting a trust policy.
+    if "SOCAI2_MEMBERSHIP_CONFIG_FILE" in runtime.get("fusion.env", {}):
+        expected.add(MEMBERSHIP)
+    require(set(runtime) == expected, "runtime.files")
+    if MEMBERSHIP in runtime:
+        output[MEMBERSHIP] = copy.deepcopy(runtime[MEMBERSHIP])
     for name, paths in managed(c, site).items():
         if name in SECRET_FILES:
             output[name] = paths
@@ -532,7 +541,7 @@ def encode(name, value):
                 "env.value: " + name,
             )
         return env_text(value).encode()
-    if name in JSON_FILES or name in ("config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
+    if name in JSON_FILES or name in (MEMBERSHIP, "config/knowledge-profile.json", "dispatch-secrets/identity-graph.json"):
         return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
     # Inline tables are native TOML and keep the complete parsed policy structure.
     text = (

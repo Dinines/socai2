@@ -9,6 +9,7 @@ from .baseline_contracts import Contract
 from .baseline_model_view import blocked
 from .baseline_store import StoreError
 from .citation_quality import issue, new_review, record_references
+from .evidence_qualification import is_direct
 from .stage_delivery import Unit
 
 VERSION = "socai2.severity-opinion.v1"
@@ -58,6 +59,34 @@ def extend_schema(schema, prepared):
 
 def enabled(prepared):
     return prepared.get("severity_opinion_version") == VERSION
+
+
+def raise_rejection(unit, selected=None, *, sources=None, chosen=None):
+    """Check a proposed increase against the actual, separately signed opinion."""
+    cited = unit["value"].get("source_refs") if chosen is None else chosen
+    resolved = {entry["source_id"]: entry for entry in unit.get("resolved_refs", [])}
+    if not isinstance(cited, list) or not cited or set(cited) != resolved.keys():
+        return "opinion_unbound_sources"
+    observed = False
+    for sid, entry in resolved.items():
+        source = sources[sid] if sources is not None else entry
+        if not is_direct(source):
+            continue
+        owners = set(entry["alert_ids"])
+        if not owners or selected is not None and not owners <= selected.keys():
+            return "opinion_source_outside_scope"
+        ref = entry["ref"]
+        if selected is None:
+            observed = True
+            continue
+        if ref["type"] == "alert_material":
+            if len(owners) != 1 or selected[next(iter(owners))] != str(ref["id"]):
+                return "opinion_material_mismatch"
+        elif sources is None:
+            # Old candidates lack a frozen qualification for query results.
+            continue
+        observed = True
+    return None if observed else "opinion_observation_required"
 
 
 def receive_unit(unit, content, prepared, original_id, content_path):

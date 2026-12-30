@@ -24,7 +24,7 @@ submission, single, job = singles.submission, singles.job, batches.job
 
 
 @pytest.fixture(params=[("explicit", "single"), ("pending", "batched")])
-def route(request, context, batched, single, job):
+def route(request, context, batched, single, job,history):
     source, mode = request.param
     snapshot = batched if mode == "batched" else context
     case, tenant = snapshot.case_id, job.store.tenant_id
@@ -87,6 +87,7 @@ def route(request, context, batched, single, job):
         result.dispatch, result.fresh = job.gateway.complete, job.fresh
         result.calls = len(job.plan.steps)
     else:
+        store.db = history
         service.analyze_investigation_batches = unexpected
         result.dispatch, result.fresh = single.dispatch, single.fresh
         result.calls = 1

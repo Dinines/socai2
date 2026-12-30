@@ -1,7 +1,7 @@
 """Versioned C1 copies of the selected A Run's receipts; no tool calls or DDL."""
 from sqlalchemy import text
 
-from .stage_inputs import QUERY_RECEIPTS_VERSION, same_material_triage_sql
+from .stage_inputs import QUERY_RECEIPTS_VERSION
 
 VERSION = "socai2.case-queries.v1"
 
@@ -83,34 +83,8 @@ def roles(context):
     return result
 
 
-def freshness_statement():
-    queries = query_rows_sql("v.key", "v.value->'triage'->>'source_run_id'")
-    current_a = same_material_triage_sql("v.key", "v.value->'triage'->>'id'")
-    return f"""WITH frozen AS MATERIALIZED (
-      SELECT f.content_json AS body FROM socai2.artifacts f JOIN socai2.runs r
-        ON r.tenant_id=f.tenant_id AND r.id=f.run_id AND r.case_id=f.case_id
-      WHERE r.tenant_id=:tenant AND r.id=:run AND r.kind='baseline'
-        AND f.kind='source_snapshot' AND f.material_state='complete'
-        AND f.schema_version='socai2.baseline-context.v1'
-      ORDER BY f.captured_at,f.id LIMIT 1
-    ), checked AS (
-      SELECT socai2.baseline_input_freshness(:tenant,:run) AS base,
-        CASE WHEN body->>'query_receipts_version' IS NULL THEN NULL
-          WHEN body->>'query_receipts_version'<>'{VERSION}' THEN 'case_query_version_unsupported'
-          WHEN EXISTS(SELECT 1 FROM jsonb_each(body->'alerts') v WHERE
-            (v.value->>'triage_usable'='true' AND ({current_a})<>'current')
-            OR (v.value->>'triage_usable'='true' AND NOT EXISTS(
-              SELECT 1 FROM socai2.runs ar WHERE ar.tenant_id=:tenant
-                AND ar.id=CAST(v.value->'triage'->>'source_run_id' AS uuid)
-                AND ar.alert_id=CAST(v.key AS uuid) AND ar.kind='alert_basic' AND ar.state='completed'))
-            OR coalesce(v.value->'queries','[]'::jsonb) IS DISTINCT FROM
-              CASE WHEN v.value->>'triage_usable'='true' THEN ({queries}) ELSE '[]'::jsonb END)
-            THEN 'paired_alert_queries_changed' END AS extra FROM (SELECT (SELECT body FROM frozen) AS body) f
-    ) SELECT CASE WHEN extra IS NULL THEN base ELSE base || jsonb_build_object(
-        'state',CASE WHEN base->>'state'='unverified' OR extra='case_query_version_unsupported'
-          THEN 'unverified' ELSE 'stale' END,
-        'reasons',coalesce(base->'reasons','[]'::jsonb)||jsonb_build_array(extra)) END FROM checked"""
-
-
 async def input_freshness(db, tenant_id, run_id):
-    return (await db.execute(text(freshness_statement()), {"tenant": tenant_id, "run": run_id})).scalar_one()
+    # The SQL function now verifies the manifest-bound A receipts too. Direct
+    # adoption and application callers must not select different C1 artifacts.
+    return (await db.execute(text("SELECT socai2.baseline_input_freshness(:tenant,:run)"),
+                             {"tenant": tenant_id, "run": run_id})).scalar_one()

@@ -104,12 +104,28 @@ def _check_unit_sources(unit, names, source_ids, aliases, sources):
         raise ValueError("incident_synthesis_source_invalid")
 
 
+def _material_paths(units, sources, *, expanded=None):
+    """Recheck excluded risk opinions against the bound aliases before replay."""
+    from . import severity_opinion
+
+    paths = []
+    for unit in units:
+        if unit["kind"] == "member_texts":
+            continue
+        if unit["path"] == severity_opinion.PATH:
+            value = (expanded or {}).get(unit["path"], unit["value"])
+            if severity_opinion.raise_rejection(unit, sources=sources, chosen=value["source_refs"]):
+                continue
+        paths.append(unit["path"])
+    return paths
+
+
 def _template_index(receipt, review, aliases, sources, *, scoped):
     """Text is traceable, but only its signed member can supply evidence."""
     from .ai_stage_delivery import template_members
 
     units, use = receipt["retained_units"], receipt["use"]
-    material = [u["path"] for u in units if u["kind"] != "member_texts"]
+    material = _material_paths(units, sources)
     if use["material_paths"] != material or use["dispatch_paths"]:
         raise ValueError("incident_synthesis_material_invalid")
     if not units and not use["conclusion_available"]:
@@ -170,7 +186,7 @@ def _direct_index(receipt, review, aliases, sources, response, analysis):
     from .incident_synthesis_refs import reference_units
 
     units, use = receipt["retained_units"], receipt["use"]
-    if use["material_paths"] != [u["path"] for u in units] or use["dispatch_paths"]:
+    if use["dispatch_paths"] or (not use["conclusion_available"] and use["material_paths"]):
         raise ValueError("incident_synthesis_material_invalid")
     if not use["conclusion_available"]:
         if units or analysis or response.get("validated_members"):
@@ -183,6 +199,8 @@ def _direct_index(receipt, review, aliases, sources, response, analysis):
     scopes = resolve_member_scopes(body, review, sources)
     body = scopes.expanded
     referenced = reference_units(body) if "synthesis_prompt_version" in review else {}
+    if use["material_paths"] != _material_paths(units, sources, expanded=referenced):
+        raise ValueError("incident_synthesis_material_invalid")
     metrics = response["scope_metrics"]
     if (metrics["answer_bytes"] != scopes.answer_bytes or metrics["projection_bytes"] != scopes.projection_bytes
             or metrics["max_answer_bytes"] != review["max_answer_bytes"]
@@ -214,6 +232,8 @@ def _direct_index(receipt, review, aliases, sources, response, analysis):
                     for sid in ids]
             if unit["declared_scope"] is not None or unit["resolved_refs"] != refs:
                 raise ValueError("incident_synthesis_source_invalid")
+    if "$.severity_opinion" not in use["material_paths"]:
+        body.pop("severity_opinion", None)
     body["members"] = [dict(m) for m in scopes.members]
     for member in body["members"]:
         member["alert_id"] = aliases[member.pop("alert_ref")]
@@ -263,7 +283,12 @@ def check_index(receipt, request, analysis, *, response=None):
         except (StoreError, KeyError, TypeError) as exc:
             raise ValueError("incident_synthesis_binding_invalid") from exc
     expected = {}
+    # A structurally signed unit can still have a rejected citation. Rebuild
+    # only the admitted analysis, matching the material projection below.
+    allowed = set(receipt["use"]["material_paths"])
     for unit in receipt["retained_units"]:
+        if unit["path"] not in allowed:
+            continue
         key = unit["path"][2:].split("[", 1)[0]
         value = unit["value"]
         if key == "member_texts":

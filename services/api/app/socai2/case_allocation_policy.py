@@ -13,9 +13,12 @@ class CaseAllocationPolicy:
     source_page_size: int
     default_limit: int
     max_limit: int
+    automatic_incident_escalation: bool = False
 
     def __post_init__(self):
-        if (any(type(v) is not int or v <= 0 for v in vars(self).values())
+        if (type(self.automatic_incident_escalation) is not bool
+                or any(type(v) is not int or v <= 0 for v in (
+                    self.max_alerts, self.source_page_size, self.default_limit, self.max_limit))
                 or self.default_limit > self.max_limit):
             raise ValueError("invalid case allocation policy")
 

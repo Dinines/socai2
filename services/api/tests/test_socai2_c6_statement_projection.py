@@ -251,7 +251,7 @@ def test_supplement_keeps_separate_originals_and_parent_scope(request_case):
     addition = {"analysis": {"questions": [q]}, "conclusion": answer["conclusion"]}
     delta = receiver.receive(json.dumps(addition), *request_case, uuid4(), core_only=True)
     missing = {"questions": [q["id"]], "members": [], "conclusion": True, "business_verdict": False}
-    merged = completion.combine(first, delta, missing, context)
+    merged = completion.combine(first, delta, missing, context, prepared["source_map"])
     _assert_value(receiver.admitted_value(merged, prepared), q, selected)
     assert merged["delivery"]["state"] == "partial"
     assert len({u["original_artifact_id"] for u in merged["retained_units"]}) == 2

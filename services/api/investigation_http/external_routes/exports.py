@@ -6,6 +6,11 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AwareDatetime
 
 from investigation_http import csv_export
+from investigation_http.alert_list_contracts import (
+    AlertAssetFilter,
+    AlertEventTypeFilter,
+    AlertSourceFilter,
+)
 from investigation_http.contracts import (
     AlertExportQuery,
     AlertSort,
@@ -58,12 +63,15 @@ async def export_alerts(
     time_to: AwareDatetime | None = None,
     sort_by: AlertSort | None = None,
     sort_order: SortOrder | None = None,
+    source: AlertSourceFilter = None,
+    asset: AlertAssetFilter = None,
+    event_type: AlertEventTypeFilter = None,
 ):
     csv_export.validate_parameters(request, "alerts")
     fields = csv_export.columns_for("alerts", columns)
     query = query_input(AlertExportQuery, ids=ids, q=q, severity=severity, handling_status=handling_status,
         owner_id=owner_id, assignment_state=assignment_state, time_from=time_from, time_to=time_to,
-        sort_by=sort_by, sort_order=sort_order)
+        sort_by=sort_by, sort_order=sort_order, source=source, asset=asset, event_type=event_type)
     result = await invoke(service.read(user.tenant_id, "alerts", query))
     return csv_export.response("alerts", fields, result)
 

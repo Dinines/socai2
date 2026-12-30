@@ -2,6 +2,7 @@
 import json
 import os
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
@@ -12,6 +13,7 @@ import httpx
 from app.socai2.baseline_optional_sources import SourceUnavailable
 from app.socai2.knowledge_applicability import check as applicability
 from app.socai2.knowledge_config import Profile, content_hash, selectors
+from app.socai2.knowledge_lifecycle import index_metadata, valid_purposes
 from app.socai2.knowledge_source import index, query
 from app.socai2.knowledge_vectors import Vectors
 from app.socai2.program_facts import query_outcome, query_result_text
@@ -41,7 +43,8 @@ def document():
     return {"id": DOC, "tenant_id": TENANT, "title": "Technical reference", "content": "Command explanation.",
         "doc_kind": "other", "source_url": "https://example.invalid/reference", "chunk_index": 0, "chunk_total": 1,
         "tags": ["knowledge:technical_explanation", "knowledge:investigation_guidance", "applies:ocsf.process.name=example"],
-        "created_at": None, "updated_at": None}
+        "created_at": datetime.now(UTC), "updated_at": datetime.now(UTC),
+        "available": True, "revision": 0, "row_generation": uuid4().hex}
 
 
 class DB:
@@ -49,7 +52,7 @@ class DB:
         self.rows = rows
 
     async def execute(self, *args):
-        return SimpleNamespace(mappings=lambda: self.rows)
+        return SimpleNamespace(mappings=lambda: self.rows, scalar_one=lambda: datetime.now(UTC))
 
 
 class Service:
@@ -156,7 +159,8 @@ class RetrievalTests(IsolatedAsyncioTestCase):
                policy.applicability.tag_prefix + "question=" + question.id]}
         rows = [{"record_id": str(doc["id"]), "record": doc, "object_key": k["object_key"],
                  "namespace": k["namespace"]} for k in keys]
-        await qualify(None, TENANT, None, None, context, rows, keys)
+        context.captured_at = datetime.now(UTC)
+        await qualify(SimpleNamespace(db=DB([doc])), TENANT, None, None, context, rows, keys)
         assert rows[0]["content_sha256"] == rows[1]["content_sha256"] == content_hash(doc)
         assert rows[0]["applicability"]["question_scopes"] == [{"question_id": question.id, "alert_ids": members[:1]}]
         assert "input_exclusion" not in rows[0]
@@ -169,8 +173,7 @@ class RetrievalTests(IsolatedAsyncioTestCase):
         previous = {**current, "content": "Original guide"}
 
         def hit(doc):
-            return {"id": str(doc["id"]), "score": .8, "payload": {"content_sha256": content_hash(doc),
-                    "embedding_model": p.embedding.model, "purposes": list(p.purposes)}}
+            return {"id": str(doc["id"]), "score": .8, "payload": index_metadata(doc,p,"fixture",valid_purposes(doc,p))}
 
         a, b = hit(valid), hit(previous)
         with patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")):
@@ -207,23 +210,23 @@ class RetrievalTests(IsolatedAsyncioTestCase):
             self.assertIn("部分范围未查", query_result_text({**raw, "query_scope_complete": False}, {}))
             self.assertEqual(query_outcome({**raw, "source_metadata": {}}), "empty")
 
-    async def test_unverified_candidate_identity_still_fails_the_source(self):
+    async def test_unverified_candidate_identity_rejected_without_reporting_empty(self):
         p, doc = profile(), document()
         payload = {"content_sha256": content_hash({**doc, "content": "Earlier version"}),
                    "embedding_model": p.embedding.model, "purposes": list(p.purposes)}
         for docs, delta in [([], {}), ([doc], {"tenant_id": str(UUID(int=7))}),
                             ([doc], {"doc_id": str(UUID(int=7))}), ([doc], {"embedding_model": "another"}),
                             ([doc], {"purposes": []}), ([doc], {"content_sha256": None})]:
-            with (patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")),
-                  self.assertRaisesRegex(SourceUnavailable, "knowledge_index_document_stale_or_missing") as failure):
-                await query(Service(docs), TENANT, {"parameters": {"selectors": keys(p)}},
-                            vectors=FakeVectors([{"id": str(doc["id"]), "score": .8, "payload": payload | delta}]))
-            self.assertFalse(failure.exception.metadata["queries"][0]["candidates"])
+            with patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")):
+                rows, _, metadata = await query(Service(docs), TENANT, {"parameters": {"selectors": keys(p)}},
+                    vectors=FakeVectors([{"id": str(doc["id"]), "score": .8, "payload": payload | delta}]))
+            self.assertFalse(rows)
+            self.assertTrue(all(q["outcome"]=="filtered" and q["candidates"][0]["reason"]
+                                for q in metadata["queries"]))
 
     async def test_two_purposes_and_empty_are_saved_without_observation_role(self):
         p, doc = profile(), document()
-        hit = {"id": str(DOC), "score": .8, "payload": {"content_sha256": content_hash(doc),
-            "embedding_model": p.embedding.model, "purposes": list(p.purposes)}}
+        hit = {"id": str(DOC), "score": .8, "payload": index_metadata(doc,p,"fixture",valid_purposes(doc,p))}
         with patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")):
             transport = FakeVectors([hit])
             rows, _, meta = await query(Service([doc]), TENANT, {"parameters": {"selectors": keys(p)}}, vectors=transport)
@@ -240,12 +243,12 @@ class RetrievalTests(IsolatedAsyncioTestCase):
             self.assertEqual(rows, [])
             self.assertTrue(all(q["outcome"] == "filtered" for q in meta["queries"]))
 
-    async def test_failure_and_stale_document_are_not_successful_empty_results(self):
+    async def test_failure_is_not_successful_empty_result(self):
         p = profile()
         with patch("app.socai2.knowledge_source.load", return_value=(p, "fixture")):
             for transport, code in [
                 (FakeVectors([], fail=True), "knowledge_embedding_request_failed"),
-                (FakeVectors([{"id": str(DOC), "payload": {}, "score": .8}]), "knowledge_index_document_stale_or_missing"),
+
             ]:
                 with self.assertRaises(SourceUnavailable) as captured:
                     await query(Service([document()]), TENANT, {"parameters": {"selectors": keys(p)}}, vectors=transport)

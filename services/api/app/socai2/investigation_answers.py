@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 from time import monotonic
 
+from . import knowledge_answer
 from .baseline_store import StoreError
 from .investigation_answer_contracts import (
     REQUEST_SCHEMA,
@@ -24,6 +25,7 @@ from .investigation_answer_store import (
 )
 from .investigation_catalog import build_catalog
 from .investigation_context import read_context
+from .investigation_context_history import current_history
 from .investigation_followup import prepare_followup, review_followup
 from .investigation_memory_store import current_materials_match, read_memory
 from .investigation_periodic import request_intent
@@ -39,6 +41,7 @@ async def _current(store, case, context, pointers):
         and context.scope_revision == case["scope_revision"]
         and context.sequence == (await read_memory(store, context.case_id)).sequence
         and await current_materials_match(store, context.case_id, pointers)
+        and await current_history(store,context)
     )
 
 
@@ -145,6 +148,9 @@ async def analyze_context(service, tenant_id, case_id, command, actor, gateway):
             source_id,
             now,
         )
+        selected = {}
+        if request.get("cite_history"):
+            selected = await knowledge_answer.record_selection(store, context, identity, request)
         await store.event(
             case_id,
             key,
@@ -169,6 +175,9 @@ async def analyze_context(service, tenant_id, case_id, command, actor, gateway):
             identity,
             await store.now(),
         )
+
+        if selected:
+            await knowledge_answer.record_delivery(store, identity, selected, response["execution"])
 
     changes = []
     if response["execution"] != "returned" or response["error"] is not None:
@@ -202,6 +211,8 @@ async def analyze_context(service, tenant_id, case_id, command, actor, gateway):
             artifact_id(identity, RESPONSE_SCHEMA),
             await store.now(),
         )
+        if selected:
+            await knowledge_answer.record_citations(store, identity, selected, questions, response)
         return make_receipt(
             identity, response["execution"], freshness, questions, issues
         )

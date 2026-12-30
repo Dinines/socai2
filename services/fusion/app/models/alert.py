@@ -104,11 +104,16 @@ class RawAlert(BaseModel):
     event_time: datetime | None = None
 
     @model_validator(mode="after")
-    def require_source_identity(self) -> "RawAlert":
+    def require_source_identity(self) -> RawAlert:
         if self.identity_version == "source-v1" and self.source_alert_id is None:
             raise ValueError("source-v1 requires source_alert_id")
         if self.identity_version == "event-v1" and (not self.identity_event_id or not self.identity_origin):
             raise ValueError("event-v1 requires identity_event_id and identity_origin")
+        if "platform_detection" in self.field_metadata:
+            # Standalone vendor fixture readers also load this file by path.
+            from app.models.platform_detection import validate_detection
+
+            validate_detection(self)
         return self
 
     def deterministic_id(self) -> UUID:

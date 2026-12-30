@@ -85,9 +85,9 @@ def test_recent_selection_eviction_is_not_a_withdrawal():
     before = selected(old, kept)
     after = selected(kept, added)
     assert business_change("incident", before, after) is None
-    assert business_change("incident", before, selected(kept, triage=False)) == "triage"
+    assert business_change("incident", before, selected(kept, triage=False)) is None
     assert business_change("incident", before, selected(kept, feedback=True)) == "alert_feedback"
-    assert business_change("incident", selected(kept, feedback=True), selected(kept)) == "alert_feedback"
+    assert business_change("incident", selected(kept, feedback=True), selected(kept)) is None
     assert business_change("incident", selected(kept, triage=False), selected(kept)) == "triage"
     # A true removal is determined by the full-scope activity comparison.
     assert decide_activity("material", now=datetime.now(UTC), max_wait_seconds=30).action == "submit"

@@ -55,6 +55,7 @@ def test_list_eligibility_does_not_cross_its_observation_deadline():
     created = datetime(2026, 11, 20, tzinfo=UTC)
     store = SimpleNamespace(
         subject=AsyncMock(return_value={"created_at": created, "handling_status": "new"}),
+        empty_incident=AsyncMock(return_value=False),
         one=AsyncMock(return_value={"last_normal_completed_at": None, "next_check_at": None,
             "automatic_stop_reason": None}),
         policy=SimpleNamespace(automatic_window_seconds=10),

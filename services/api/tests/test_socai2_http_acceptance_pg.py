@@ -118,12 +118,13 @@ async def run_checks(engine, record, only=None):
         assert unchanged['scope_revision'] == 1
         case = (await request('GET', path))['case']
         body = {'operation_key':str(uuid4()), 'expected_row_version':case['row_version'],
-            'classification':'informational', 'due_at':(now+timedelta(days=1)).isoformat(),
+            'classification':'informational',
             'source':'manual', 'source_note':'Synthetic verification of stored fields'}
         changed = await request('PATCH', path+'/page-data', json=body)
         assert changed == await request('PATCH', path+'/page-data', json=body)
         page = await request('GET', path+'/page-data')
-        assert page['classification'] == body['classification'] and page['due_at']
+        assert page['classification'] == body['classification']
+        assert 'due_at' not in case and 'due_at' not in page
         assert (await request('GET', path))['page_data'] == page
         await request('PATCH', path+'/page-data', json={**body, 'operation_key':str(uuid4())}, code=409)
         ref = {'type':'alert_material', 'id':str(mid), 'external':None,
@@ -168,7 +169,6 @@ async def run_checks(engine, record, only=None):
             persisted = await store.case(UUID(cid), lock=False)
             revision = (await store.db.execute(select(m.TaskRevisions.__table__).where(m.TaskRevisions.id == UUID(current['current_revision_id'])))).mappings().one()
             assert persisted['classification'] == body['classification']
-            assert persisted['due_at'] == now+timedelta(days=1)
             assert revision['result_text'] == completion['result_text']
         replaced = await request('PUT', path+'/members', json={'operation_key':str(uuid4()),
             'expected_scope_revision':1, 'alert_ids':[]})

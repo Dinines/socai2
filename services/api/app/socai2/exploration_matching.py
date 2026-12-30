@@ -26,6 +26,10 @@ def matching_value(obj):
         return value, None, None
     algorithm = (obj.get("attributes") or {}).get("algorithm")
     algorithm = algorithm.upper().replace("-", "").replace("_", "") if isinstance(algorithm, str) else None
+    if (not isinstance(value, str) or not isinstance(obj.get("raw_value"), str)
+            or obj["raw_value"].lower() != value.lower()
+            or not isinstance(obj.get("source_path"), str) or not obj["source_path"].strip()):
+        return None, None, "hash_algorithm_or_value_invalid"
     if algorithm not in HASH_LENGTHS or not re.fullmatch(rf"[0-9a-fA-F]{{{HASH_LENGTHS[algorithm]}}}", value):
         return None, None, "hash_algorithm_or_value_invalid"
     return value.lower(), algorithm, None

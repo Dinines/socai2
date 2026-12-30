@@ -11,7 +11,7 @@ from app.models import socai2 as m
 
 from .baseline_context import reference
 from .baseline_store import StoreError, digest, encoded
-from .severity_opinion import PATH, VERSION, Opinion
+from .severity_opinion import PATH, VERSION, Opinion, raise_rejection
 from .stage_delivery import Unit, original_value
 from .subject_risk import load_policy
 from .subject_risk_contracts import SubjectRisk
@@ -156,6 +156,7 @@ async def save_candidate(store, run, stage_step, received):
         raise StoreError("severity_opinion_duplicate_unit", 422)
     unit = Unit.model_validate(units[0]).model_dump(mode="json") if units else None
     refs = [reference("artifact", identity(run, "input"), "execution_receipt")]
+    eligibility = None
     if unit:
         original_id = UUID(unit["original_artifact_id"])
         original = await store.one(select(F).where(*store.where(F, F.c.run_id == run["id"], F.c.id == original_id)))
@@ -186,11 +187,13 @@ async def save_candidate(store, run, stage_step, received):
         restored = Unit.model_validate({**unit, "resolved_refs": expected}).model_dump(mode="json")
         if restored["resolved_refs"] != unit["resolved_refs"]:
             raise StoreError("severity_opinion_source_mapping_mismatch", 422)
+        eligibility = raise_rejection(unit, frozen["selected_members"], sources=source_map,
+                                      chosen=opinion.source_refs)
         refs.append(reference("artifact", original_id, "prior_analysis", unit["original_content_path"]))
         refs.append(reference("artifact", request_id, "execution_receipt"))
     body = {"schema_version": VERSION, "type": "severity_opinion_candidate", "run_id": str(run["id"]),
         "stage": "C6" if run["kind"] == "baseline" else "I", "input_artifact_id": str(identity(run, "input")),
-        "unit": unit, "missing_units": [u for u in received.get("missing_units", []) if u["path"] in {PATH, "$"}],
+        "unit": unit, "raise_rejection": eligibility, "missing_units": [u for u in received.get("missing_units", []) if u["path"] in {PATH, "$"}],
         "invalid_units": [u for u in received.get("invalid_units", []) if u["path"].startswith(PATH)]}
     return await save(store, run, "candidate", body, refs, step_id=stage_step)
 
@@ -218,10 +221,14 @@ def decision(row, frozen, candidate, *, run_state, current_members, current_scop
     if newer:
         return "newer_round_exists"
     before, proposed = LEVELS.index(row["severity"]), LEVELS.index(unit["value"]["level"])
-    return "raised" if proposed > before else "lower_not_applied" if proposed < before else "unchanged"
+    if proposed > before:
+        rejection = (candidate["raise_rejection"] if "raise_rejection" in candidate else
+                     raise_rejection(unit, frozen["selected_members"]))
+        return "opinion_missing_or_invalid" if rejection else "raised"
+    return "lower_not_applied" if proposed < before else "unchanged"
 
 
-async def apply_saved(store, run, *, batch_current=None):
+async def apply_saved(store, run, *, incident_current=None):
     """Same transaction as terminal publication; immutable processing receipt is the idempotency key."""
     table, key, kind = subject(run)
     row = await store.one(select(table).where(*store.where(table, table.c.id == run[key])).with_for_update())
@@ -238,20 +245,17 @@ async def apply_saved(store, run, *, batch_current=None):
         candidate = await read(store, run, "candidate")
     fresh = False
     if kind == "case":
-        fresh = (await store.input_freshness(run["id"]))["state"] == "current"
+        await store.lock_basis(run["id"])
+        fresh = (row["handling_status"] != "resolved"
+                 and (await store.write_freshness(run["id"]))["state"] == "current")
+    elif incident_current is not None:
+        fresh = incident_current
     else:
-        from .incident_inputs import frozen_priority
-        from .stage_results import source_input
-        saved = await store.one(select(F.c.content_json).where(*store.where(F, F.c.id == run["input_artifact_id"])))
-        source = saved["content_json"]
-        current = await source_input(store, run["kind"], run[key],
-            validated_triage="triage_validation_version" in source, with_queries="query_receipts_version" in source,
-            with_citation_quality="triage_citation_quality_version" in source,
-            incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
-        from .stage_inputs import comparison_source
-        fresh = digest(comparison_source(current, risk_version=source.get("risk_input_version"))) == digest(comparison_source(source))
-        if batch_current is False:
-            fresh = False
+        from .stage_results import input_current
+        saved = await store.one(select(F.c.content_json).where(*store.where(
+            F, F.c.id == run["input_artifact_id"], F.c.run_id == run["id"], F.c.incident_id == run[key])))
+        if saved and isinstance(saved["content_json"], dict):
+            fresh = await input_current(store, run, saved["content_json"])
     later = await store.one(select(R.c.id).where(*store.where(R, R.c[key] == run[key], R.c.kind == run["kind"],
         R.c.started_at > run["started_at"])).limit(1))
     risk = copy.deepcopy(row["risk_metadata"])

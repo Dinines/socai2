@@ -68,5 +68,7 @@ if __name__ == "__main__":
                   "production_projection.py", "projection_config.py", "analysis-projection.example.json",
                   "compose.production-projection.yml", "compose.projection-activate.yml")]
         files.append("deploy/local-investigation/investigation-policy.toml")
+        files.append("deploy/local-investigation/membership.example.json")
+        files.append("deploy/local-investigation/subject-risk.json")
         files.append("services/api/app/socai2/runtime_policy.py")
     publish(component, files)

@@ -5,7 +5,7 @@ from sqlalchemy import func, insert, select, update
 
 from app.models.socai2 import Comments
 
-from .baseline_store import C, StoreError, digest
+from .baseline_store import C, StoreError, digest, require_open_case
 from .case_comment_contracts import CaseCommentPage, CaseCommentView
 from .case_contracts import project
 from .case_service import CaseService
@@ -25,6 +25,7 @@ class CaseCommentService(CaseService):
                 if prior["request_hash"] != intent:
                     raise StoreError("operation_key_conflict")
                 return CaseCommentView.model_validate(prior["outcome"])
+            require_open_case(case)
             now = await store.now()
             identity = uuid5(case_id, "socai2.comment:" + str(request.operation_key))
             row = (await store.db.execute(insert(COMMENTS).values(
@@ -33,12 +34,10 @@ class CaseCommentService(CaseService):
             ).returning(COMMENTS))).mappings().one()
             out = project(CaseCommentView, row)
             await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
-                row_version=C.c.row_version + 1, business_updated_at=now))
+                business_updated_at=now))
             await store.event(case_id, request.operation_key, actor.snapshot(), ACTION,
                 {"request_hash": intent, "outcome": out.model_dump(mode="json")},
-                [("case_id", case_id, {"row_version": case["row_version"]},
-                  {"row_version": case["row_version"] + 1}),
-                 ("comment_id", identity, None, out.model_dump(mode="json"))])
+                [("comment_id", identity, None, out.model_dump(mode="json"))])
             return out
 
     async def list(self, tenant_id, case_id, *, limit=20, offset=0):

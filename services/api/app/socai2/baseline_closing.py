@@ -50,9 +50,13 @@ async def record_case_closing(store, run, source_id, conclusion, *, source_kind=
         assessments.c.id == case["current_assessment_id"]))) if case["current_assessment_id"] else None
     if current and (current["origin"] != "system" or current["validity"] != "system_only"):
         return {"state": "existing_judgment_preserved", "assessment_id": str(current["id"])}
-    if case["scope_revision"] != run["scope_revision"]:
+    if case["handling_status"] == "resolved":
+        return {"state": "case_reopen_required"}
+    from .case_preparation import scope_matches
+    if case["scope_revision"] != run["scope_revision"] or not await scope_matches(store, run):
         return {"state": "stale_scope"}
-    freshness = await store.input_freshness(run["id"])
+    await store.lock_basis(run["id"])
+    freshness = await store.write_freshness(run["id"])
     if freshness["state"] != "current":
         return {"state": "stale_input", "input_freshness": freshness}
     if current and current["adopted_at"] >= run["started_at"]:

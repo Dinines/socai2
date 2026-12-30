@@ -6,6 +6,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from .baseline_contracts import Contract
+from .baseline_store import StoreError
 from .enums import Disposition, Severity
 from .page_contracts import AlertFacts, IncidentFacts
 from .risk_management_contracts import PriorityManagementFields
@@ -71,6 +72,35 @@ class AlertFeedback(FeedbackFields, AlertOperation):
 
 class AlertFeedbackBatch(AlertSelection):
     feedback: FeedbackFields = Field(description="应用于全部明确选中告警的人工判定及理由。")
+
+
+class SelectedFeedbackReview(SelectedAlert):
+    expected_material_id: UUID | None = Field(description="所见 facts.latest_material_id，无材料时显式传 null。")
+    expected_feedback_id: UUID | None = Field(description="所见 facts.latest_feedback_id，无人工反馈时显式传 null。")
+
+
+class AlertFeedbackReviewBatch(AlertFeedbackBatch):
+    items: list[SelectedFeedbackReview] = Field(
+        min_length=1, description="逐警核对所见材料与人工反馈。单条传一项，禁止重复，任一冲突整批拒绝。")
+
+
+class AlertFeedbackDifference(Contract):
+    id: UUID
+    material_changed: bool
+    feedback_changed: bool
+
+
+class AlertFeedbackReviewError(Contract):
+    detail: Literal["alert_material_version_conflict", "alert_feedback_version_conflict", "operation_key_conflict"]
+    conflicts: list[AlertFeedbackDifference] = Field(
+        default_factory=list, description="发生指针变化的告警及差异。操作键冲突不返回此项。")
+
+
+class FeedbackReviewConflict(StoreError):
+    def __init__(self, conflicts: list[AlertFeedbackDifference]):
+        super().__init__("alert_material_version_conflict" if any(item.material_changed for item in conflicts)
+                         else "alert_feedback_version_conflict")
+        self.conflicts = conflicts
 
 
 class ManagementFields(Contract):
@@ -186,3 +216,17 @@ class SubjectMutationReceipt(Contract):
 class SubjectBatchReceipt(Operation):
     items: list[SubjectMutationReceipt] = Field(description="按主体UUID排序的逐项保存结果。")
     changed_count: int = Field(ge=0, description="本批changed=true的对象数；不是任务或模型执行数。")
+
+
+class AlertFeedbackReviewResult(SubjectMutationReceipt):
+    kind: Literal["alerts"]
+    facts: AlertFacts = Field(description="保存后的告警快照，重放时保持初次提交结果。")
+    feedback_id: UUID = Field(description="本次新建的人工反馈 ID。")
+    expected_row_version: int = Field(ge=1, description="提交时所见行版，允许与锁定时的实际行版不同。")
+    input_material_id: UUID | None = Field(description="本次反馈实际绑定的所见材料 ID，无材料时为 null。")
+    previous_feedback_id: UUID | None = Field(description="所见并经核对的原人工反馈 ID，可为空。")
+    previous_triage_id: UUID | None = Field(description="锁定时的分诊指针，可为空，不代表已采用该分诊。")
+
+
+class AlertFeedbackReviewReceipt(SubjectBatchReceipt):
+    items: list[AlertFeedbackReviewResult] = Field(description="按告警 UUID 排序的逐项保存结果及判断引用。")

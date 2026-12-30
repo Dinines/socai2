@@ -203,7 +203,8 @@ def test_configured_bound_holds_without_truncating(policies):
     assert source == original
 
 
-def test_new_sink_budget_is_explicit_legacy_defaults_unchanged(policies):
+def test_new_sink_budget_is_explicit_legacy_defaults_unchanged(policies, monkeypatch):
+    monkeypatch.setenv("SOCAI2_MEMBERSHIP_CONFIG_FILE", str(ROOT / "deploy/local-investigation/membership.example.json"))
     _, policy = policies
     old = Socai2AlertSink("postgresql://unused", analysis_policy=policy.body["initial_analysis"])
     assert old.material_max_bytes == old.snapshot_max_bytes == 1024*1024

@@ -3,7 +3,7 @@ from uuid import uuid5
 
 from sqlalchemy import func, insert, select, update
 
-from .baseline_store import C, F, StoreError, digest
+from .baseline_store import C, F, StoreError, digest, require_open_case
 from .case_attachment_contracts import CaseAttachmentPage, CaseAttachmentView
 from .case_service import CaseService
 
@@ -36,6 +36,7 @@ class CaseAttachmentService(CaseService):
                 if prior["request_hash"] != intent:
                     raise StoreError("operation_key_conflict")
                 return CaseAttachmentView.model_validate(prior["outcome"])
+            require_open_case(case)
             reference = PREFIX + request.file_id
             if await store.one(select(F.c.id).where(*self.scope(store, case_id), F.c.blob_ref == reference)):
                 raise StoreError("attachment_already_linked")
@@ -52,11 +53,10 @@ class CaseAttachmentService(CaseService):
             ).returning(F))).mappings().one()
             out = view(row)
             await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
-                row_version=C.c.row_version + 1, business_updated_at=now))
+                business_updated_at=now))
             await store.event(case_id, request.operation_key, actor.snapshot(), ACTION,
                 {"request_hash": intent, "outcome": out.model_dump(mode="json")},
-                [("case_id", case_id, {"row_version": case["row_version"]},
-                  {"row_version": case["row_version"] + 1})])
+                [])
             return out
 
     async def list(self, tenant_id, case_id, *, limit=20, offset=0):

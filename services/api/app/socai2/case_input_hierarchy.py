@@ -3,6 +3,7 @@ import copy
 import json
 
 from .baseline_store import digest
+from .material_model_boundary import MATERIAL_BACKEND_REASON
 
 _DROP = object()
 
@@ -27,6 +28,10 @@ def empty(value):
 
 
 def record_omission(ledger, origin, path, value, reason, **extra):
+    # Follow-up references use material IDs and field paths, including unfiltered parents.
+    if (reason == MATERIAL_BACKEND_REASON and isinstance(origin, dict)
+            and origin.get("path") == "$.source_scope" and len(path) == 1):
+        extra.update(material_id=origin["material_id"], path=origin["path"] + "." + path[0])
     ledger.append({"origin": origin, "pointer": pointer(path), "value_sha256": digest(value),
                    "reason": reason, **extra})
 

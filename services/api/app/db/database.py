@@ -79,6 +79,8 @@ def _normalize_async_pg_url(url: str) -> tuple[str, dict[str, Any]]:
         remaining.append((key, value))
 
     new_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(remaining), parts.fragment))
+    if parts.scheme == "postgresql+asyncpg" and settings.SOCAI2_POSTGRES_JIT is not None:
+        connect_args["server_settings"] = {"jit": "on" if settings.SOCAI2_POSTGRES_JIT else "off"}
     return new_url, connect_args
 
 

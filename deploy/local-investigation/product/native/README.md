@@ -1,5 +1,15 @@
 # 本机产品站的原生调查 HTTP
 
+本机叠加文件通过 `SOCAI2_POSTGRES_JIT: "off"` 关闭调查 HTTP 的 asyncpg 读写连接的 JIT，未设置时沿用数据库默认策略。
+
+## 事件更新与案件核验
+
+本机载入第 10 步代码时先备份目标库，按实际登记的版本增量升级至 146。使用对应库的安装配置运行 `deploy/database/install_reader.py verify --profile <配置文件>`，另核 146 已登记。老版本的安装器校验通过不能证明升级已完成。
+
+在本机现用 Compose 文件之后叠加 [compose.updates.yaml](compose.updates.yaml)。在私密环境配置文件里将 `NATIVE_ANALYSIS_TASKS_CONFIG` 和 `NATIVE_MEMBERSHIP_CONFIG` 分别指向本机任务、归并配置的绝对路径。选择与接入、调度相同的配置。本机示例见 [analysis-tasks.json](../../analysis-tasks.json) 和 [membership.example.json](../../membership.example.json)。只读挂载覆盖容器旧配置和缺字段的配置定义，沿用现有身份与访问设置。先执行 `docker compose config --quiet` 检查叠加后的配置，再按本站原服务名定向装载。不要因此启动消费或调度。
+
+SpiritHub 使用 [两个更新查询的合同分片](../../../../docs/integration/change-updates.openapi.json) 对齐。匹配的工作树支持 `scripts/sync_socai2_contract.py --change-updates <分片路径> --check`。平台与 Web 应选择同版源码，并核对登录、刷新、事件和案件读取。换版时的实测和适用边界见[本机联调记录](../../../../docs/operations/evidence/inflight-updates-r4b-local-20261230-01/README.md)。
+
 原站缺少 War Room GET 时，使用本目录单独启动 `investigation_http.main:app`。Compose 只声明这一个服务，复用 [本机配置](local.env) 指定的 Docker 网络和原调查 HTTP 的本地镜像、运行用户、`http.env`、业务上下文与数据库。源码直接只读挂载本工作树的 `services/api/investigation_http` 和 `services/api/app/socai2`。数据库映射单独只读挂载同版的 `services/api/app/models/socai2.py`，保留镜像内其余模型文件。站点配置仅挂载原服务环境引用的文件。原站、Docker 网络和工作树须保留。
 
 ## 准备和启动

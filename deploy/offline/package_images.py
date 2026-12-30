@@ -225,6 +225,7 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "deploy/offline/standalone/site_knowledge.py",
         "deploy/offline/standalone/site_graph.py",
         "deploy/offline/standalone/compose.kafka-public.yaml",
+        "deploy/offline/standalone/compose.postgres-public.yaml",
         "deploy/offline/standalone/site_check_plan.py",
         "deploy/offline/standalone/site_probe.py",
         "deploy/offline/standalone/site_ownership.py",
@@ -232,6 +233,9 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "deploy/database/install_reader.py",
         ":(glob)deploy/database/*.sql",
         ":(glob)services/api/migrations/1[23][0-9]_socai2_*.sql",
+        ":(glob)services/api/migrations/14[0-9]_socai2_*.sql",
+        ":(glob)services/api/migrations/15*_socai2_*.sql",
+        ":(glob)services/api/migrations/16[01]_socai2_*.sql",
         "deploy/aisoc21/streaming-candidate-20261115-01/database-access.sql",
         "deploy/aisoc21/litellm.config.yaml",
         "deploy/aisoc21/compose.embedding.yml",
@@ -239,11 +243,13 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         "deploy/aisoc21/lake-query-3f/query.example.json",
         "deploy/http-service/run-records.json",
         "deploy/local-investigation/analysis-aic-dispatch.example.json",
+        "deploy/local-investigation/response-advice.example.toml",
         "deploy/local-investigation/analysis-aic-executors.example.json",
         "deploy/local-investigation/investigation-policy-case-v1.toml",
         "deploy/local-investigation/case-allocation.json",
         "deploy/local-investigation/analysis-tasks.json",
         "deploy/local-investigation/subject-risk.json",
+        "deploy/local-investigation/membership.example.json",
         "deploy/local-investigation/knowledge-profile.json",
         "deploy/local-investigation/operational-logging.example.json",
         "deploy/local-investigation/clickhouse-local.xml",
@@ -271,7 +277,7 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
     )
     for name in (
         "configure-site.sh", "check-site.sh", "site-tools.sh",
-        "site_wizard.py", "site_postgres.py", "site_redis.py", "site_clickhouse.py", "site_kafka.py", "site_models.py", "site_knowledge.py", "site_graph.py", "compose.kafka-public.yaml", "site_check_plan.py", "site_probe.py", "site_ownership.py",
+        "site_wizard.py", "site_postgres.py", "site_redis.py", "site_clickhouse.py", "site_kafka.py", "site_models.py", "site_knowledge.py", "site_graph.py", "compose.kafka-public.yaml", "compose.postgres-public.yaml", "site_check_plan.py", "site_probe.py", "site_ownership.py",
     ):
         (dest / "source/deploy/offline/standalone" / name).replace(dest / name)
     with (dest / "openapi.json").open("wb") as out:

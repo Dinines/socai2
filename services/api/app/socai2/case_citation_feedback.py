@@ -4,6 +4,7 @@ from .baseline_analysis_contract import time_context
 from .baseline_delivery_contract import comparable_source_ids
 from .case_finding_schema import conflict_errors, direct_observations
 from .case_source_scope import knowledge_context
+from .evidence_qualification import is_direct
 
 POLICY = "socai2.case-citation-correction.v9"
 
@@ -40,11 +41,11 @@ def feedback(content, stage, sources, members, questions, *, extra_errors=(), co
                 error(path + [field], "source_not_in_model_input", row.get("id"), source_id=sid)
                 continue
             owned = set(source["alert_ids"]) if not source.get("knowledge") else set()
-            if not direct or (source["ref"]["role"] in {"observation", "human_statement"}
-                              and source.get("membership_basis") != "query_binding_only"):
+            if not direct or is_direct(source):
                 available.update(owned)
             if (scope and (not final or source.get("knowledge"))
-                    and not scope.intersection(owned) and not knowledge_context(source, scope)):
+                    and (not scope.intersection(owned) or not owned <= scope)
+                    and not knowledge_context(source, scope)):
                 error(path + [field], "source_member_mismatch", row.get("id", row.get("alert_id")),
                       source_id=sid, declared_members=sorted(scope), source_members=sorted(owned),
                       actual_role=source["ref"]["role"],
@@ -65,8 +66,7 @@ def feedback(content, stage, sources, members, questions, *, extra_errors=(), co
                     for sid, source in sources.items():
                         role = source["ref"]["role"]
                         if (member not in source["alert_ids"] or source.get("knowledge") or role == "execution_receipt"
-                                or direct and (role not in {"observation", "human_statement"}
-                                               or source.get("membership_basis") == "query_binding_only")):
+                                or direct and not is_direct(source)):
                             continue
                         by_role.setdefault(role, []).append(sid)
                     candidates[member] = by_role

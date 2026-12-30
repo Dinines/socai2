@@ -1,0 +1,552 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SOC incident investigation cases",
+    "version": "2.0.0"
+  },
+  "paths": {
+    "/api/v1/socai2/incidents/{incident_id}/investigation-cases": {
+      "post": {
+        "tags": [
+          "socai2-incidents"
+        ],
+        "summary": "从单事件发起调查案件",
+        "description": "指定目标须整事件由单案承接。重放沿用原回执，登记进度读案件 update-status。",
+        "operationId": "create_incident_investigation_api_v1_socai2_incidents__incident_id__investigation_cases_post",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentInvestigationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentInvestigationReceipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "subject_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "operation_conflict / subject_closed / empty_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_input，或字段校验detail数组",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Create Incident Investigation Api V1 Socai2 Incidents  Incident Id  Investigation Cases Post"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable；同key重放恢复原受理身份",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CaseAllocation": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Case Id"
+          },
+          "scope_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Scope Revision"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          },
+          "previous_case_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Case Id"
+          },
+          "added_alert_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Added Alert Ids"
+          },
+          "existing_alert_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Existing Alert Ids"
+          },
+          "linked_incident_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Linked Incident Ids"
+          },
+          "initial_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InitialCaseTaskReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本次新案的真实首轮任务；非新案为null。"
+          },
+          "case_url": {
+            "type": "string",
+            "title": "Case Url",
+            "description": "本次实际分配案件的HTTP详情地址。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "scope_revision",
+          "created",
+          "changed",
+          "previous_case_id",
+          "added_alert_ids",
+          "existing_alert_ids",
+          "linked_incident_ids",
+          "initial_task",
+          "case_url"
+        ],
+        "title": "CaseAllocation"
+      },
+      "CaseAllocationReceipt": {
+        "properties": {
+          "operation_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Operation Key"
+          },
+          "requested_case_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Case Id"
+          },
+          "primary_case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Primary Case Id"
+          },
+          "continuation_root_case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Continuation Root Case Id"
+          },
+          "receiving_case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Receiving Case Id"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAllocation"
+            },
+            "type": "array",
+            "title": "Allocations",
+            "description": "本次涉及的实际目标Case及新增/已有成员，按续建顺序返回。"
+          },
+          "incident_receivers": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentReceiver"
+            },
+            "type": "array",
+            "title": "Incident Receivers"
+          },
+          "excluded_alert_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Excluded Alert Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_key",
+          "requested_case_id",
+          "primary_case_id",
+          "continuation_root_case_id",
+          "receiving_case_id",
+          "changed",
+          "allocations",
+          "incident_receivers",
+          "excluded_alert_ids"
+        ],
+        "title": "CaseAllocationReceipt"
+      },
+      "IncidentInvestigationReceipt": {
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "allocation": {
+            "$ref": "#/components/schemas/CaseAllocationReceipt"
+          },
+          "opening": {
+            "$ref": "#/components/schemas/OpeningStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "incident_id",
+          "allocation",
+          "opening"
+        ],
+        "title": "IncidentInvestigationReceipt"
+      },
+      "IncidentInvestigationRequest": {
+        "properties": {
+          "operation_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Operation Key"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_row_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Row Version"
+          },
+          "opening_goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningGoal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "省略或为空时明确未指定调查目标。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_key",
+          "title",
+          "expected_row_version"
+        ],
+        "title": "IncidentInvestigationRequest"
+      },
+      "IncidentReceiver": {
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "active_case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Active Case Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "incident_id",
+          "active_case_id"
+        ],
+        "title": "IncidentReceiver"
+      },
+      "InitialCaseTaskReceipt": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "subject_type": {
+            "type": "string",
+            "const": "case",
+            "title": "Subject Type",
+            "default": "case"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "accepted",
+            "title": "Status",
+            "default": "accepted"
+          },
+          "status_url": {
+            "type": "string",
+            "title": "Status Url",
+            "description": "首轮分析任务详情的相对HTTP地址；accepted仅表示持久受理。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task_id",
+          "subject_id",
+          "status_url"
+        ],
+        "title": "InitialCaseTaskReceipt"
+      },
+      "OpeningGoal": {
+        "properties": {
+          "question_key": {
+            "type": "string",
+            "enum": [
+              "detection_facts",
+              "member_relationships",
+              "behavior_nature",
+              "authorization",
+              "impact"
+            ],
+            "title": "Question Key"
+          },
+          "proposition": {
+            "type": "string",
+            "pattern": "\\S",
+            "title": "Proposition"
+          },
+          "next_step": {
+            "type": "string",
+            "pattern": "\\S",
+            "title": "Next Step"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_key",
+          "proposition",
+          "next_step"
+        ],
+        "title": "OpeningGoal"
+      },
+      "OpeningStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unspecified",
+              "pending",
+              "registered"
+            ],
+            "title": "Status"
+          },
+          "goal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Id"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "question_sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Sequence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "goal_id",
+          "question_id",
+          "question_sequence"
+        ],
+        "title": "OpeningStatus"
+      },
+      "RecordError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RecordErrorDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordError"
+      },
+      "RecordErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "RecordErrorDetail"
+      },
+      "RecordValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordValidationError"
+      }
+    }
+  }
+}

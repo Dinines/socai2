@@ -22,6 +22,16 @@ from .analysis_dispatch_store import DispatchRepository
 from .analysis_dispatcher import AnalysisDispatcher
 from .analysis_task_policy import AnalysisTaskPolicy
 from .analysis_tasks import AnalysisTaskService
+from .response_advice_runtime import configure_advice, consume
+
+
+def joint_policies(config):
+    from .joint_candidates import JointPolicy
+    from .joint_model import ModelPolicy
+
+    options = dict(config)
+    model = ModelPolicy.model_validate(options.pop("model")) if "model" in options else None
+    return JointPolicy.model_validate(options), model
 
 
 def load_profile(path):
@@ -32,6 +42,22 @@ def load_profile(path):
     required = {"enabled", "tenant_id", "database_url_file", "database_connect_args", "database_pool_size",
                 "redis_url_file", "redis_socket_timeout_seconds", "redis_connect_timeout_seconds",
                 "lifecycle_policy_file", "executor_factory", "executor_config_file", "logging_profile_file", "dispatch"}
+    if "investigation_plan_policy" in value:
+        from .joint_model import ModelPolicy
+        ModelPolicy.model_validate(value["investigation_plan_policy"])
+        required.add("investigation_plan_policy")
+    if "joint_policy" in value:
+        joint_policies(value["joint_policy"])
+        required.add("joint_policy")
+    if "risk_policy" in value:
+        from .risk_runtime import validate_policy
+        validate_policy(value["risk_policy"])
+        required.add("risk_policy")
+    if "response_advice_policy_file" in value:
+        path = value["response_advice_policy_file"]
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError("explicit absolute response advice profile required")
+        required.add("response_advice_policy_file")
     if set(value) != required or type(value["enabled"]) is not bool:
         raise ValueError("invalid dispatcher profile fields")
     UUID(value["tenant_id"])
@@ -92,7 +118,45 @@ async def run(profile):
             executors = getattr(importlib.import_module(module), factory)(
                 json.loads(Path(profile["executor_config_file"]).read_text()), service)
             validate_executors(executors)
-            await AnalysisDispatcher(repository, queues, policy, executors).serve(stop)
+            if "incident_diagnosis" in executors and lifecycle.incident_initial_wait_seconds:
+                from .runtime_policy import active_policy
+
+                lifecycle.validate_incident_deadline(
+                    policy.execution_timeout_seconds, active_policy().incident_diagnosis.deadline_seconds
+                )
+            worker = configure_advice(executors, profile.get("response_advice_policy_file"))
+            dispatcher = AnalysisDispatcher(repository, queues, policy, executors)
+            risk = profile.get("risk_policy")
+            joint = profile.get("joint_policy")
+            from .investigation_plan import consume as consume_preparations
+            from .joint_model import ModelPolicy
+
+            planning = profile.get("investigation_plan_policy")
+            model = ModelPolicy.model_validate(planning) if planning else None
+            case = executors["case_investigation"]
+            case.investigation_plan_policy = model
+            async with asyncio.TaskGroup() as group:
+                group.create_task(consume_preparations(case.service, tenant_id, model,
+                                                      policy.poll_interval_seconds, stop, task_policy=lifecycle))
+                if joint:
+                    from .joint_candidates import consume as consume_joint
+                    from .joint_worker import consume as consume_reviews
+
+                    candidates, reviews = joint_policies(joint)
+                    group.create_task(consume_reviews(service, tenant_id, reviews,
+                                                      policy.poll_interval_seconds, stop))
+                    group.create_task(consume_joint(service.sessions, tenant_id, candidates,
+                                                    policy.poll_interval_seconds, stop))
+                if worker is not None:
+                    group.create_task(consume(worker, tenant_id, policy.poll_interval_seconds, stop))
+                if risk and risk["enabled"]:
+                    from .case_service import CaseService
+                    from .risk_runtime import consume as consume_risk
+                    group.create_task(consume_risk(CaseService(service.sessions), tenant_id, risk, stop))
+                try:
+                    await dispatcher.serve(stop)
+                finally:
+                    stop.set()
         finally:
             for name in (signal.SIGTERM, signal.SIGINT):
                 loop.remove_signal_handler(name)

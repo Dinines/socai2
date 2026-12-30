@@ -12,7 +12,7 @@ from app.models import socai2 as m
 
 from . import list_query as lists
 from .baseline_store import CA, RES, RESM, RM, A, C, F, R, StoreError, digest, encoded
-from .case_assessment_sources import source_query
+from .case_assessment_sources import adopted_model_result, adopted_result_id, source_query
 from .case_comparison import project_comparison
 from .case_contracts import (
     CaseBaselineRecord,
@@ -21,6 +21,7 @@ from .case_contracts import (
     CaseQueueMetrics,
     CaseQueuePage,
     CaseQueueQuery,
+    CaseRiskImpact,
     ExecutionSummary,
     HistoryCursor,
     HistoryEntry,
@@ -254,6 +255,54 @@ class CaseReader:
         return CaseQueuePage(items=items, total=total, next_cursor=next_cursor,
             metrics=CaseQueueMetrics.model_validate(metrics))
 
+    async def risk_impact(self, assessment, sources):
+        """Use only the adopted Result's round, even if a later opinion exists."""
+        from pydantic import ValidationError
+        from .severity_opinion import Opinion
+        from .subject_risk_opinions import read
+
+        case_id = assessment["case_id"]
+        previous_id = assessment["previous_assessment_id"]
+        previous = await self.store.one(select(ASSESS.c.conclusion).where(*self.store.where(
+            ASSESS, ASSESS.c.case_id == case_id, ASSESS.c.id == previous_id))) if previous_id else None
+        rid = adopted_result_id(assessment, sources)
+        result = None
+        opinion = None
+        if rid:
+            row = await self.store.one(select(
+                RES.c.id, RES.c.tenant_id, RES.c.case_id, RES.c.kind, RES.c.conclusion_origin,
+                RES.c.validation_state, RES.c.conclusion_state, RES.c.source_run_id,
+                RES.c.case_impact, RES.c.change_summary,
+            ).where(*self.store.where(RES, RES.c.case_id == case_id, RES.c.id == rid)))
+            result = adopted_model_result(assessment, rid, row)
+        if result:
+            run_id = result["source_run_id"]
+            try:
+                candidate = await read(self.store, {"id": run_id}, "candidate")
+                if (isinstance(candidate, dict) and candidate.get("run_id") == str(run_id)
+                        and candidate.get("type") == "severity_opinion_candidate"
+                        and candidate.get("stage") == "C6" and isinstance(candidate.get("unit"), dict)):
+                    opinion = Opinion.model_validate(candidate["unit"].get("value"))
+            except StoreError as exc:
+                if exc.code != "severity_opinion_artifact_invalid":
+                    raise
+            except ValidationError:
+                # An unavailable opinion never replaces the saved Result or blocks the case.
+                pass
+        impact = result["case_impact"] if result else {}
+        gaps = [*impact.get("cannot_generalize", []), *(opinion.limitations if opinion else [])]
+        return CaseRiskImpact(
+            assessment_id=assessment["id"], result_id=result["id"] if result else None,
+            source_run_id=result["source_run_id"] if result else None,
+            previous_assessment_id=previous_id, previous_conclusion=previous["conclusion"] if previous else None,
+            change_summary=result["change_summary"] if result else None,
+            impact_summary=impact.get("summary"), reason=opinion.reason if opinion else assessment["reason"],
+            confirmed=opinion.impact_basis.confirmed if opinion else [],
+            potential=opinion.impact_basis.potential if opinion else [],
+            residual_risks=impact.get("residual_risks", []),
+            limitations=list(dict.fromkeys(gaps)), source_refs=opinion.source_refs if opinion else [],
+        )
+
     async def case(self, case_id):
         cas = await self.store.case(case_id, lock=False)
         total = await self.count(CA, CA.c.case_id == case_id)
@@ -311,6 +360,7 @@ class CaseReader:
             "linked_incidents_truncated": linked_count > len(linked),
             "members_truncated": total > len(members), "current_assessment": assessment,
             "page_data": page_data,
+            "risk_impact": await self.risk_impact(row, sources) if assessment else None,
             "baseline_records": [{"run": await project_comparison(self.store, RunView, r), "start_eligibility": await self.eligibility(cas, r, total)} for r in baseline]}
 
     async def history(self, case_id, *, limit=20, cursor=None):
@@ -484,10 +534,14 @@ class CaseReader:
         return delivery
 
     async def signed_conclusion(self, run, result, delivery=None):
-        """Check a single C6 result against its own signed requests, not live case material."""
+        """Check a result against the evidence frozen by its own executor."""
         from .baseline_context import SCHEMA as context_schema
         from .baseline_context import STATEMENT_SUPPORT_KEY
         from .case_previous_analysis import Sources
+        from .proactive_execution import VERSION, confirmed_conclusion
+
+        if run["executor_version"] == VERSION:
+            return await confirmed_conclusion(self.store, run, result)
 
         case_id, run_id = run["case_id"], run["id"]
         owned = self.store.where(F, F.c.case_id == case_id, F.c.run_id == run_id)

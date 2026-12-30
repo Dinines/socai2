@@ -15,6 +15,8 @@
 | [case-model-calls.example.toml](case-model-calls.example.toml) | 仅本机新调查可选。将所选完整策略的 `case.max_model_calls` 从 6 改为 10。此示例只说明单项改动，不能单独加载，加载程序不会自动合并 |
 | [knowledge-profile.json](knowledge-profile.json) | 启用知识时提供embedding/Qdrant/私密key；其余检索参数通常保留 |
 
+**硅基流动案件策略。** 把[片段](case-siliconflow.example.toml)按表合入选定的标准 Chat Completions 完整策略，显式指定 `SOCAI2_INVESTIGATION_POLICY` 绝对路径，避免后加载的模型环境文件覆盖它。首轮前核对有效策略快照与网关超时。C3 初判读取及 C6 整流上限各 600 秒，仍受整案剩余时间限制。可选 `model.case_json_temperature` 仅影响 C3 / C6 计量阶段，范围 0 至 1，默认 0。可选 `model.case_stream_max_structure_whitespace` 为正整数，默认关闭，只在标准协议 C6 流中检查 JSON 字符串外的连续布局空白。可选 `model.c6_stream_frequency_penalty` 仅随 C6 流式请求发送，接受大于零且不超过 2 的数值，默认省略。可选 `model.c6_stream_single_sentence` 为布尔值，默认关闭。启用时仅限定 C6 流式陈述的中文句界，保留原文逐句核验。上述四项不能直接并入 vLLM 模板。出现 `CaseStreamLayoutStall` 时保留前缀，按执行未知核查，不自动重发。详见[第七案诊断、启用和回退](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/case-siliconflow-timeouts.md)。
+
 **整案流式收尾的等待时限。** 本机[当前模板](investigation-policy-case-v1.toml#L3)为 C6 流式请求单独设置 `c6_stream_timeout_seconds = 600`。可选值是正整数，上限为 Case 总时限。省略时沿用 `single_model_timeout_seconds`。网关等待和 HTTP 传输都取该值与本轮剩余时间中的较小值。前序分析为收尾预留的 300 秒保持不变。分组、跨组综合和补核心沿用非流式时限。遇到超时保留已收片段和真实用量，未报用量保持未知，禁止根据片段重发。上线时先核双端代码支持此键，再在同一空闲窗口更新实际策略并重载。回退时先恢复原策略，再恢复原代码。
 
 **整案初判的读等待。** 本机[模板](investigation-policy-case-v1.toml#L4)将普通 C3 首次请求的 `c3_read_timeout_seconds` 设为 600。可选值为正整数秒，不能超过 Case 总时限。省略时沿用 `single_model_timeout_seconds`。读等待约束两次接收数据之间的间隔，实际还受扣除收尾预留后的绝对剩余时间限制。连接、写入和连接池等待仍受通用时限约束。分组局部及综合、补答、纠正、再分析和题级调用不使用这个键。读取超时且无派发证据时保留未知，不补发。更新前先核原生 HTTP 与调度器均支持此键，在空闲窗口装载并核实新快照。回退时先恢复原策略，再恢复原代码，保留历史快照。
@@ -34,6 +36,16 @@
 模板中有默认值不代表字段可删；严格loader仍要求完整键集。地址、库、租户和秘密文件必须按本批明确配置，不继承终端环境或自动回落正式库。PG目标使用账号密码，不要求客户端CA；生产模板require保留服务器TLS，本机实际传输模式必须据该隔离服务确认，不拿无TLS连接冒称验证了require。
 
 C4 湖查询使用本请求独占连接。当前源码的两份 `investigation-policy*.toml` 已加入 `[query_transport]`：`query_timeout_seconds=20`、`connect_timeout_seconds=10`、`send_receive_timeout_seconds=25`、`close_timeout_seconds=5`。四项均为正数，查询时限至少1秒，并受本 Run 剩余时限约束；关闭观察超时只记异常，仍须等待线程退出后才能释放名额。实际启用 C4 查询必须显式提供此表，不从其它环境回落。下一次统一打包需冻结该策略及 `app/db/clickhouse_owned.py`；旧发布包保留，不因模板更新宣称21已加载。
+
+## 告警响应建议
+
+本节同时说明事件和调查开关。三层处理规则见[设计说明](../../docs/design/response-advice.md)。
+
+先完成[迁移 138 和角色授权](../database/response_advice.sql)。[联合调度模板](analysis-aic-dispatch.example.json)的 `response_advice_policy_file` 指向容器内的绝对路径。按清单将 [策略示例](response-advice.example.toml) 复制到对应位置，示例默认关闭。省略整个选择项则不登记也不消费。已选择时路径必须绝对且策略可读有效。要开启时在所选文件中设置 `enabled = true`，启动该配置的调度进程。默认只对已采用的新告警分诊生效。要同时消费事件，在同一文件再设置 `incident_enabled = true`。单次诊断与分批最终综合共用已采用发布点，分组结果不触发。三层均不补旧版。关闭时保留查询和历史记录。
+
+案件登记需同时打开 `enabled` 和 `case_enabled`，不依赖事件开关。为 HTTP 写端的 `SOCAI2_RESPONSE_ADVICE_POLICY_FILE` 和联合调度的 `response_advice_policy_file` 指定同一份策略文件的挂载绝对路径。离线新装从调度模板同步该路径。人工采用和改判由 HTTP 写端登记，自动采用由调查执行器登记，均由调度进程消费。已装迁移 138 的库也需要重放当前[角色授权脚本](../database/response_advice.sql)，以便消费端核对成员及任务反馈版本。建议配置缺失或错误不能使人工判断写入失败，需检查登记日志及任务实际生成情况。
+
+消费者沿用调度租户和 `dispatch.poll_interval_seconds` 空闲间隔。模型走同一调查策略与租户网关，使用 Deep 输出档，单独受 `deadline_seconds`、`max_total_tokens` 和 `max_attempts` 限制。一次尝试只有一次请求，失败不会触发自动重派。检查发布后的任务、独立尝试和[建议 GET](../../docs/integration/response-advice.md#调查服务查询)，不可仅凭进程存活判定已生成。
 
 ## 可选的活动策略
 

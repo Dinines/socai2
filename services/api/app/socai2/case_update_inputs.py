@@ -74,12 +74,12 @@ def unchanged(old_context, current, incident_ids=None):
     old = (old_context.update_context or {}).get("business_view") or business_view(old_context)
     if incident_ids is not None:
         # A disappearing/stale diagnosis is not a new upstream conclusion.
-        # Only currently terminal I materials can drive this automatic check;
-        # alert changes reach Case through I, while effective H stays independent.
+        # Case membership is an independent input. A/H changes on the same
+        # member still need applicable I before they can trigger a Case run.
         applicable = {iid for iid in incident_ids if current["incidents"].get(iid) is not None}
 
         def automatic(value):
-            return {"human_feedback": value["human_feedback"], "incidents": {
+            return {"members": set(value["alerts"]), "human_feedback": value["human_feedback"], "incidents": {
                 iid: {key: field for key, field in row.items() if key != "case_member_ids"}
                 for iid in applicable if (row := value["incidents"].get(iid)) is not None}}
 

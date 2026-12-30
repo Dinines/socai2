@@ -322,3 +322,36 @@ def test_subject_risk_policy_remains_backend_only(sample):
     assert "manual_severity_revision" not in prepared["user"]
     assert prepared["data"]["program_facts"]["incident_severity"]["severity_effective"] == "high"
     assert source == before
+
+
+@pytest.mark.parametrize("mode", ["none", "partial", "outside", "background", "mixed"])
+def test_reviewed_members_bound_diagnosis_and_support(sample, mode):
+    from uuid import uuid4
+
+    from app.socai2 import ai_stage_delivery, business_verdict
+
+    request = build(sample)
+    request["business_verdict_version"] = business_verdict.VERSION
+    body = answer(request)
+    body["business_verdict"] = "malicious"
+    selected = body["members"]
+    assert len(selected) >= 2
+    first, second = [m["source_ids"][0] for m in selected[:2]]
+    if mode in {"none", "partial", "outside"}:
+        for member in selected[int(mode != "none"):]:
+            member.update(state="not_reviewed", source_ids=[])
+        body["diagnosis"]["source_ids"] = [second if mode == "outside" else first]
+    else:
+        sid = uuid4().hex
+        original = request["source_map"][first]
+        request["source_map"][sid] = {**original, "membership_basis": "history_record_outside_case",
+            "record_alert_ids": [str(uuid4())], "proof_alert_ids": [],
+            "ref": {**original["ref"], "type": "artifact", "role": "human_statement"}}
+        selected[0].update(state="summarized", source_ids=([first] if mode == "mixed" else []) + [sid])
+    received = ai_stage_delivery.receive("I", json.dumps(body), request, str(uuid4()))
+    assert received["use"]["conclusion_available"] == (mode == "partial")
+    if mode != "partial":
+        assert "$.business_verdict" not in received["use"]["material_paths"]
+        assert received["invalid_units"]
+    else:
+        assert received["result"].business_verdict == "malicious"

@@ -25,13 +25,29 @@ LIMITATIONS = ["host_time_match_is_not_causality_or_alert_membership",
 
 def catalog(context, tenant_id):
     from app.core.config import settings
+
+    from .case_execution_input import CaseExecutionPolicy, pending_scope, window
+
+    # Membership changes the Case's context. It cannot authorize a new
+    # collection target or widen the existing source-specific time window.
+    pending = pending_scope(context)
+    if pending:
+        allowed = {aid: item for aid, item in context.alerts.items() if aid not in pending}
+        scope = {"alert_ids": [aid for aid in context.scope.alert_ids if str(aid) in allowed],
+                 "object_keys": sorted({obj["object_key"] for item in allowed.values() for obj in item.objects})}
+        if context.query_preparation is not None:
+            policy = CaseExecutionPolicy.from_config({
+                key: context.query_preparation[key] for key in ("query_window", "log_query")})
+            scope["window_start"], scope["window_end"] = window(context, allowed, policy)
+        context = context.model_copy(update={"alerts": allowed, "scope": context.scope.model_copy(update=scope)})
     legacy = _legacy_catalog(context, tenant_id)
-    if not settings.SOCAI2_LAKE_QUERY_PROFILE_FILE:
-        return legacy
-    from . import lake_evidence_v2
-    value = lake_evidence_v2.catalog(context, tenant_id)
-    value["bindings"].update({key: binding for key, binding in legacy["bindings"].items()
-                              if binding["tool_name"] == "product_host_details"})
+    value = legacy
+    if settings.SOCAI2_LAKE_QUERY_PROFILE_FILE:
+        from . import lake_evidence_v2
+        value = lake_evidence_v2.catalog(context, tenant_id)
+        value["bindings"].update({key: binding for key, binding in legacy["bindings"].items()
+                                  if binding["tool_name"] == "product_host_details"})
+    value["omissions"].extend({"alert_id": aid, "reason": "query_scope_confirmation_required"} for aid in pending)
     return value
 
 

@@ -96,11 +96,12 @@ def prepared(goal):
     store = BaselineStore(None, uuid4())
     store.one = AsyncMock(return_value={"username": "陈思远"})
     store.case = AsyncMock(return_value={"handling_status": "new"})
+    store.members = AsyncMock(return_value=set(scope.alert_ids))
     store.receipt = AsyncMock(return_value=None)
     store.now = AsyncMock(return_value=now)
     store.read_context_record = AsyncMock(return_value=(uuid4(), context))
     store.save_input_artifact = AsyncMock()
-    store.event = AsyncMock()
+    store.event = AsyncMock(return_value=uuid4())
     return store
 
 
@@ -115,7 +116,8 @@ def test_opening_goal_still_requires_next_step(goal):
 async def test_first_open_then_reuse_original_receipt(goal, prepared, monkeypatch):
     store, cid, run = prepared, goal.case_id, uuid4()
     state = CaseMemory(case_id=cid)
-    monkeypatch.setattr(memory, "read_memory", AsyncMock(return_value=state))
+    monkeypatch.setattr(memory, "read_memory", AsyncMock(return_value=state.model_copy(deep=True)))
+    monkeypatch.setattr(memory, "append_event", AsyncMock())
     result = await opening.ensure_opening(store, cid, run)
     query = store.one.await_args.args[0]
     assert set(query.compile().params.values()) == {store.tenant_id, goal.actor_id}

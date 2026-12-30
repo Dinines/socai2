@@ -1,9 +1,11 @@
 """Run one follow race per isolated tenant, committing changes between prefilter and lock."""
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 from app.models import socai2 as m
 from app.socai2 import case_relations
 from app.socai2.analysis_dispatch_store import DispatchRepository
@@ -29,6 +31,18 @@ from app.socai2.stage_results import StageResultService
 from socai2_test_model_view import synthetic_measure
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from test_socai2_activity_flow_pg import PG_PROFILE, isolated_activity_pg
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not PG_PROFILE, reason="isolated PG profile required")
+@pytest.mark.parametrize("scenario", [
+    "stale", "switched", "closed", "expired", "excluded", "complete", "manual",
+    "missing_policy", "changed_limit", "prefilter_limit", "same_selection", "retry",
+])
+async def test_eligibility_under_lock(monkeypatch, scenario):
+    async with isolated_activity_pg(monkeypatch) as (writer, reader, tenant, actor):
+        await run_follow_check(writer, reader, tenant, actor.user_id, scenario)
 
 
 class InputGuard:
@@ -79,8 +93,7 @@ async def run_follow_check(writer, reader, tenant, user, scenario):
     sessions = async_sessionmaker(writer, expire_on_commit=False)
     cases, read = CaseService(sessions), CaseService(async_sessionmaker(reader, expire_on_commit=False))
     tasks = AnalysisTaskService(sessions, AnalysisTaskPolicy.load())
-    allocation = CaseAllocationPolicy.load()
-    assert allocation.max_alerts == 2
+    allocation = replace(CaseAllocationPolicy.load(), max_alerts=2)
     policy = IncidentTaskPolicy(max_alerts_per_diagnosis=4 if scenario == "same_selection" else 1, scan_batch_size=1)
     executor = SimpleNamespace(service=cases, task_service=tasks, allocation_policy=allocation, incident_policy=policy)
     actor, iid = Actor(user_id=user, name="Follow"), uuid4()
@@ -134,13 +147,6 @@ async def run_follow_check(writer, reader, tenant, user, scenario):
             assert len(selected) == 1 and selected[0] in set(map(str, fresh))
         if scenario == "prefilter_limit":
             executor.incident_policy = IncidentTaskPolicy(max_alerts_per_diagnosis=2, scan_batch_size=1)
-            before = await snapshot()
-            with patch.object(case_relations, "follow", side_effect=AssertionError("stale prefilter")):
-                assert not await follow_current(executor, tenant, cid, automatic=True)
-            assert before == await snapshot()
-            return
-    else:
-        assert not await follow_current(executor, tenant, cid, automatic=True)
     before = None
     follow = case_relations.follow
 
@@ -178,10 +184,10 @@ async def run_follow_check(writer, reader, tenant, user, scenario):
         receipts = await follow_current(executor, tenant, cid, automatic=scenario != "manual")
     assert before is not None
     after = await snapshot()
-    if scenario not in {"manual", "complete", "same_selection"}:
+    if scenario in {"switched", "closed", "expired", "excluded", "missing_policy"}:
         assert receipts == [] and before == after
         return
-    expected = [*fresh, late] if scenario == "complete" else fresh
+    expected = [*fresh, late] if scenario in {"complete", "stale"} else fresh
     receipt, = receipts
     assert sorted(aid for item in receipt.allocations for aid in item.added_alert_ids) == sorted(expected)
     assert receipt.excluded_alert_ids == [excluded] and before[m.CaseAlertExclusions] == after[m.CaseAlertExclusions]

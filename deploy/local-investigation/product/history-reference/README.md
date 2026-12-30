@@ -30,7 +30,7 @@ python -B "$OPERATOR" query --config "$CONFIG"
 
 私密回执区分 `matched`、`partial`、`empty`、`excluded`、`not_queried`、`failed` 与 `unknown`。原始卡片只在内存构建。向量库只保留向量、过滤元数据、版本引用与指纹。原库、共享索引和调查工件无写入。
 
-本次范围核对（本机留存 `../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06_scope.py`）和独立进程启动器（本机留存 `../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06_run.py`）绑定已获准的批次，实际交接和停止位置见[回执](../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06-read.md)。已执行的批次不重派。
+本次[范围核对](../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06_scope.py)和[独立进程启动器](../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06_run.py)绑定已获准的批次，实际交接和停止位置见[回执](../../../../docs/operations/evidence/investigation-v2-history-local-20261213-01/06-read.md)。已执行的批次不重派。
 
 ## 维护已交接的题级历史告警
 

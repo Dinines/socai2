@@ -5,8 +5,9 @@ from math import isfinite
 from uuid import UUID
 
 import httpx
-from app.core.airgap import AirgapViolation
 from sqlalchemy.exc import SQLAlchemyError
+
+from app.core.airgap import AirgapViolation
 
 from . import investigation_alert_reference as references
 from . import knowledge_config, knowledge_history, knowledge_source
@@ -77,6 +78,8 @@ def _reference(row, key, profile):
         "alert_ids": key["alert_ids"],
         "reference": {
             "document_id": row["record_id"],
+            "purpose":row["purpose"],
+            **({"binding":row["binding"]} if "binding" in row else {}),
             "content_sha256": row["content_sha256"],
             **(
                 {
@@ -130,15 +133,11 @@ async def recall_history(
     items = {}
     result = {"status": "not_queried", "items": [], "gaps": gaps}
     path = os.environ.get("SOCAI2_INVESTIGATION_HISTORY_PROFILE")
-    if path is None and not knowledge_config.configured():
+    if path is None:
         gaps.append({"reason": "knowledge_profile_missing"})
         return result
     try:
-        profile, fingerprint = (
-            knowledge_config.load()
-            if path is None
-            else knowledge_config.load(profile_path=path)
-        )
+        profile, fingerprint = knowledge_config.load(profile_path=path)
     except SourceUnavailable:
         result["status"] = "failed"
         gaps.append({"reason": "knowledge_profile_missing_or_invalid"})
@@ -166,6 +165,7 @@ async def recall_history(
             else:
                 manifest = references.load_manifest()
             manifest.authorized(tenant_id, profile, fingerprint)
+            result["manifest_sha256"] = digest(manifest.model_dump(mode="json"))
             keys = references.selectors(
                 {aid: materials[aid] for aid in alerts},
                 context.scope.window_start,
@@ -173,6 +173,8 @@ async def recall_history(
                 gaps,
             )
         else:
+            if references.MANIFEST in os.environ or "SOCAI2_INVESTIGATION_HISTORY_SCHEDULE" in os.environ:
+                raise SourceUnavailable("history_manifest_mismatch")
             scoped = context.model_copy(update={"alerts": alerts})
             purpose = knowledge_history.PURPOSE
             history_only = profile.model_copy(
@@ -196,6 +198,8 @@ async def recall_history(
         gaps.append({"reason": "history_topic_missing", "alert_ids": sorted(missing)})
     if not keys:
         return result
+    result.update(tenant_id=str(tenant_id), case_id=str(context.case_id),
+                  source_mode=profile.history.source, as_of=context.captured_at.isoformat())
     budget = profile.topics.max_queries
     for key in keys[budget:]:
         gaps.append({"reason": "knowledge_query_budget", "alert_ids": key["alert_ids"]})
@@ -205,6 +209,7 @@ async def recall_history(
     for key in keys[:budget]:
         key["filters"]["exclude_alert_ids"] = excluded
         key["profile_sha256"] = fingerprint
+        key["as_of"] = result["as_of"]
         try:
             if manifest is not None:
                 rows, receipt = await references.query(
@@ -214,11 +219,16 @@ async def recall_history(
                 rows, _, metadata = await knowledge_source.query(
                     service,
                     tenant_id,
-                    {"parameters": {"selectors": [key]}},
+                    {"parameters": {"selectors": [key], "as_of":result["as_of"]}},
                     history_profile_path=path,
                 )
                 receipt = metadata["queries"][0]
-            refs = [_reference(row, key, profile) for row in rows]
+            refs = []
+            for row in rows:
+                try:
+                    refs.append(_reference(row, key, profile))
+                except SourceUnavailable as exc:
+                    gaps.append({"reason":str(exc),"alert_ids":key["alert_ids"]})
         except (httpx.TransportError, TimeoutError):
             unknown = True
             gaps.append(
@@ -250,8 +260,7 @@ async def recall_history(
         for candidate in receipt["candidates"]:
             reason = candidate.get("reason") or ""
             if (
-                reason.startswith("history_")
-                or reason == "knowledge_index_content_hash_mismatch"
+                reason.startswith(("history_", "knowledge_"))
             ):
                 gaps.append({"reason": reason, "alert_ids": key["alert_ids"]})
         for ref in refs:
@@ -264,3 +273,95 @@ async def recall_history(
         result["status"] = "matched" if items else "empty"
     result["items"] = list(items.values())
     return result
+
+
+def _authorized(context, tenant, path):
+    """Bind a frozen reference to the currently selected, independent source."""
+    saved = context.history
+    if (not path or not context.profile.use_history or str(tenant)!=saved.get("tenant_id")
+            or str(context.case_id)!=saved.get("case_id")):
+        raise SourceUnavailable("history_scope_changed")
+    profile, fingerprint = knowledge_config.load(profile_path=path)
+    if (fingerprint!=saved["profile_sha256"] or not profile.history
+            or profile.history.source!=saved["source_mode"]):
+        raise SourceUnavailable("history_source_changed")
+    schedule_path = os.environ.get("SOCAI2_INVESTIGATION_HISTORY_SCHEDULE")
+    if profile.history.source==references.MODE:
+        if schedule_path:
+            from .investigation_history_jobs import selected_manifest
+            manifest = selected_manifest(schedule_path)
+        else:
+            manifest = references.load_manifest()
+        if digest(manifest.model_dump(mode="json"))!=saved.get("manifest_sha256"):
+            raise SourceUnavailable("history_manifest_changed")
+        return profile,manifest.authorized(tenant,profile,fingerprint)
+    if references.MANIFEST in os.environ or schedule_path or saved.get("manifest_sha256"):
+        raise SourceUnavailable("history_source_changed")
+    return profile,None
+
+
+async def _available(store,context,profile,approved,ref,view):
+    from . import knowledge_lifecycle as life
+
+    tenant = store.tenant_id
+    cutoff = life.instant(context.history["as_of"])
+    if cutoff > context.captured_at or ref["purpose"]!=knowledge_history.PURPOSE:
+        return False
+    source = ref["source"]
+    if approved is not None:
+        allowed = approved.get(source["alert_id"])
+        if not allowed or allowed.model_dump(mode="json")!=source:
+            return False
+    row = await knowledge_history.source_row(store.db,tenant,source["alert_id"])
+    if not row or str(row["alert"]["tenant_id"])!=str(tenant):
+        return False
+    card = knowledge_history.card_from(row,profile)
+    if (card["source"]!=source or str(knowledge_history.document_id(tenant,card))!=ref["document_id"]
+            or any(row["alert"].get(f"latest_{k}_id")!=source[k+"_id"]
+                   for k in ("triage","feedback","material"))):
+        return False
+    usability = knowledge_history.eligible_at(row,cutoff)
+    for key in ("triage","feedback"):
+        if key in view and (usability[key]!="usable_saved_judgment" or
+                            view[key]!={k:card[key][k] for k in ("verdict","rationale")}):
+            return False
+    if approved is not None:
+        return ref.get("source_mode")==references.MODE and digest(card)==ref["content_sha256"]
+    doc = (await life.documents(store.db,tenant,[UUID(ref["document_id"])] )).get(ref["document_id"])
+    return not life.unavailable(doc,tenant,cutoff) and (
+        knowledge_config.content_hash(doc)==ref["content_sha256"]
+        and knowledge_history.parse(doc,profile)==card
+        and life.binding(doc,context.history["profile_sha256"],ref["purpose"],cutoff)==ref["binding"]
+    )
+
+
+async def current_history(store,context,question=None):
+    """No external calls. Deferred and other-question hits cannot invalidate this candidate."""
+    try:
+        items = [item for packet in context.packets for item in packet.view.get("history",[])
+                 if question is None or item["question"]==question]
+        if not items:
+            return True
+        profile,approved = _authorized(context,store.tenant_id,os.environ.get(references.PROFILE))
+        verified = set()
+        for item in items:
+            src = context.sources[item["ref"]]
+            alias = item["question"]
+            owner = context.sources[alias]
+            index = src["history_index"]
+            match = context.history["items"][index]
+            if (type(index) is not int or index<0 or src["question"]!=alias
+                    or src["bound_question_id"]!=owner["question_id"]
+                    or src["bound_question_version"]!=owner["version"]
+                    or src["reference_sha256"]!=digest(match)
+                    or not set(src["matched_alert_ids"])<=set(owner["scope"]["alert_ids"])
+                    or not set(src["matched_alert_ids"])<=set(match["alert_ids"])
+                    or {k:v for k,v in item.items() if k not in {"ref","alerts","question"}}!=match["view"]):
+                return False
+            if index not in verified and not await _available(
+                    store,context,profile,approved,match["reference"],match["view"]):
+                return False
+            verified.add(index)
+        return True
+    except (SourceUnavailable,KeyError,IndexError,TypeError,ValueError,OverflowError):
+        return False

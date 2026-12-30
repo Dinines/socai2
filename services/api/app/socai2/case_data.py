@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 
 from app.models import socai2 as m
 
-from .baseline_store import C, F, StoreError, digest
+from .baseline_store import C, F, StoreError, digest, require_open_case
 from .case_assessment_sources import adopted_result_id, adopted_verdict, source_query
 from .case_data_contracts import (
     KIND,
@@ -159,8 +159,14 @@ async def validate_sources(index, tenant_id, case_id, lookup, objects):
                       entry.threat.source_refs if entry.threat else []):
             if group and set().union(*(bound[(r.type, r.id, r.source_path)] for r in group)) != members:
                 raise StoreError("evidence_sources_do_not_cover_entry", 422)
+        # Bind each object to a primary source in this entry. Another
+        # material of the same member (or a verdict citation) is not enough.
+        materials = {str(ref.id): bound[(ref.type, ref.id, ref.source_path)]
+                     for ref in entry.source_refs if ref.type == "alert_material"}
         for obj in entry.object_keys:
-            if (str(obj.material_id), obj.object_key) not in objects or str(objects[(str(obj.material_id), obj.object_key)]) not in members:
+            mid = str(obj.material_id)
+            owner = objects.get((mid, obj.object_key))
+            if owner is None or str(owner) not in materials.get(mid, ()):
                 raise StoreError("evidence_object_not_in_material_scope", 422)
         # Explicit labels are stored verbatim with their role, never inferred
         # from a command or free-form model paragraph.
@@ -282,7 +288,7 @@ async def read_page_data(store, cas):
         assessment["sources"] = sorted([dict(r) for r in sources.mappings()], key=lambda r: str(r["id"]))
         rid = adopted_result_id(row, assessment["sources"])
         assessment["business_verdict"] = adopted_verdict(row, rid, await lookup("result", rid) if rid else None)
-    return CasePageData(classification=cas.get("classification"), due_at=cas.get("due_at"),
+    return CasePageData(classification=cas.get("classification"),
         determination=assessment["conclusion"] if assessment else None, assessment=assessment, evidence=view)
 
 
@@ -326,7 +332,7 @@ async def export_page_data(tables):
             assessment["sources"] = projected_sources
             rid = adopted_result_id(row, projected_sources)
             assessment["business_verdict"] = adopted_verdict(row, rid, await lookup("result", rid) if rid else None)
-        page = CasePageData(classification=cas.get("classification"), due_at=cas.get("due_at"),
+        page = CasePageData(classification=cas.get("classification"),
             determination=assessment["conclusion"] if assessment else None, assessment=assessment, evidence=evidence)
         outputs.append({"tenant_id": str(tenant), "case_id": str(cid), "case_row_version": cas["row_version"],
             "current_assessment_id": str(cas["current_assessment_id"]) if cas["current_assessment_id"] else None,
@@ -371,6 +377,7 @@ async def write_data(service, tenant_id, case_id, request, actor, *, evidence=Fa
             return CaseDataReceipt.model_validate(prior["outcome"])
         if cas["row_version"] != request.expected_row_version:
             raise StoreError("case_row_version_conflict")
+        require_open_case(cas)
         now, values = await store.now(), {}
         if evidence:
             index, current = request.index, cas["current_evidence_artifact_id"]
@@ -379,7 +386,7 @@ async def write_data(service, tenant_id, case_id, request, actor, *, evidence=Fa
             identity = await save_index(store, cas, index, actor_id=actor.user_id, now=now)
             values = {"current_evidence_artifact_id": identity}
         else:
-            values = {"classification": request.classification, "due_at": request.due_at}
+            values = {"classification": request.classification}
         changed = any(cas[k] != v for k, v in values.items())
         before = {k: str(cas[k]) if cas[k] is not None else None for k in values}
         after = {k: str(v) if v is not None else None for k, v in values.items()}

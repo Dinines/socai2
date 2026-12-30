@@ -12,10 +12,12 @@ from .investigation_memory_contracts import (
     AnswerVersion,
     Assignment,
     BoundField,
+    CaseMembership,
     CaseMemory,
     FieldCorrection,
     IncidentInflow,
     MaterialRevision,
+    MembershipCorrection,
     MemoryChange,
     QuestionMemory,
     QuestionOpened,
@@ -170,19 +172,21 @@ def _change(change: MemoryChange, previous: tuple[int, Verdict] | None) -> RoomC
             verdict=item.verdict,
             comparison=comparison,
         )
-    elif isinstance(item, FieldCorrection):
+    elif isinstance(item, (FieldCorrection, MembershipCorrection)):
         reason = item.reason
+    elif isinstance(item, CaseMembership):
+        reason = f"人工调整案件成员，加入 {len(item.added)} 条，移除 {len(item.removed_alert_ids)} 条"
     return RoomChange(
         sequence=item.sequence,
-        kind=item.kind,
+        kind="corrected" if isinstance(item, (CaseMembership, MembershipCorrection)) else item.kind,
         recorded_at=item.recorded_at,
         actor_id=item.actor_id,
         service_name=item.service_name
         if isinstance(item, (IncidentInflow, MaterialRevision))
         else None,
         affected_question_ids=change.affected_question_ids,
-        incident_id=item.incident_id if isinstance(item, IncidentInflow) else None,
-        added_count=len(item.added) if isinstance(item, IncidentInflow) else None,
+        incident_id=item.incident_id if isinstance(item, (IncidentInflow, MembershipCorrection)) else None,
+        added_count=len(item.added) if isinstance(item, (IncidentInflow, CaseMembership)) else None,
         assignee_id=item.assignee_id if isinstance(item, Assignment) else None,
         reason=reason,
         answer_change=answer_change,

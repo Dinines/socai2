@@ -53,7 +53,7 @@ def citation_feedback(stage, content, sources, diagnostics, prepared):
         "instruction": "在相同材料上纠正上一份完整JSON一次，返回原Schema。来源数组不能重复或使用不可见编号；"
             "I的成员、发现和问题仅引用其声明成员的来源，每个声明成员均有相应依据，不能把共同主机或用户名的记录搬给其他成员。"
             "只选择实际支持正文的来源，不为过校验补凑编号、机械扩大成员范围或改判。"
-            "A的确定判定须有原始观察或适用人工陈述支持；标签、查空和缺少授权材料不能证明良性或恶意，证据不足应needs_review。"
+            "A的确定判定须有原始观察支持，人工陈述仅供参考；标签、查空和缺少授权材料不能证明良性或恶意，证据不足应needs_review。"
             "保留独立有效内容，核对正文和引用，不改写输入事实；仍须通过全部校验。"}
 
 
@@ -135,7 +135,7 @@ def review_incident(content, sources, data):
         "findings": [], "open_questions": [], "limitations": []}
     # Check the skeleton too; malformed input/source maps must not create a
     # supposedly valid partial result.
-    incident.parse(json.dumps(neutral), sources, data)
+    incident._parse(json.dumps(neutral), sources, data, isolated_unit=True)
     retained = {"summary": None, "conclusion": None, "members": [], "findings": [], "open_questions": []}
     diagnostics = []
     for key in ("members", "findings", "open_questions"):
@@ -146,7 +146,7 @@ def review_incident(content, sources, data):
             else:
                 candidate[key] = [item]
             try:
-                output, validated = incident.parse(json.dumps(candidate), sources, data)
+                output, validated = incident._parse(json.dumps(candidate), sources, data, isolated_unit=True)
             except StoreError as exc:
                 diagnostics.append(rejected([key, index], item, exc))
                 continue

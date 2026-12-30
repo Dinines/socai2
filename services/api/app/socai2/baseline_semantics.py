@@ -186,7 +186,9 @@ def project(value, *, root="$.ocsf_json"):
         for index, entry in enumerate(entries):
             source = f"{path}[{index}]"
             if (not isinstance(entry, dict) or not isinstance(entry.get("algorithm"), str)
-                    or entry["algorithm"].upper().replace("-", "") != "SHA256"):
+                    or entry["algorithm"].upper().replace("-", "") != "SHA256"
+                    or (entry.get("algorithm_id") is not None
+                        and (type(entry["algorithm_id"]) is not int or entry["algorithm_id"] != 3))):
                 result["omissions"].append({"source_path": root + "." + source, "reason": "sha256_algorithm_not_explicit"})
                 continue
             hashes.append((source + ".value", entry.get("value")))

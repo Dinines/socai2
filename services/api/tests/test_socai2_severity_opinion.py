@@ -150,7 +150,31 @@ def guard():
         "scope_revision": 1, "scope_kind": "whole_case", "subject_type": "case", "members": members,
         "selected_members": members.copy()}
     options = {"run_state": "completed", "current_members": members.copy(), "current_scope_revision": 1, "fresh": True, "newer": False}
-    return row, frozen, {"unit": {"value": opinion()}}, options
+    aid, mid = next(iter(members.items()))
+    resolved = {"source_id": "S1", "alert_ids": [aid],
+                "ref": reference("alert_material", mid, "observation", "$.raw_text")}
+    return row, frozen, {"unit": {"value": opinion(["S1"]), "resolved_refs": [resolved]}}, options
+
+
+@pytest.mark.parametrize("failure", ["empty", "unknown", "human_statement", "source_label", "prior_analysis",
+                                     "outside", "wrong_material"])
+def test_raise_requires_bound_observation_without_changing_the_original(guard, failure):
+    row, frozen, candidate, options = guard
+    unit = candidate["unit"]
+    ref = unit["resolved_refs"][0]
+    if failure == "empty":
+        unit.update(value=opinion(), resolved_refs=[])
+    elif failure == "unknown":
+        unit["value"]["source_refs"].append("missing")
+    elif failure == "outside":
+        ref["alert_ids"] = [str(uuid4())]
+    elif failure == "wrong_material":
+        ref["ref"]["id"] = str(uuid4())
+    else:
+        ref["ref"]["role"] = failure
+    original = copy.deepcopy(unit)
+    assert decision(row, frozen, candidate, **options) == "opinion_missing_or_invalid"
+    assert unit == original
 
 
 @pytest.mark.parametrize("level,expected", [("high", "raised"), ("low", "lower_not_applied"), ("medium", "unchanged")])

@@ -15,8 +15,14 @@ from .alert_attck import BEHAVIOR_ROLES, CATALOG_VERSION
 from .baseline_contracts import Limits
 from .baseline_service import BaselineService
 from .baseline_store import StoreError, digest, encoded
-from .incident_inputs import frozen_priority
-from .stage_inputs import SOURCE_SQL, VERSION, incident_source_sql
+from .incident_inputs import BATCH_STAGE, PLAN_SCHEMA, batch_basis, validate_selection
+from .stage_inputs import (
+    SOURCE_SQL,
+    VERSION,
+    comparison_source,
+    incident_freshness,
+    incident_source_sql,
+)
 from .stage_result_contracts import (
     ALERT_EXECUTOR_VERSION,
     INCIDENT_EXECUTOR_VERSION,
@@ -35,9 +41,34 @@ async def source_input(store, kind, identity, *, validated_triage=False, with_qu
         sql = incident_source_sql(with_queries=with_queries, with_citation_quality=with_citation_quality,
                                   selection_limit=":incident_limit" if incident_limit is not None else None,
                                   priority_sql="CAST(:priority_ids AS jsonb)" if priority_ids is not None else None)
-    return (await store.db.execute(text(sql), {"tenant": store.tenant_id,
+    source = (await store.db.execute(text(sql), {"tenant": store.tenant_id,
         "id": identity, "kind": kind, "version": VERSION, "incident_limit": incident_limit,
         "priority_ids": json.dumps(priority_ids)})).scalar_one()
+    if incident_limit is not None and source["members"]:
+        validate_selection(source, store.tenant_id, identity)
+    return source
+
+
+async def input_current(store, run, source, *, batch=False):
+    if run["kind"] == "incident_diagnosis" and any(k in source for k in (
+            "selection_version", "input_selection", "change_view")):
+        state, _ = await incident_freshness(store, run["incident_id"], run["id"])
+        return state == "current"
+    if run["kind"] == "incident_diagnosis" and await store.one(text("""
+        SELECT 1 FROM socai2.membership_reviews WHERE tenant_id=:tenant
+        AND (source_incident_id=:iid OR target_incident_id=:iid) AND decided_at>=:started LIMIT 1
+    """).bindparams(tenant=store.tenant_id, iid=run["incident_id"], started=run["started_at"])):
+        return False
+    # Unselected direct Runs retain their original, full input contract.
+    _, key = parent(run["kind"])
+    live = await source_input(store, run["kind"], run[key],
+        validated_triage="triage_validation_version" in source,
+        with_queries="query_receipts_version" in source,
+        with_citation_quality="triage_citation_quality_version" in source)
+    if batch:
+        return digest(batch_basis(source)) == digest(batch_basis(live))
+    return digest(comparison_source(source)) == digest(comparison_source(live,
+        risk_version=source.get("risk_input_version")))
 
 
 def parent(kind):
@@ -67,9 +98,13 @@ def validate_refs(payload, source, input_id, tool_refs=None):
     A whole mixed input is an execution receipt, not an observation. Exact JSON
     fields may be cited for material; arbitrary JSONPath/query syntax is refused.
     """
+    from .alert_basic_contract import raw_field_role
+    from .evidence_qualification import assessment_matches
     materials = {x["material"]["id"]: x["material"] for x in source["members"] if x["material"]}
     members = {x["alert"]["id"] for x in source["members"]}
     objects = {o["object_key"] for x in source["members"] for o in x["objects"]}
+
+    material_owners = {x["material"]["id"]: x["alert"]["id"] for x in source["members"] if x["material"]}
 
     def visit(value):
         if isinstance(value, list):
@@ -86,7 +121,8 @@ def validate_refs(payload, source, input_id, tool_refs=None):
                         raise StoreError("stage_material_role_invalid", 422)
                     path = value["source_path"]
                     # Detection/score labels cannot become observations.
-                    if value["role"] == "observation" and (not path or not path.startswith(("$.raw_json.", "$.ocsf_json.", "$.raw_text"))):
+                    if value["role"] == "observation" and (not path or raw_field_role(path) != "observation"
+                            or not (path == "$.raw_text" or path.startswith(("$.raw_json.", "$.ocsf_json.")))):
                         raise StoreError("stage_observation_path_required", 422)
                     if path:
                         if not path.startswith("$."):
@@ -111,12 +147,15 @@ def validate_refs(payload, source, input_id, tool_refs=None):
                     parts = path.split(".") if path else []
                     if not path and value["role"] == "execution_receipt":  # noqa: SIM114 -- whole receipt and typed field are distinct policies
                         pass
-                    elif path == "$.parent" and value["role"] == "source_label" and source["parent"]:  # noqa: SIM114 -- parent and member roles differ
+                    elif path == "$.parent" and value["role"] == "source_label" and source["parent"]:
                         pass
-                    elif (len(parts) == 4 and parts[:2] == ["$", "members"] and parts[2].isdigit()  # noqa: SIM114 -- scalar and whole-field policies stay distinct
+                    elif (len(parts) == 4 and parts[:2] == ["$", "members"] and parts[2].isdigit()
                           and int(parts[2]) < len(source["members"]) and parts[3] in roles
                           and roles[parts[3]] == value["role"] and source["members"][int(parts[2])][parts[3]]):
-                        pass
+                        member = source["members"][int(parts[2])]
+                        if parts[3] in {"triage", "feedback"} and not assessment_matches(
+                                member[parts[3]], member["alert"], member["material"]):
+                            raise StoreError("stage_assessment_material_mismatch", 422)
                     elif (len(parts) == 5 and parts[:2] == ["$", "members"] and parts[2].isdigit()
                           and int(parts[2]) < len(source["members"]) and parts[3:] == ["alert", "event_time"]
                           and value["role"] == "source_label"
@@ -134,12 +173,33 @@ def validate_refs(payload, source, input_id, tool_refs=None):
                 visit(item)
     visit(payload)
 
+    def direct(refs):
+        return {material_owners[r["id"]] for r in refs
+                if r["type"] == "alert_material" and r["role"] == "observation"}
+
+    if ((payload.get("verdict") or payload.get("business_verdict")) not in (None, "needs_review")
+            and not direct(payload.get("source_refs", []))):
+        raise StoreError("stage_direct_observation_required", 422)
+    for finding in payload.get("findings", []):
+        owners = set(finding["scope"]["alert_ids"])
+        support = direct(finding["support"])
+        if finding["state"] in {"observed", "inferred"} and any(
+                ref["type"] == "artifact" and ref["id"] in (tool_refs or {})
+                for ref in finding["support"]):
+            raise StoreError("stage_finding_query_context_only", 422)
+        if (not support <= owners or not direct(finding.get("counterevidence", [])) <= owners
+                or (finding["state"] in {"inferred", "observed"} and support != owners)):
+            raise StoreError("stage_finding_observation_scope_invalid", 422)
+
 
 class StageResultService(BaselineService):
     """Server-internal persistence boundary. A/I calls do not start Case runs."""
 
+    on_alert_published = None
+    on_incident_published = None
+
     async def begin(self, tenant_id, kind, identity, operation_key: UUID, *, producer: str, limits: Limits | None,
-                    requested_by: UUID | None = None, dispatch_context=None, frozen_source=None):
+                    requested_by: UUID | None = None, dispatch_context=None, frozen_source=None, freeze_input=None):
         table, key = parent(kind)
         if dispatch_context is not None:
             task = dispatch_context.task
@@ -147,7 +207,7 @@ class StageResultService(BaselineService):
                     or task["subject_id"] != identity or not isinstance(frozen_source, dict)
                     or operation_key != dispatch_context.operation_key):
                 raise StoreError("analysis_attempt_subject_mismatch", 422)
-        elif frozen_source is not None:
+        elif frozen_source is not None or freeze_input is not None:
             raise StoreError("analysis_attempt_required", 422)
         if not producer.strip():
             raise StoreError("stage_producer_required", 422)
@@ -174,6 +234,13 @@ class StageResultService(BaselineService):
                 if old["request_hash"] != intent:
                     raise StoreError("operation_key_conflict")
                 return {"run_id": rid, "input_artifact_id": old["input_artifact_id"], "newly_claimed": False}
+            if kind == "incident_diagnosis" and dispatch_context is not None and target["handling_status"] == "resolved":
+                from .analysis_dispatch_types import PreparationSkipped
+                from .analysis_task_store import AnalysisTaskStore
+
+                tasks = AnalysisTaskStore(store.db, tenant_id, dispatch_context.repository.service.policy)
+                await tasks.skip_preparation(dispatch_context.attempt["id"], "closed_before_start")
+                return PreparationSkipped("closed_before_start")
             from .runtime_policy import active_policy
             if kind == "incident_diagnosis" and producer == INCIDENT_EXECUTOR_VERSION:
                 from .subject_risk_opinions import initialize_for_analysis
@@ -182,6 +249,14 @@ class StageResultService(BaselineService):
             source = frozen_source if dispatch_context is not None else await source_input(
                 store, kind, identity, validated_triage=producer == INCIDENT_EXECUTOR_VERSION,
                 with_queries=with_queries, with_citation_quality=producer == INCIDENT_EXECUTOR_VERSION)
+            if kind == "incident_diagnosis" and dispatch_context is not None:
+                if freeze_input is not None:
+                    from .analysis_dispatch_types import PreparationSkipped
+
+                    source = await freeze_input(store, dispatch_context)
+                    if isinstance(source, PreparationSkipped):
+                        return source
+                validate_selection(source, store.tenant_id, identity)
             if kind == "incident_diagnosis" and producer == INCIDENT_EXECUTOR_VERSION:
                 from .stage_inputs import RISK_INPUT_VERSION
                 source = {**source, "risk_input_version": RISK_INPUT_VERSION}
@@ -298,17 +373,9 @@ class StageResultService(BaselineService):
                 if not step or active:
                     raise StoreError("stage_execution_not_ready")
             table, key = parent(run["kind"])
-            current_source = await source_input(store, run["kind"], run[key],
-                validated_triage="triage_validation_version" in source,
-                with_queries="query_receipts_version" in source,
-                with_citation_quality="triage_citation_quality_version" in source,
-                incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
-            from .stage_inputs import comparison_source
-            fresh = digest(comparison_source(current_source, risk_version=source.get("risk_input_version"))) == digest(comparison_source(source))
-            from .incident_inputs import BATCH_STAGE, batch_basis
             batch = not is_alert and execution_step_id is not None and step["name"] == BATCH_STAGE
-            if batch:
-                fresh = fresh and digest(batch_basis(current_source)) == digest(batch_basis(source))
+            if is_alert:
+                fresh = await input_current(store, run, source)
             pointer = "latest_triage_id" if is_alert else "latest_diagnosis_id"
             result_table = AS if is_alert else D
             newer = False
@@ -348,6 +415,9 @@ class StageResultService(BaselineService):
                 await store.db.execute(update(D).where(*store.where(D, D.c.id == result_id)).values(state="completed",
                     summary=output.summary, diagnosis=diagnosis, open_questions=payload["open_questions"], generated_at=now,
                     business_verdict=output.business_verdict))
+                # Recheck after saving the answer, before advancing the pointer.
+                fresh = (target["handling_status"] != "resolved"
+                         and await input_current(store, run, source, batch=batch))
             adopted = fresh and not newer
             escalation_decision = None
             if (is_alert and adopted and run["executor_version"] == ALERT_EXECUTOR_VERSION
@@ -384,12 +454,13 @@ class StageResultService(BaselineService):
             if execution_step_id is not None:
                 await store.db.execute(update(steps).where(*store.where(steps, steps.c.id == execution_step_id)).values(
                     state="completed", ended_at=now, output_artifact_id=receipt_id))
+            if is_alert and adopted and self.on_alert_published is not None:
+                await self.on_alert_published(store, run[key], run_id, result_id)
             if not is_alert:
                 from .subject_risk_opinions import apply_saved
-                if batch:
-                    await apply_saved(store, run, batch_current=fresh)
-                else:
-                    await apply_saved(store, run)
+                await apply_saved(store, run, incident_current=adopted)
+                if adopted and self.on_incident_published is not None:
+                    await self.on_incident_published(store, run[key], run_id, result_id)
         # The publication has committed. Knowledge maintenance cannot alter it.
         from .knowledge_sync import after_triage
         await after_triage(self, tenant_id, run, outcome)
@@ -426,19 +497,11 @@ class StageResultService(BaselineService):
             run = await store.one(select(R).where(*store.where(R, R.c.id == run_id)))
             if not run:
                 raise StoreError("stage_run_not_found", 404)
-            _, key = parent(run["kind"])
-            source = (await store.db.execute(select(F.c.content_json).where(*store.where(F, F.c.id == run["input_artifact_id"])))).scalar_one()
-            current_source = await source_input(store, run["kind"], run[key],
-                validated_triage="triage_validation_version" in source,
-                with_queries="query_receipts_version" in source,
-                with_citation_quality="triage_citation_quality_version" in source,
-                incident_limit=source.get("input_selection", {}).get("limit"), priority_ids=frozen_priority(source))
-            if run["kind"] == "incident_diagnosis":
-                from .incident_inputs import PLAN_SCHEMA, batch_basis
-                plan = await store.one(select(F.c.id).where(*store.where(F, F.c.run_id == run_id,
-                    F.c.id == uuid5(run_id, PLAN_SCHEMA), F.c.schema_version == PLAN_SCHEMA)))
-                if plan:
-                    return digest(batch_basis(source)) == digest(batch_basis(current_source))
-            from .stage_inputs import comparison_source
-            return digest(comparison_source(source)) == digest(comparison_source(
-                current_source, risk_version=source.get("risk_input_version")))
+            parent(run["kind"])
+            art = await store.one(select(F.c.content_json).where(*store.where(F,
+                F.c.id == run["input_artifact_id"], F.c.run_id == run_id, F.c.kind == "input_snapshot")))
+            if not art or not isinstance(art["content_json"], dict):
+                return False
+            plan = run["kind"] == "incident_diagnosis" and await store.one(select(F.c.id).where(*store.where(
+                F, F.c.run_id == run_id, F.c.id == uuid5(run_id, PLAN_SCHEMA), F.c.schema_version == PLAN_SCHEMA)))
+            return await input_current(store, run, art["content_json"], batch=bool(plan))

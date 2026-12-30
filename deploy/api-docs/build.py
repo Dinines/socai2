@@ -32,7 +32,7 @@ DESC={
 'next_cursor':'下一页游标；null表示结束。','next_offset':'下一页偏移；null表示结束。','next_before_id':'下一页主体游标；null表示结束。','next_before_run_id':'下一页运行游标；null表示结束。',
 'time_from':'带时区的起点，包含；告警按event_time，事件至少一条成员event_time命中，Case按business_updated_at。','time_to':'带时区的终点，不包含；两端同时传时必须晚于time_from。','sort_by':'服务排序字段，可选值见本接口枚举；记录排序字段缺值时置后，同值按UUID排序；非法sort_by返回422。','sort_order':'asc升序或desc降序，默认desc。','filtered_total':'全部筛选条件命中数，不受分页影响；total和overall_stats仍为租户整体。',
 'q':'标题字面包含或精确UUID搜索；%和_按普通字符处理。','metric':'Case整体指标快捷过滤条件。','classification':'案件分类true_positive/informational/false_positive；null未设置；队列可用not_set过滤未设置。',
-'due_at':'带时区的截止时间；null清空。','source':'本次资料变更来源 manual 或 import。','source_note':'资料修改原因/来源说明，非空。','source_refs':'来源引用；任务写入为type/id，读取为已冻结EvidenceRef，不能把读取对象原样回写。',
+'due_at':'带时区的任务截止时间；null清空。','source':'本次资料变更来源 manual 或 import。','source_note':'资料修改原因/来源说明，非空。','source_refs':'来源引用；任务写入为type/id，读取为已冻结EvidenceRef，不能把读取对象原样回写。',
 'alert_ids':'真实告警UUID集合，禁止重复；具体是新增、完整替换或反馈覆盖范围见操作说明。','incident_ids':'显式关联事件UUID集合，服务展开成员。','target_case_id':'移动目标Case；不得等于路径源Case。',
 'window_start':'窗口起点，带时区；和window_end同时提供或同时为空。','window_end':'窗口终点，带时区且不早于起点。',
 'comparison_result_id':'同案比较结果ID；null表示未指定。','title':'显示标题；写入必须非空，长度约束见Schema。','description':'补充说明，可空；不是程序生成结论。','tags':'标签列表，不替代资产标签。',
@@ -179,7 +179,7 @@ EX['CaseCreate']={'operation_key':ID['operation'],'title':'核查异常登录','
 EX['AssociationRequest']={'operation_key':ID['operation'],'expected_scope_revision':1,'alert_ids':[ID['alert']],'incident_ids':[]}
 EX['MemberChange']={'operation_key':ID['operation'],'expected_scope_revision':1,'alert_ids':[ID['alert']]}
 EX['MoveMembers']={'operation_key':ID['operation'],'target_case_id':ID['target'],'expected_source_scope_revision':1,'expected_target_scope_revision':1,'alert_ids':[ID['alert']]}
-EX['CaseDataUpdate']={'operation_key':ID['operation'],'expected_row_version':1,'classification':'informational','due_at':None,'source':'manual','source_note':'业务负责人确认该案用于跟踪已知活动'}
+EX['CaseDataUpdate']={'operation_key':ID['operation'],'expected_row_version':1,'classification':'informational','source':'manual','source_note':'业务负责人确认该案用于跟踪已知活动'}
 EX['PrepareBaseline']={'operation_key':ID['operation'],'expected_scope_revision':1}
 EX['Start']={'operation_key':ID['operation'],'expected_scope_revision':1,'window_start':None,'window_end':None,'comparison_result_id':None}
 EX['ExecuteStage']={'operation_key':ID['operation']}

@@ -132,11 +132,19 @@ def stream_final(gateway, prepared):
 def reasoning_body(gateway, stage, messages, output_format, *, stream=False, wire_transform=None):
     """Use the identical provider envelope to reserve a group and to send it."""
     from .runtime_policy import active_policy
+    policy = active_policy().model
+    temperature = getattr(policy, "case_json_temperature", 0) if stage in {"C3", "C6"} else 0
+    if stream and stage == "C6" and getattr(policy, "c6_stream_single_sentence", False):
+        from .case_followup_output import single_sentence_stream_format
+        output_format = single_sentence_stream_format(output_format)
     body = prepare_request(gateway, {"model": gateway.model, "messages": messages,
-        "max_tokens": active_policy().model.output_tokens[stage], "temperature": 0,
+        "max_tokens": policy.output_tokens[stage], "temperature": temperature,
         "response_format": output_format})
     if stream:
         body.update(stream=True, stream_options={"include_usage": True})
+        penalty = getattr(policy, "c6_stream_frequency_penalty", None)
+        if stage == "C6" and penalty is not None:
+            body["frequency_penalty"] = penalty
     return wire_transform(body) if wire_transform else body
 
 
@@ -234,7 +242,8 @@ class ModelSteps(BaselineEvidence):
         stream = None
         if stage_code == "C6" and receive_prefix is not None and stream_final(gateway, prepared):
             from .case_chat_stream import CaseChatStream
-            stream = CaseChatStream()
+            from .runtime_policy import active_policy
+            stream = CaseChatStream(getattr(active_policy().model, "case_stream_max_structure_whitespace", None))
         meter_stage, body = request_body(gateway, stage_code, prepared, output_format,
                                          stream=stream is not None, wire_transform=wire_transform)
         predecessor = {} if group else prepared.get("case_boundary", {}).get("predecessor_reference", {})
@@ -338,6 +347,9 @@ class ModelSteps(BaselineEvidence):
                 request["payload"]["case_group"] = group
             refs = [reference("artifact", UUID(i), "execution_receipt") for i in prepared["input_artifact_ids"]]
             request_id = await self.save(store, run, model_id, request, "model_request", refs)
+            from .case_knowledge_ledger import record_selection, record_response
+            selected_knowledge = await record_selection(store, run, stage_id, stage_code, request_id,
+                                                         prepared, owner["question_id"])
             await store.db.execute(update(S).where(*store.where(S, S.c.id == model_id)).values(input_artifact_id=request_id))
             seconds = remaining_seconds(limits, now, reservation, stage_code)
             if group:
@@ -384,6 +396,7 @@ class ModelSteps(BaselineEvidence):
                     "request_id": observed_usage["request_id"], "usage": observed_usage}
                 response_id = await self.save(store, run, model_id, response, "model_response",
                     [reference("artifact", request_id, "execution_receipt")])
+                await record_response(store, request_id, selected_knowledge, response_id, None, dispatched)
                 failure = {**error(outcome.error_code, now), "request_dispatched": dispatched}
                 if (stage_code == "C6" and dispatched is False and outcome.outcome == "failed" and outcome.retryable
                         and outcome.error_code == "service_unavailable"):
@@ -490,6 +503,7 @@ class ModelSteps(BaselineEvidence):
                 response["payload"]["correction_feedback"] = feedback
             response_id = await self.save(store, run, model_id, response, "model_response",
                 [reference("artifact", request_id, "execution_receipt")])
+            await record_response(store, request_id, selected_knowledge, response_id, parsed)
             await store.db.execute(update(S).where(*store.where(S, S.c.id == model_id)).values(
                 state="completed" if parsed else "failed", ended_at=now, output_artifact_id=response_id,
                 usage=recorded, error={**error(reason or usage_issue, now), "usage_issue": usage_issue}

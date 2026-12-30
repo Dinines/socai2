@@ -12,11 +12,11 @@ from .citation_quality import new_review
 MAX_MAPPINGS = 8
 FIELD = "attck_mappings"
 CATALOG_VERSION = "enterprise-17.1"
-BEHAVIOR_ROLES = {"observation", "human_statement"}
+BEHAVIOR_ROLES = {"observation"}
 PROMPT = (
     "\n每次输出 attck_mappings 数组。按本轮实际行为证据映射 MITRE ATT&CK Enterprise 战术或技术。"
-    "每项至少填写一个标准 ID，未知的 ID 填 null，evidence_ids 引用本轮直接观察或人工陈述。"
-    "检测标注和历史判断只能参考。没有足够行为依据时返回空数组。待核实事项写入 recommendations。"
+    "每项至少填写一个标准 ID，未知的 ID 填 null，evidence_ids 引用本轮当前告警材料的直接观察。"
+    "检测标注、人工声明和历史判断只能参考。确定性分诊须引用本轮直接观察，缺少观察时用 needs_review。没有足够行为依据时返回空数组。待核实事项写入 recommendations。"
 )
 
 
@@ -75,8 +75,10 @@ def receive(scanned, sources):
             if tactic and technique_entry and tactic not in technique_entry["tactics"]:
                 raise ValueError("attck_tactic_technique_mismatch")
             resolved = references(candidate.evidence_ids, sources, new_review(), path)
-            if (len(resolved) != len(set(candidate.evidence_ids))
-                    or any(item["ref"]["role"] not in BEHAVIOR_ROLES for item in resolved)):
+            from .evidence_qualification import is_direct
+            if (len(resolved) != len(candidate.evidence_ids)
+                    or any(not is_direct(sources[item["source_id"]])
+                           or item["ref"]["type"] != "alert_material" for item in resolved)):
                 raise ValueError("attck_evidence_unavailable")
             mapping = AlertAttckMapping(tactic_id=tactic, tactic_name=tactic_name, technique_id=technique,
                 technique_name=technique_entry["name"] if technique_entry else None,

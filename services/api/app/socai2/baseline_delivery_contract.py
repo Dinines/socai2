@@ -14,6 +14,7 @@ from .case_citation_quality import normalized, reject_or_record
 from .case_source_scope import knowledge_context
 from .case_statement_projection import StatementProjection
 from .citation_quality import record_references
+from .evidence_qualification import is_direct
 from .structured_output import response_format
 
 SCHEMA = "socai2.baseline-delivery.v2"
@@ -177,8 +178,12 @@ def validate_final_units(value, source_map, context, comparison, *, citation_rev
                 fail("execution_receipt_not_conclusion_evidence")
             if aids and src.get("knowledge") and not knowledge_context(src, aids):
                 fail("source_member_mismatch")
-            if not src.get("knowledge") and (not direct or (src["ref"]["role"] in {"observation", "human_statement"}
-                    and src.get("membership_basis") != "query_binding_only")):
+            if aids and not src.get("knowledge"):
+                original = set((src.get("original_scope") or {}).get("alert_ids", ()))
+                if not set(src["alert_ids"]) <= set(aids) or (
+                        src["ref"]["role"] in {"observation", "human_statement"} and not original <= set(aids)):
+                    fail("source_member_mismatch")
+            if not src.get("knowledge") and (not direct or is_direct(src)):
                 owned.update(src["alert_ids"])
         if not set(aids) <= owned:
             fail("delivery_source_coverage_missing")
@@ -250,7 +255,7 @@ PROMPT = f"""C6输出单行紧凑JSON，不调工具，写全recommendations并�
 前序失败仍据可见事实汇总；缺证写uncertain及缺口，不推为无风险。
 source_groups组内共用角色/成员。observed须本成员直接observation，时间仅作上下文；成员属性不互移。标题/厂商/演练标签不证明授权或良性；未提供审批非无审批，端口不证明应用协议。
 analysis覆盖全员/六问/四领域；无资料用not_analyzed/undetermined，列限制/替代解释。identity核认证/MFA/会话/权限/授权；cloud核控制面/IAM/配置/影响；phishing核邮件/链接/附件/投递/点击/执行；insider核数据访问/外传量/目的地/基线/授权。{analysis.DOMAIN_FINDING_SCOPE}非applicable写限制，引用不决定适用性。conflicts仅列至少两条发现的实际矛盾；缺证不算。
-supported结论及实际影响须由对应成员的观察或人工陈述支持；旧判断/标签/图/query_binding_only不作直接事实。impact无确定变化填[]，说明不能推广。
+supported结论及实际影响须由对应成员的本轮直接观察支持，人工陈述可作背景；旧判断/标签/图/query_binding_only不作直接事实。impact无确定变化填[]，说明不能推广。
 comparison限指定result_id：initial用summary=null/support_ids=[]；基线不可用用not_comparable并说明；可比时引用基线和当前来源，区分范围/判断变化。
 analysis.followups必填，无新建议填[]；文字及object_keys限alert_ids，跨成员列全。query单次/deep按结果续查/graph关系核验/human人工确认，不写SQL或扩范围。execution_plan_index对应routes.followup_index；其他followup为新提议。completed/answer_available非问题解决，human handoff非人工确认。
 建议限已有对象，不声称审批/执行或全文已读；closing_note写认识/待核。limitations用中文短句写本项证据缺口，勿反复抄通用限制码。每段≤50字，结论≤90字；findings≤2/followups≤1/recommendations≤1，各引用保必要1–3项；目标2000tokens。

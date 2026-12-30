@@ -1,6 +1,6 @@
 """War Room first checks. The Case lock serializes the two producers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -24,6 +24,7 @@ from .investigation_memory_store import (
 from .investigation_periodic import REGISTERED, registration, scan_key
 from .investigation_recheck import material_digest
 from .investigation_task_memory import _original, _unanswered
+from .investigation_war_room_contracts import FeedbackReview, RecheckWork
 from .investigation_war_room_options import candidate_index
 
 REGISTER = "war_room_question_registered"
@@ -62,6 +63,8 @@ class QuestionWork:
     task_id: UUID | None = None
     accepted_question_version: int | None = None
     accepted_scope_revision: int | None = None
+    recheck: RecheckWork | None = None
+    feedback_reviews: tuple[FeedbackReview, ...] = ()
 
 
 async def register_question(store, case_id, operation_key, receipt, actor):
@@ -287,6 +290,19 @@ async def question_work(store, case, state):
             value = QuestionWork(
                 item is not None, reason, marker is not None and item is not None
             )
+        reviews = []
+        review = await _recheck(
+            store,
+            case,
+            state,
+            q,
+            candidates.get(q.question_id, []),
+            lock=False,
+            reviews=reviews,
+        )
+        value = replace(
+            value, recheck=None if closed else review, feedback_reviews=tuple(reviews)
+        )
         result[q.question_id] = value
     return result
 
@@ -443,3 +459,193 @@ async def accept_question_work(
         [],
     )
     return work.task_id
+
+
+RECHECK = "war_room_feedback_recheck"
+RECHECK_REQUEST = "war_room_feedback_request"
+RECHECK_ANSWER = "war_room_feedback_answer"
+
+
+async def _basis(store, case, state, q, candidates, *, lock, reviews=None):
+    from .investigation_feedback_review import review_basis
+
+    prior = None
+    if q.current_answer:
+        query = _events(store, state.case_id, RECHECK_ANSWER).where(
+            TGT.c.after_value["operation_receipt"]["work"][
+                "answered_sequence"
+            ].as_integer()
+            == q.current_answer.sequence
+        )
+        row = await store.one(query)
+        if row:
+            prior = row["receipt"]
+    return await review_basis(
+        store, case, state, q, candidates, prior, lock=lock, reviews=reviews
+    )
+
+
+def _work_id(cid, basis):
+    from uuid import uuid5
+
+    return uuid5(cid, f"{RECHECK}:{basis.basis_digest}")
+
+
+async def _recheck(store, case, state, q, candidates, *, lock, reviews=None):
+    try:
+        pair = await _basis(
+            store, case, state, q, candidates, lock=lock, reviews=reviews
+        )
+    except StoreError:
+        if lock:
+            raise
+        return None
+    if not pair:
+        return None
+    work, _ = pair
+    saved = await store.receipt(state.case_id, _work_id(state.case_id, work), RECHECK)
+    return RecheckWork.model_validate(saved["work"]) if saved else work
+
+
+def _intent(case_id, question_id, body, actor, work_id=None):
+    return digest(
+        {
+            "case_id": str(case_id),
+            "question_id": str(question_id),
+            "actor": str(actor.user_id),
+            "work_id": str(work_id),
+            "body": body.model_dump(mode="json"),
+        }
+    )
+
+
+async def accept_recheck(store, case_id, question_id, body, actor):
+    from .baseline_store import require_open_case
+
+    case = await store.case(case_id)
+    intent = _intent(case_id, question_id, body, actor)
+    prior = await store.receipt(case_id, body.operation_key, RECHECK_REQUEST)
+    if prior:
+        if prior["request_hash"] != intent:
+            raise StoreError("operation_key_conflict")
+        return RecheckWork.model_validate(prior["work"])
+    require_open_case(case)
+    state = await read_memory(store, case_id)
+    q = _question(state, question_id)
+    if (
+        q.version != body.expected_version
+        or case["scope_revision"] != body.expected_scope_revision
+    ):
+        raise StoreError("memory_version_conflict")
+    candidates = (await candidate_index(store, case_id, question_id)).get(
+        question_id, []
+    )
+    pair = await _basis(store, case, state, q, candidates, lock=True)
+    if not pair or pair[0].basis_digest != body.basis_digest:
+        raise StoreError("memory_candidate_stale")
+    basis, coverage = pair
+    wid = _work_id(case_id, basis)
+    saved = await store.receipt(case_id, wid, RECHECK)
+    if saved:
+        work = RecheckWork.model_validate(saved["work"])
+    else:
+        work = basis.model_copy(update={"work_id": wid, "state": "accepted"})
+        await store.event(
+            case_id,
+            wid,
+            actor.snapshot(),
+            RECHECK,
+            {
+                "work": work.model_dump(mode="json"),
+                **coverage,
+            },
+            [],
+        )
+    await store.event(
+        case_id,
+        body.operation_key,
+        actor.snapshot(),
+        RECHECK_REQUEST,
+        {"request_hash": intent, "work": work.model_dump(mode="json")},
+        [],
+    )
+    return work
+
+
+async def _saved_work(store, case_id, question_id, work_id):
+    saved = await store.receipt(case_id, work_id, RECHECK)
+    if not saved or saved["work"]["question_id"] != str(question_id):
+        raise StoreError("memory_recheck_not_found", 404)
+    return saved
+
+
+async def read_recheck(store, case_id, question_id, work_id):
+    case = await store.case(case_id, lock=False)
+    saved = await _saved_work(store, case_id, question_id, work_id)
+    answer = await store.one(
+        _events(store, case_id, RECHECK_ANSWER).where(
+            TGT.c.after_value["operation_receipt"]["work"]["work_id"].as_string()
+            == str(work_id)
+        )
+    )
+    if answer:
+        return RecheckWork.model_validate(answer["receipt"]["work"])
+    state = await read_memory(store, case_id)
+    candidates = (await candidate_index(store, case_id, question_id)).get(
+        question_id, []
+    )
+    current = await _recheck(
+        store, case, state, _question(state, question_id), candidates, lock=False
+    )
+    if case["handling_status"] != "resolved" and current and current.work_id == work_id:
+        return current
+    return RecheckWork.model_validate(saved["work"]).model_copy(
+        update={"state": "stale"}
+    )
+
+
+async def answer_recheck(store, case_id, question_id, work_id, body, actor):
+    from .baseline_store import require_open_case
+    from .investigation_memory_store import write_memory
+
+    case = await store.case(case_id)
+    intent = _intent(case_id, question_id, body, actor, work_id)
+    prior = await store.receipt(case_id, body.operation_key, RECHECK_ANSWER)
+    if prior:
+        if prior["request_hash"] != intent:
+            raise StoreError("operation_key_conflict")
+        return RecheckWork.model_validate(prior["work"])
+    require_open_case(case)
+    saved = await _saved_work(store, case_id, question_id, work_id)
+    state = await read_memory(store, case_id)
+    q = _question(state, question_id)
+    candidates = (await candidate_index(store, case_id, question_id)).get(
+        question_id, []
+    )
+    work = await _recheck(store, case, state, q, candidates, lock=True)
+    if (
+        not work
+        or work.work_id != work_id
+        or body.question_id != question_id
+        or body.expected_version != q.version
+    ):
+        raise StoreError("memory_candidate_stale")
+    receipt = await write_memory(store, case_id, body, actor)
+    work = work.model_copy(
+        update={"state": "answered", "answered_sequence": receipt.sequence}
+    )
+    await store.event(
+        case_id,
+        body.operation_key,
+        actor.snapshot(),
+        RECHECK_ANSWER,
+        {
+            "request_hash": intent,
+            "work": work.model_dump(mode="json"),
+            "effective": saved["effective"],
+            "origin_versions": saved.get("origin_versions", [work.question_version]),
+            "withdrawals": saved.get("withdrawals", []),
+        },
+        [],
+    )
+    return work

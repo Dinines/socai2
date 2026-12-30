@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.models.alert import CorrelationBasis, FusedAlert, FusionDecision, RawAlert
 from app.services import socai2_projection as p
 from app.services.alert_sink import PersistOutcome
-from app.services.delivery_recovery import DeliveryHold, make_snapshot
+from app.services.delivery_recovery import DeliveryHold, make_snapshot, restore_snapshot
 from app.services.socai2_sink import Socai2AlertSink
 from app.workers.consumer import FusionWorker
 from jsonschema import Draft202012Validator
@@ -79,14 +79,16 @@ async def run_checks(engine, record, only=None):
         assert len({r["object_key"] for r in objects if r["raw_value"] == "shared-host"}) == 2
         assert json.loads(next(r for r in objects if r["object_type"] == "hash")["attributes"])["algorithm"] == "SHA256"
         link = (await rows("SELECT * FROM socai2.incident_alerts WHERE alert_id=$1", fused.id))[0]
-        assert link["incident_id"] == fused.incident_id and link["membership_source"] == "fusion"
+        assert link["incident_id"] != fused.incident_id and link["membership_source"] == "fusion"
+        assert link["basis_version"] == sink.membership_policy.rule_version
         schema = json.loads((Path(__file__).resolve().parents[2] / "api/app/socai2/contracts.schema.json").read_text("utf-8"))
         for key in ("detection", "enrichment", "source_scope", "retention"):
             Draft202012Validator({"$ref": "#/$defs/" + key, "$defs": schema["$defs"]}).validate(json.loads(material[key]))
         Draft202012Validator({"$ref": "#/$defs/correlation_basis", "$defs": schema["$defs"]}).validate(json.loads(link["correlation_basis"]))
-        assert (await sink.lookup_delivery(fused.alert)).snapshot == make_snapshot(fused)
-        assert not await rows("SELECT id FROM socai2.incident_diagnoses WHERE incident_id=$1", fused.incident_id)
-        return {"bridge_alert_id": str(fused.id), "material_id": str(material["id"]), "incident_id": str(fused.incident_id)}
+        saved = restore_snapshot((await sink.lookup_delivery(fused.alert)).snapshot, fused.alert)
+        assert saved.incident_id == link["incident_id"] and saved.alert == fused.alert
+        assert not await rows("SELECT id FROM socai2.incident_diagnoses WHERE incident_id=$1", saved.incident_id)
+        return {"bridge_alert_id": str(fused.id), "material_id": str(material["id"]), "incident_id": str(saved.incident_id)}
 
     async def test_fusion_unknown_time_vendor_and_confidence():
         for status in ("unknown", "disabled", "failed", "computed"):
@@ -118,19 +120,21 @@ async def run_checks(engine, record, only=None):
         second = await state(fused)
         assert second["title"] == "operator title" and second["tags"] == ["operator-tag"] and second["severity"] == "low"
         assert second["handling_status"] == "completed" and second["disposition"] == "false_positive"
-        assert second["event_time"] == NOW and second["last_seen_at"] == changed.event_time
-        assert second["latest_material_id"] != initial["latest_material_id"]
+        assert second["event_time"] == NOW and second["last_seen_at"] == initial["last_seen_at"]
+        assert second["latest_material_id"] == initial["latest_material_id"]
         assert dict((await materials(fused))[0]) == first_material
-        assert json.loads((await materials(fused))[1]["detection"])["confidence_state"] == "not_computed"
+        assert len(await rows("SELECT alert_id FROM socai2.membership_conflicts WHERE alert_id=$1", fused.id)) == 1
         assert (await sink.lookup_delivery(changed)).snapshot == snapshot
         assert (await sink.persist(fused)).durable and await state(fused) == second
-        assert len(await materials(fused)) == 2
+        assert len(await materials(fused)) == 1
 
     async def test_fusion_incident_members_and_manual_move_preserved():
         first, second = sample(), sample()
         second.incident_id = first.incident_id
         assert all(r.durable for r in await asyncio.gather(sink.persist(first), sink.persist(second)))
-        assert len(await rows("SELECT * FROM socai2.incident_alerts WHERE incident_id=$1", first.incident_id)) == 2
+        links = await rows("SELECT incident_id FROM socai2.incident_alerts WHERE alert_id IN ($1,$2)", first.id, second.id)
+        assert len({link["incident_id"] for link in links}) == 2
+        assert all(link["incident_id"] != first.incident_id for link in links)
         moved = uuid4()
         await rows("INSERT INTO socai2.incidents(id,tenant_id,source_namespace,source_incident_id,title) VALUES($1,$2,'manual',$3,'manual incident') RETURNING id", moved, T, str(moved))
         await rows("UPDATE socai2.incident_alerts SET incident_id=$2,membership_source='move' WHERE alert_id=$1 RETURNING id", first.id, moved)
@@ -235,7 +239,9 @@ async def run_checks(engine, record, only=None):
                 self.calls = 0
             async def is_duplicate(self, alert):
                 return False, None
-            async def process(self, alert):
+            async def after_commit(self, fused):
+                assert (await sink.lookup_delivery(fused.alert)).exists
+            async def process_unassigned(self, alert):
                 self.calls += 1
                 fused = sample()
                 return fused.model_copy(update={"id": alert.id, "alert": alert, "tenant_id": alert.tenant_id})

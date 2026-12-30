@@ -20,6 +20,7 @@ from .baseline_model_view import (
 )
 from .baseline_semantics import material_projection
 from .baseline_store import StoreError, digest, encoded
+from .evidence_qualification import is_direct
 from .model_input_view import LIMITATIONS, compact, size, source_prefix
 from .stage_result_contracts import AlertOutput
 
@@ -94,7 +95,7 @@ PROMPT = (
     "来源只在结构化数组引用，正文不写编号。当前编号有N前缀；历史答复里的旧编号不属于本轮。"
     "needs_review的decision_basis为null；其他判定必须单列decision_basis的具体定性主张及来源，"
     "分别为malicious_behavior、authorized_or_expected_behavior、refuted_detection。"
-    "这些来源须同时列入evidence_ids，且只能是observation或human_statement；"
+    "这些来源须同时列入evidence_ids，且只能是observation；"
     "未证实攻击、没有更多异常或查空，不等于告警描述被反驳；此时不能填写refuted_detection。"
     "program_facts.query_statuses是程序从本次工具回执生成的查询事实。"
     "查询是否执行及查到几行由程序展示，不要在rationale/explanation重复编写查询结果。"
@@ -116,7 +117,16 @@ def raw_field_role(path):
         return "observation"
     while parts and parts[0] in {"raw_json", "raw_event", "ocsf_json", "ocsf_event"}:
         parts.pop(0)
-    annotations = {"metadata", "product", "rule", "detection", "tags", "labels", "enrichment"}
+    from .baseline_semantics import TIME_PATHS, TRAFFIC_PATHS
+    event_path = ".".join(parts)
+    if (event_path == "hash_sha256"
+            or any(event_path in paths for paths in (*TIME_PATHS.values(), *TRAFFIC_PATHS.values()))
+            or event_path.startswith("_socai2_storage.envelope_activity.") and
+            event_path.removeprefix("_socai2_storage.envelope_activity.") in
+            {"action", "outcome", "session.id", "session.key", "session.key_kind", "session.originating_human"}):
+        return "observation"
+    annotations = {"metadata", "product", "rule", "detection", "tags", "labels", "enrichment",
+                   "attck", "mitre_attck", "tactics", "techniques", "verdict"}
     activities = {"process", "actor", "user", "device", "src_endpoint", "dst_endpoint", "connection_info",
         "network", "file", "activity", "session", "event_time", "time", "action", "outcome", "protocol",
         "hostname", "username", "src_ip", "dst_ip", "src_port", "dst_port"}
@@ -154,8 +164,10 @@ def semantic_fields(material, alert_id):
     projected = material_projection({**material, "alert_id": alert_id})
     if any(v["reason"] in {"whole_field_exceeds_budget", "source_guard_blocked"} for v in projected["omissions"]):
         raise StoreError("required_semantic_input_unavailable", 422)
-    return [(field["source_path"], field["value"]) for field in projected["fields"]
-            if field["transform"] == "identity"]
+    # Stage references use dot-separated array positions. Semantic hashes use
+    # bracket notation, which would otherwise be duplicated and fail at save.
+    return [(re.sub(r"\[(\d+)\]", r".\1", field["source_path"]), field["value"])
+            for field in projected["fields"] if field["transform"] == "identity"]
 
 
 def retain_omission_details(data, details):
@@ -187,7 +199,17 @@ def build(source, input_id, queries, *, execution_time=None, complete_material=F
     preferred_paths = {path for path, _ in preferred}
     for path, value in preferred:
         priority.append((reference("alert_material", material["id"], "observation", path), value, value, "input"))
-    if member["feedback"]:
+    from .case_source_scope import query_scope
+    from .evidence_qualification import (
+        assessment_matches,
+        history_projection,
+        history_rejections,
+    )
+    if member["feedback"] and not assessment_matches(member["feedback"], alert, material):
+        omissions["feedback_material_mismatch"] += 1
+        omission_details.append({"source": reference("artifact", input_id, "human_statement", "$.members.0.feedback"),
+                                 "reason": "feedback_material_mismatch"})
+    elif member["feedback"]:
         value = member["feedback"]
         priority.append((reference("artifact", input_id, "human_statement", "$.members.0.feedback"), value, value, "input"))
     if alert.get("event_time") is not None:
@@ -222,15 +244,34 @@ def build(source, input_id, queries, *, execution_time=None, complete_material=F
     if member["objects"]:
         add(2, reference("artifact", input_id, "source_label", "$.members.0.objects"),
             member["objects"], compact_objects(member["objects"]))
+    from .baseline_enrichment import citation_roles
+    query_bodies = {str(identity): body for identity, body in queries}
     for identity, payload in queries:
+        roles = citation_roles(payload)
+        for i, finding in enumerate(payload.get("asset_context", {}).get("model_items", [])):
+            path = f"$.asset_context.model_items.{i}"
+            if path in roles:
+                add(3, reference("artifact", identity, roles[path], path), finding, finding, payload["tool_name"])
         for index, row in enumerate(payload.get("rows") or []):
             path = f"$.rows.{index}"
+            if path not in roles:
+                continue
             record = dict(row["record"])
+            if payload["tool_name"] == "assets":
+                for key in ("source", "external_id", "version", "valid_from", "valid_to"):
+                    record.pop(key, None)
             triage, feedback = record.pop("triage", None), record.pop("feedback", None)
-            add(3, reference("artifact", identity, "source_label", path), row,
+            if payload["tool_name"] == "history" or row.get("purpose") == "historical_case_reference":
+                record = history_projection(record)
+                for key, reason in history_rejections(row).items():
+                    omissions[reason] += 1
+                    omission_details.append({"source": reference("artifact", identity,
+                        "prior_analysis" if key == "triage" else "human_statement", path + ".record." + key),
+                        "reason": reason})
+            add(3, reference("artifact", identity, roles[path], path), row,
                 {**row, "record": record}, payload["tool_name"])
             for name, value, role in (("triage", triage, "prior_analysis"), ("feedback", feedback, "human_statement")):
-                if value:
+                if value and path + ".record." + name in roles:
                     add(3, reference("artifact", identity, role, path + ".record." + name), value,
                         origin=payload["tool_name"])
     data = {"alert_id": alert["id"], "stored_material_state": material["material_state"] if material else "unavailable",
@@ -267,6 +308,9 @@ def build(source, input_id, queries, *, execution_time=None, complete_material=F
                 omission_details.append({"source": ref, "reason": "view_size"})
                 continue
             source_map[sid] = {"ref": ref, "visible_value_sha256": digest(value)}
+            if ref["id"] in query_bodies:
+                source_map[sid].update(query_scope(query_bodies[ref["id"]], ref["source_path"],
+                                                   [alert["id"]], {alert["id"]: member}))
     data["omissions"] = dict(omissions)
     if any(o["source"] == p[0] for o in omission_details for p in priority):
         raise StoreError("alert_required_input_unavailable", 422)
@@ -319,7 +363,8 @@ def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
         return [source_map[sid]["ref"] for sid in ids if sid in source_map]
 
     evidence = refs(answer.evidence_ids, "$.evidence_ids")
-    if answer.verdict != "needs_review" and not any(r["role"] in {"observation", "human_statement"} for r in evidence):
+    if answer.verdict != "needs_review" and not any(
+            is_direct(source_map[s]) for s in answer.evidence_ids if s in source_map):
         checks.add("alert_answer_requires_direct_source", "$.evidence_ids", "role")
     if isinstance(answer, Answer):
         basis = answer.decision_basis
@@ -333,7 +378,8 @@ def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
             checks.require(basis.kind == expected, "alert_decision_basis_mismatch", "$.decision_basis.kind", "judgment")
             supporting = refs(basis.source_ids, "$.decision_basis.source_ids")
             checks.require(set(basis.source_ids) <= set(answer.evidence_ids), "alert_decision_basis_not_in_evidence", "$.decision_basis.source_ids")
-            checks.require(bool(supporting) and all(r["role"] in {"observation", "human_statement"} for r in supporting),
+            checks.require(bool(supporting) and all(is_direct(source_map[s])
+                           for s in basis.source_ids if s in source_map),
                 "alert_decision_basis_not_direct", "$.decision_basis.source_ids", "role")
             checks.prose(basis.claim, "$.decision_basis.claim", basis.source_ids, source_map, data, "alert_answer")
     for name, text in [("rationale", answer.rationale), ("explanation", answer.explanation),

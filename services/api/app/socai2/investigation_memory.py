@@ -15,6 +15,7 @@ from .investigation_memory_contracts import (
     Assignment,
     AssignQuestion,
     BoundField,
+    CaseMembership,
     CaseMemory,
     CorrectField,
     DirectionBasis,
@@ -23,6 +24,7 @@ from .investigation_memory_contracts import (
     FieldRef,
     IncidentInflow,
     MaterialRevision,
+    MembershipCorrection,
     MemoryChange,
     MemoryCommand,
     OpenHumanQuestion,
@@ -103,7 +105,25 @@ def _retired(item):
     return {_key(item.field)}
 
 
+def membership_references(question, alert_id):
+    # A broad Case scope alone does not prove that this question used the
+    # member. Keep checked references, including ones paused by a prior change.
+    return [field for field in active_fields(question) if field.alert_id == alert_id]
+
+
 def _affected(state, item):
+    if isinstance(item, MembershipCorrection):
+        return [q.question_id for q in state.questions if membership_references(q, item.alert_id)]
+    if isinstance(item, CaseMembership):
+        changed = {m.alert_id for m in item.added}.union(item.removed_alert_ids)
+        return [
+            q.question_id for q in state.questions
+            if q.origin.scope and (
+                q.origin.scope.kind == "whole_case"
+                or not changed.isdisjoint(q.origin.scope.alert_ids)
+                or any(r.alert_id in changed for r in active_fields(q))
+            )
+        ]
     if isinstance(item, IncidentInflow):
         # A score cannot rule out counterevidence. Only a closed list of
         # selected alerts can exclude an arrival using member IDs alone.
@@ -126,7 +146,11 @@ def _affected(state, item):
     return [item.question_id]
 
 
-def prepare_inflow(state: CaseMemory, item: IncidentInflow) -> MemoryChange:
+def prepare_membership_correction(state, item: MembershipCorrection):
+    return _prepare_system_change(state, item)
+
+
+def prepare_inflow(state: CaseMemory, item: IncidentInflow | CaseMembership) -> MemoryChange:
     return _prepare_system_change(state, item)
 
 
@@ -445,8 +469,12 @@ def _verify_link(state: CaseMemory, change: MemoryChange) -> None:
         or change.affected_question_ids != _affected(state, item)
     ):
         raise StoreError("memory_history_invalid")
-    if isinstance(item, IncidentInflow):
-        if (item.operation_key, item.incident_id) in state._allocations:
+    if isinstance(item, MembershipCorrection):
+        if not change.affected_question_ids or item.incident_id == item.target_incident_id:
+            raise StoreError("memory_history_invalid")
+        return
+    if isinstance(item, (IncidentInflow, CaseMembership)):
+        if (item.operation_key, getattr(item, "incident_id", None)) in state._allocations:
             raise StoreError("memory_history_invalid")
         return
     if isinstance(item, MaterialRevision):
@@ -532,9 +560,9 @@ def apply_change(state: CaseMemory, change: MemoryChange) -> None:
         )
     else:
         affected = set(change.affected_question_ids)
-        if isinstance(item, IncidentInflow):
+        if isinstance(item, (IncidentInflow, CaseMembership)):
             state.inflows.append(item)
-            state._allocations.add((item.operation_key, item.incident_id))
+            state._allocations.add((item.operation_key, getattr(item, "incident_id", None)))
         if isinstance(item, FieldCorrection):
             state.corrections.append(item)
         if isinstance(item, MaterialRevision):
@@ -587,7 +615,14 @@ def apply_change(state: CaseMemory, change: MemoryChange) -> None:
                             ],
                             last_recheck_sequence=item.sequence,
                         )
-                elif isinstance(item, IncidentInflow):
+                elif isinstance(item, MembershipCorrection):
+                    updates.update(
+                        current_answer=None,
+                        applicability="needs_review",
+                        pending_reasons=[*question.pending_reasons, item.reason],
+                        paused_fields=list({_key(ref): ref for ref in active_fields(question)}.values()),
+                    )
+                elif isinstance(item, (IncidentInflow, CaseMembership)):
                     if change.dependency_policy == "until_review":
                         updates["paused_fields"] = list(
                             {_key(ref): ref for ref in active_fields(question)}.values()
@@ -595,11 +630,15 @@ def apply_change(state: CaseMemory, change: MemoryChange) -> None:
                     updates.update(
                         current_answer=None,
                         applicability="needs_review",
-                        pending_inflow_sequences=[
-                            *question.pending_inflow_sequences,
-                            item.sequence,
-                        ],
                     )
+                    if item.added:
+                        updates["pending_inflow_sequences"] = [*question.pending_inflow_sequences, item.sequence]
+                    reasons = list(question.pending_reasons)
+                    if isinstance(item, CaseMembership) and item.removed_alert_ids:
+                        reasons.append("案件成员已移除，原题适用范围待复核")
+                    if any(ref.question_id == question.question_id for ref in item.feedback):
+                        reasons.append("关联委托反馈的适用范围待复核")
+                    updates["pending_reasons"] = list(dict.fromkeys(reasons))
                 else:
                     # Return the entire affected batch to the review queue.
                     # Subsequent reviews of independent batches stay valid.

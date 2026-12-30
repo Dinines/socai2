@@ -41,7 +41,7 @@ def candidate_schema(prepared, *, constrain=True):
         schema = response_format(legacy.Answer, prepared["source_map"],
                                  members=prepared["member_aliases"].values(),
                                  member_sources=[sid for sid, source in prepared["source_map"].items()
-                                                 if source["alert_ids"]])["json_schema"]["schema"]
+                                                 if source["alert_ids"] and not source.get("membership_basis", "").startswith("history_")])["json_schema"]["schema"]
     else:
         schema = legacy.Answer.model_json_schema()
 
@@ -77,6 +77,10 @@ def candidate_schema(prepared, *, constrain=True):
     from .severity_opinion import extend_schema
     extend_schema(schema, prepared)
     business_verdict.extend_schema(schema, prepared)
+    if mapping := prepared.get("knowledge_map"):
+        schema["properties"]["knowledge_ids"] = {
+            "type": "array", "items": {"type": "string", "enum": list(mapping)}, "maxItems": len(mapping)}
+        schema["required"].append("knowledge_ids")
     return schema
 
 
@@ -95,6 +99,12 @@ def decode(content):
 def canonical(content, prepared):
     try:
         answer = decode(content)
+        if prepared.get("knowledge_map"):
+            ids = answer.pop("knowledge_ids", None)
+            if (not isinstance(ids, list)
+                    or any(not isinstance(key, str) or key not in prepared["knowledge_map"] for key in ids)
+                    or len(ids) != len(set(ids))):
+                raise StoreError("knowledge_reference_invalid", 422)
         from .severity_opinion import enabled
         if enabled(prepared):
             answer.pop("severity_opinion", None)  # Independently admitted by the unit receiver.

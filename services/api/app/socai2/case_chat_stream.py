@@ -4,8 +4,16 @@ import json
 import httpx
 
 
+class CaseStreamLayoutStall(httpx.RemoteProtocolError):
+    """The stream is still delivering bytes but has stopped advancing the JSON."""
+
+
 class CaseChatStream:
-    def __init__(self):
+    def __init__(self, max_structure_whitespace: int | None = None):
+        self._layout_limit = max_structure_whitespace
+        self._layout_run = 0
+        self._in_string = False
+        self._escaped = False
         self.parts = []
         self.valid = True
         self.response_received = False
@@ -20,6 +28,25 @@ class CaseChatStream:
     @property
     def text(self):
         return "".join(self.parts)
+
+    def _check_progress(self, content: str):
+        # JSON strings (including escaped quotes) can span arbitrary SSE chunks.
+        # This is only a liveness check. Preserve the exact text for normal parsing.
+        for char in content:
+            if self._in_string:
+                if self._escaped:
+                    self._escaped = False
+                elif char == "\\":
+                    self._escaped = True
+                elif char == '"':
+                    self._in_string = False
+            elif char in " \t\r\n":
+                self._layout_run += 1
+                if self._layout_run > self._layout_limit:
+                    raise CaseStreamLayoutStall("case_stream_layout_stalled")
+            else:
+                self._layout_run = 0
+                self._in_string = char == '"'
 
     def add(self, chunk):
         if not isinstance(chunk, dict) or chunk.get("error"):
@@ -54,6 +81,8 @@ class CaseChatStream:
             if not isinstance(content, str):
                 self.invalidate()
             self.parts.append(content)
+            if self._layout_limit is not None:
+                self._check_progress(content)
         self.finish = choice.get("finish_reason")
         if self.finish not in (None, "stop", "length"):
             self.invalidate()

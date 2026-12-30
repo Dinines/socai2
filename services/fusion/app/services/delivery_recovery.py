@@ -32,6 +32,10 @@ class DeliveryHold(RuntimeError):
     """A live input must remain uncommitted until its evidence is resolved."""
 
 
+class DetectionConflict(RuntimeError):
+    """The platform input was durably rejected, without accepting the delivery."""
+
+
 @dataclass(frozen=True)
 class SnapshotLookup:
     exists: bool

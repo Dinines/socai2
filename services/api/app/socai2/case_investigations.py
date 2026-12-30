@@ -9,6 +9,7 @@ from app.models import socai2 as m
 
 from .baseline_service import BaselineService
 from .baseline_store import RES, StoreError, digest
+from .case_partial_report import read_partial_report
 from .case_reader import run_usage
 from .case_story_relations import StoryRelations, explicit_run_sources
 from .run_records import cursor_point, make_cursor
@@ -118,6 +119,14 @@ async def cards(scope, rows):
 
 
 class CaseInvestigationService(BaselineService):
+    async def partial_report(self, tenant_id, case_id, run_id):
+        try:
+            async with self.transaction(tenant_id, readonly=True) as store:
+                await store.case(case_id, lock=False)
+                return await read_partial_report(store, case_id, run_id)
+        except DBAPIError:
+            raise StoreError("service_unavailable", 503) from None
+
     @asynccontextmanager
     async def scope(self, tenant_id, case_id):
         try:

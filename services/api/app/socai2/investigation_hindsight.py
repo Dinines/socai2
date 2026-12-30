@@ -142,6 +142,9 @@ async def _prepare(store, case_id, case, request, identity, actor):
     pointers = material_digest((a.alert_id, a.material_id) for a in catalog.alerts)
     qid = request.question_id
     parent = await latest_refresh(store, case_id, qid)
+    if parent and (parent.case_id!=case_id or parent.question_id!=qid or
+                   (parent.bank_id,parent.model_id)!=bank_for(store.tenant_id,case_id,qid)):
+        raise StoreError("memory_refresh_question_mismatch")
     previous_units = _previous_units(parent)
     projection = project(context, qid, parent.projection if parent else None)
     if not await _current(store, case, context, qid, projection.version, pointers):

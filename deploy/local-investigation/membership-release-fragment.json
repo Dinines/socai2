@@ -1,0 +1,40 @@
+{
+  "kind": "release-profile-fragment",
+  "schema": {
+    "prerequisite": "141_socai2_knowledge_revisions.sql",
+    "migration": "142_socai2_membership.sql",
+    "installer_mode": "membership",
+    "review_migration": "143_socai2_membership_reviews.sql",
+    "review_installer_mode": "membership-reviews",
+    "change_migration": "144_socai2_change_events.sql",
+    "change_installer_mode": "change-events",
+    "initial_wait_migration": "145_socai2_incident_initial_wait.sql",
+    "initial_wait_installer_mode": "incident-initial-wait",
+    "subject_guard_migration": "146_socai2_analysis_subject_guard.sql",
+    "subject_guard_installer_mode": "analysis-subject-guard",
+    "case_membership_migration": "147_socai2_case_membership.sql",
+    "case_membership_installer_mode": "case-membership",
+    "platform_detection_migration": "148_socai2_platform_detection.sql",
+    "platform_detection_installer_mode": "platform-detection",
+    "clue_index_migration": "149_socai2_clue_index.sql",
+    "clue_index_installer_mode": "clue-index"
+  },
+  "config_files": {
+    "deploy/local-investigation/membership.example.json": "/run/config/membership.json",
+    "deploy/local-investigation/subject-risk.json": "/run/config/subject-risk.json"
+  },
+  "environment": {
+    "SOCAI2_MEMBERSHIP_CONFIG_FILE": "/run/config/membership.json",
+    "SOCAI2_SUBJECT_RISK_CONFIG_FILE": "/run/config/subject-risk.json"
+  },
+  "services_requiring_config": ["fusion", "lake-alert-delivery", "investigation-http"],
+  "http_config_files": {
+    "deploy/local-investigation/analysis-tasks.json": "/run/config/analysis-tasks.json",
+    "deploy/local-investigation/case-allocation.json": "/run/config/case-allocation.json"
+  },
+  "http_environment": {
+    "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE": "/run/config/analysis-tasks.json",
+    "SOCAI2_CASE_ALLOCATION_CONFIG_FILE": "/run/config/case-allocation.json"
+  },
+  "notes": "Install membership with the selected ingress role then membership-reviews, change-events, incident-initial-wait, analysis-subject-guard, case-membership, platform-detection and clue-index before switching ingress, HTTP and dispatcher. Use the same analysis-tasks.json for these processes. Select the same membership profile for all receiving services. Use each dispatcher executor scan_batch_size for its source page and target batch. Use the existing analysis-tasks intervals for retries and the page limits for GET. The example enables no trusted activity keys. Select reviewed source contracts and a new rule_version together. Lake delivery uses the same two filenames in its /config mount. Ordinary Fusion also requires SOCAI2_ANALYSIS_TASKS_CONFIG_FILE."
+}

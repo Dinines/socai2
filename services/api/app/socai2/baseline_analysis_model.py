@@ -98,6 +98,8 @@ class TenantChatGateway:
                 max_tokens=body["max_tokens"], response_format=body["response_format"],
                 **({"stream_decoder": stream.read, "stream": body["stream"],
                     "stream_options": body["stream_options"]} if stream is not None else {}),
+                **({"frequency_penalty": body["frequency_penalty"]}
+                   if stream is not None and "frequency_penalty" in body else {}),
                 **({"temperature": body["temperature"]} if "temperature" in body else {}))
         except LLMContractViolation:
             from .analysis_dispatch_types import ExecutionFailure

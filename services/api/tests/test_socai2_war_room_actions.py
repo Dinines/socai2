@@ -60,6 +60,9 @@ def test_action_contract_has_only_scoped_operations():
         "/questions/{question_id}/assign": "post",
         "/questions/{question_id}/confirm": "post",
         "/questions/{question_id}/investigate": "post",
+        "/questions/{question_id}/rechecks": "post",
+        "/questions/{question_id}/rechecks/{work_id}": "get",
+        "/questions/{question_id}/rechecks/{work_id}/answer": "post",
     }
     assert {p: set(ops) for p, ops in spec["paths"].items()} == {
         BASE + suffix: {method} for suffix, method in suffixes.items()
@@ -92,6 +95,7 @@ async def site(run, monkeypatch, tmp_path):
     user = BusinessContext(uuid4(), run.actor_id, uuid4().hex)
     run.tenant_id = user.tenant_id
     run.where = BaselineStore.where.__get__(run)
+    run.members = AsyncMock(return_value=set(history[0].payload.scope.alert_ids))
     monkeypatch.delenv(OWNER, raising=False)
     bind_site(monkeypatch, tmp_path, user.tenant_id, user.user_id)
     receipts = {}
@@ -113,6 +117,7 @@ async def site(run, monkeypatch, tmp_path):
         assert actor["user_id"] == str(user.user_id)
         assert (case_id, key, action) not in receipts
         receipts[case_id, key, action] = detail
+        return uuid4()
 
     async def one(query):
         if "runs" in str(query):
@@ -145,6 +150,7 @@ async def site(run, monkeypatch, tmp_path):
     run.save_input_artifact.side_effect = save
     run.event.side_effect = event
     monkeypatch.setattr(memory, "read_memory", read)
+    monkeypatch.setattr(memory, "append_event",AsyncMock())
 
     async def no_task_index(store, case, state):
         return {
@@ -158,6 +164,7 @@ async def site(run, monkeypatch, tmp_path):
         }
 
     monkeypatch.setattr(actions, "question_work", no_task_index)
+    monkeypatch.setattr(actions, "_recheck", AsyncMock(return_value=None))
     monkeypatch.setattr(options, "current_materials_match", job.pointer)
     service = CaseService(None)
     monkeypatch.setattr(service, "transaction", transaction)
@@ -480,3 +487,18 @@ async def test_explicit_assignee_binding_only(monkeypatch, tmp_path):
     path.chmod(0o644)
     with pytest.raises(StoreError, match="war_room_assignee_profile_invalid"):
         await directory.assignees(store, actor)
+
+
+async def test_withdrawal_invalidates_only_one_choice(monkeypatch):
+    first, second = uuid4(),uuid4()
+    state = SimpleNamespace(case_id=uuid4())
+    question = SimpleNamespace(question_id=uuid4(),version=1,pending_revision_sequences=[])
+    async def preview(store,case,memory,source,qid,*,lock):
+        assert not lock and qid == question.question_id
+        if source==first:
+            raise StoreError("memory_field_withdrawn")
+        return SimpleNamespace(source=source, knowledge_refs=[])
+    monkeypatch.setattr(options, "current_candidate",preview)
+    monkeypatch.setattr(options, "candidate_option",lambda cid,value:value.source)
+    assert await options.candidate_choices(None,None,state,question,[(1,first),(1,second)])==([second],None)
+    assert await options.candidate_choices(None,None,state,question,[(1,first)])==([],"candidate_stale")

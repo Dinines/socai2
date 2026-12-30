@@ -27,6 +27,9 @@ async def load(owner, tenant, case, run_id, *, frozen_only=False):
                 raise StoreError("model_view_receipt_invalid", 422)
             base = {"artifact_id": str(views[0]["id"]), **views[0]["content_json"]}
         artifacts = {str(r["id"]): dict(r) for r in rows}
+        from .knowledge_lifecycle import eligible_ledger, revoked_rows
+
+        base = eligible_ledger(base,await revoked_rows(store,artifacts,context.captured_at))
         steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == run_id)))).mappings().all()
         now = await store.now()
     material = next((r["content_json"] for r in rows if r["content_json"].get("type") == "materials"), None)

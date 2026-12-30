@@ -13,11 +13,12 @@ from .investigation_memory_contracts import (
     OpenHumanQuestion,
     OpenQuestion,
 )
-from .investigation_question_work import question_work
+from .investigation_question_work import _recheck, question_work
 from .investigation_war_room_contracts import (
     ActionReceipt,
     AssignBody,
     ConfirmBody,
+    ConfirmReceipt,
     OpenBody,
     OpenReceipt,
     QuestionActions,
@@ -79,6 +80,8 @@ async def read_actions(store, case_id, actor):
             )
         )
         current = work[q.question_id]
+        if current.recheck and choices:
+            choices, unavailable = [], "candidate_stale"
         progress = await investigation_progress(
             store, case_id, q, current, choices, unavailable
         )
@@ -96,6 +99,8 @@ async def read_actions(store, case_id, actor):
                     else current.investigate_reason
                 ),
                 investigation=progress,
+                recheck=current.recheck,
+                feedback_reviews=list(current.feedback_reviews),
                 candidates=choices,
                 candidate_reason=unavailable,
             )
@@ -132,6 +137,7 @@ def _confirm(body, question_id, source):
         expected_version=body.expected_version,
         reason=body.reason,
         checks=body.checks,
+        knowledge_item_ids=body.knowledge_item_ids,
     )
 
 
@@ -209,6 +215,10 @@ async def _resolve(store, case_id, case, body, actor, question_id, prior):
             if body.option_id == candidate_key(case_id, question_id, version, source):
                 if version != body.expected_version:
                     raise StoreError("memory_version_conflict")
+                state = await memory.read_memory(store, case_id)
+                question = _question(state, question_id)
+                if await _recheck(store, case, state, question, [(version, source)], lock=True):
+                    raise StoreError("memory_candidate_stale")
                 return _confirm(body, question_id, source)
     raise StoreError("memory_option_stale")
 
@@ -228,15 +238,16 @@ async def apply_action(store, case_id, body, actor, *, question_id=None):
         receipt = await memory.write_memory(store, case_id, command, actor)
     if len(receipt.affected_question_ids) != 1:
         raise StoreError("memory_history_invalid")
-    receipt_type = OpenReceipt if isinstance(body, OpenBody) else ActionReceipt
-    return receipt_type(
-        case_id=case_id,
-        question_id=receipt.affected_question_ids[0],
-        operation_key=body.operation_key,
-        sequence=receipt.sequence,
-        **(
-            {"assignment_sequence": assignment_sequence}
-            if isinstance(body, OpenBody)
-            else {}
-        ),
-    )
+    fields = {
+        "case_id": case_id,
+        "question_id": receipt.affected_question_ids[0],
+        "operation_key": body.operation_key,
+        "sequence": receipt.sequence,
+    }
+    if isinstance(body, OpenBody):
+        return OpenReceipt(**fields, assignment_sequence=assignment_sequence)
+    if isinstance(body, ConfirmBody):
+        # write_memory adopts all selected IDs atomically and verifies the full
+        # command hash on replay, even when a source has since been withdrawn.
+        return ConfirmReceipt(**fields, adopted_knowledge_item_ids=command.knowledge_item_ids)
+    return ActionReceipt(**fields)

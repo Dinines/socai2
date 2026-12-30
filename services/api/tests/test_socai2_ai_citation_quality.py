@@ -14,7 +14,7 @@ from test_socai2_stage_partial_review import packet
     ("true_positive", ["missing"]), ("benign", []),
     ("false_positive", ["N1_S1", "N1_S1"]), ("needs_review", []),
 ])
-def test_alert_retains_judgment_advice_and_prose(verdict, ids):
+def test_rejected_alert_keeps_unmodified_original_and_diagnostics(verdict, ids):
     sources, data, raw, _ = packet()
     kinds = {"true_positive": "malicious_behavior", "benign": "authorized_or_expected_behavior",
              "false_positive": "refuted_detection"}
@@ -24,21 +24,19 @@ def test_alert_retains_judgment_advice_and_prose(verdict, ids):
     sources["N1_S1"]["ref"]["role"] = "source_label"
     content = json.dumps(raw, ensure_ascii=False)
     diagnostics, review = [], new_review()
-    result = alert.parse(content, sources, data, diagnostics=diagnostics, citation_review=review)
-    assert result.verdict == verdict and result.rationale == raw["rationale"]
-    assert result.confidence == raw["confidence"] and result.explanation == raw["explanation"]
-    assert [v.reason for v in result.recommendations] == [v["reason"] for v in raw["recommendations"]]
-    assert not result.recommendations[1].source_refs
+    # A quality ledger cannot authorize a missing, unbound or label-only basis.
+    with pytest.raises(StoreError):
+        alert.parse(content, sources, data, diagnostics=diagnostics, citation_review=review)
     assert json.loads(content) == raw and review["state"] == "issues_recorded"
-    assert all(d["severity"] != "error" for d in diagnostics)
-    seal(review, content, result.model_dump(mode="json"))
-    assert review["original_sha256"] == digest(content) and review["conclusion_modified"] is False
+    assert any(d["severity"] == "error" for d in diagnostics)
+    seal(review, content, None)
+    assert review["original_sha256"] == digest(content) and review["conclusion_modified"] is None
     if len(ids) == 2:
         assert review["processing"][0] == {"path": "$.evidence_ids", "action": "deduplicate_source_list",
                                            "before": ids, "after": ["N1_S1"]}
 
 
-def test_incident_keeps_scope_and_all_business_units_with_reference_issues():
+def test_incident_scope_mismatch_remains_fatal_with_review():
     sources, data, _, raw = packet()
     raw["summary"] = "  原事件摘要。\n"
     raw["members"][1]["assessment"] = "  原成员分析。\n"
@@ -48,17 +46,12 @@ def test_incident_keeps_scope_and_all_business_units_with_reference_issues():
     raw["open_questions"][0]["source_ids"] = ["N9_S9"]
     before = copy.deepcopy(raw)
     review = new_review()
-    result, members = incident.parse(json.dumps(raw), sources, data, citation_review=review)
-    assert raw == before
-    assert (result.summary, result.conclusion) == (raw["summary"], raw["conclusion"])
-    assert [m["state"] for m in members] == [m["state"] for m in raw["members"]]
-    assert result.findings[1].statement == raw["members"][1]["assessment"]
-    assert str(result.findings[1].scope.alert_ids[0]) == raw["members"][1]["alert_id"]
-    assert str(result.findings[1].support[0].id) == sources["N1_S1"]["ref"]["id"]
-    assert result.findings[2].statement == raw["findings"][0]["statement"]
-    assert not result.findings[2].support and result.findings[2].state == "unresolved"
-    assert result.open_questions[0].text == raw["open_questions"][0]["text"]
-    assert not result.source_refs and not result.open_questions[0].evidence_refs
+    content = json.dumps(raw)
+    with pytest.raises(StoreError):
+        incident.parse(content, sources, data, citation_review=review)
+    assert json.loads(content) == before and raw == before
+    assert {"incident_source_wrong_member", "incident_answer_source_invalid",
+            "incident_answer_source_missing"} <= {i["code"] for i in review["issues"]}
     detail = next(r for r in review["references"] if r["path"] == "$.members.1.source_ids")
     assert detail["declared_members"] == [raw["members"][1]["alert_id"]]
     assert detail["resolved"][0]["alert_ids"] == [raw["members"][0]["alert_id"]]
@@ -86,3 +79,21 @@ def test_structural_identity_errors_still_reject(failure):
         incident.parse("{broken" if failure == "malformed" else json.dumps(raw), sources, data, citation_review=review)
     if failure == "malformed":
         assert review["state"] == "not_checked"
+
+
+def test_qualified_citations_preserve_both_judgments_and_their_prose():
+    sources, data, raw, diagnosis = packet()
+    raw["recommendations"] = raw["recommendations"][:1]
+    result = alert.parse(json.dumps(raw), sources, data, citation_review=new_review())
+    assert (result.verdict, result.rationale, result.confidence, result.explanation) == (
+        raw["verdict"], raw["rationale"], raw["confidence"], raw["explanation"])
+    assert result.recommendations[0].reason == raw["recommendations"][0]["reason"]
+    assert result.recommendations[0].source_refs
+    result, members = incident.parse(json.dumps(diagnosis), sources, data, citation_review=new_review())
+    assert (result.summary, result.conclusion) == (diagnosis["summary"], diagnosis["conclusion"])
+    assert [m["state"] for m in members] == [m["state"] for m in diagnosis["members"]]
+    assert result.findings[1].statement == diagnosis["members"][1]["assessment"]
+    assert str(result.findings[1].scope.alert_ids[0]) == diagnosis["members"][1]["alert_id"]
+    assert result.findings[2].statement == diagnosis["findings"][0]["statement"]
+    assert result.open_questions[0].text == diagnosis["open_questions"][0]["text"]
+    assert result.source_refs and result.open_questions[0].evidence_refs

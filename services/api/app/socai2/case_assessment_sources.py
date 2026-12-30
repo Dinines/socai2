@@ -32,11 +32,16 @@ def adopted_result_id(assessment, sources):
     return ref.get("result_id")
 
 
-def adopted_verdict(assessment, result_id, result):
+def adopted_model_result(assessment, result_id, result):
     if (result_id is None or result is None or str(result["id"]) != str(result_id)
             or str(result["case_id"]) != str(assessment["case_id"])
             or str(result["tenant_id"]) != str(assessment["tenant_id"])
             or result["kind"] != "baseline" or result["conclusion_origin"] != "model"
             or result["validation_state"] != "accepted" or result["conclusion_state"] == "unavailable"):
         return None
-    return result.get("business_verdict")
+    return result
+
+
+def adopted_verdict(assessment, result_id, result):
+    adopted = adopted_model_result(assessment, result_id, result)
+    return adopted.get("business_verdict") if adopted else None

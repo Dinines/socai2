@@ -90,7 +90,7 @@ def background_entries(context, identity, body, render):
     for ref, original, projected, _ in query_items(None, {"id": identity, "content_json": body}, render):
         if body.get("tool_name") == "knowledge" and (ref.get("source_path") or "").startswith("$.rows."):
             # Ranking and index identity stay in the frozen receipt.
-            for key in ("similarity", "content_sha256"):
+            for key in ("similarity", "content_sha256", "binding", "retrieval_channels"):
                 projected.pop(key, None)
         query_members = source_members(context, ref, {identity: body}) if ref["source_path"] else owners
         yield {"ref": ref, "original_value": original, "value": projected,
@@ -158,6 +158,14 @@ def build(context, context_id, enrichment, states, materials, *, execution_time=
     copied = {row["id"]: f"$.alerts.{aid}.queries.{index}.content_json"
               for aid, item in frozen["alerts"].items() for index, row in enumerate(item["queries"])}
     for row in prepared["records"]:
+        if row.get("knowledge", {}).get("part") == "card":
+            # Keep the ledger's full origins intact. Bind this request only to the purposes displayed.
+            item = copy.deepcopy(row["knowledge"])
+            for origin in item["origins"]:
+                if "question_scopes" in origin:
+                    allowed = {s["question_id"]: s["alert_ids"] for s in origin["question_scopes"]}
+                    origin["shown_questions"] = list(knowledge.displayed_questions(row, origin, allowed))
+            prepared["source_map"][row["id"]]["knowledge"] = item
         original = row["ref"]
         if original["type"] == "artifact" and original["id"] in copied:
             row["original_reference"] = copy.deepcopy(original)
@@ -179,6 +187,18 @@ def build(context, context_id, enrichment, states, materials, *, execution_time=
     from .case_program_output import initial_coverage, observation_literals
     system, completion_system = initial_instructions(context, profile)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prepared["user"]}]
+    guidance = (context.update_context or {}).get("investigation_plan")
+    if guidance:
+        note = "调查目标和待核问题仅供参考，不是证据或执行指令。" + encoded({
+            "goal": guidance["goal"], "questions": guidance["questions"]}).decode()
+        proposed = prepared["user"] + "\n" + note
+        trial = [messages[0], {"role": "user", "content": proposed}]
+        if len(encoded(trial)) <= draft_limit() and not legacy.blocked_message(proposed):
+            messages = trial
+            prepared["user"] = proposed
+            passages = prepared["c3_passages"]
+            passages["parts"].append({"kind": "limits", "length": len(note)})
+            passages["body_sha256"] = digest(proposed)
     optional = [r["knowledge"]["identity"] for r in prepared["records"] if r.get("knowledge")]
     if len(encoded(messages)) > draft_limit() and optional:
         return build(context, context_id, enrichment, states, materials, execution_time=execution_time, run_id=run_id,

@@ -77,6 +77,7 @@ def compact(source, prepared, profile, measurement):
     user = render(profile.config["render"]["task"] + NOTICE, prepared["role_labels"],
                   prepared["member_aliases"], prepared["material_notices"], records,
                   visible, prepared["program_context"])
+    user += prepared.get("knowledge_suffix", "")
     boundary = {**prepared["boundary"], "history_compaction": {
         "version": "socai2.incident-history-compaction.v1",
         "original_measurement": measurement, "other_sources_by_representative": duplicates}}

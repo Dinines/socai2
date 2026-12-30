@@ -72,7 +72,7 @@ async def lifespan(application):
             """))).scalar_one()
             if unsafe:
                 raise RuntimeError("readonly_profile_requires_read_only_role_and_forced_rls")
-            await conn.execute(text("SELECT classification,due_at,current_evidence_artifact_id FROM socai2.cases LIMIT 0"))
+            await conn.execute(text("SELECT classification,current_evidence_artifact_id FROM socai2.cases LIMIT 0"))
             lookup_dependencies = await ReadSources.from_config(profile.config["read_sources"]).check(conn)
             functions = (await conn.execute(text("""SELECT p.proname,
                 has_function_privilege(current_user,p.oid,'EXECUTE') AS executable

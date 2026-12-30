@@ -1,0 +1,418 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "部分调查报告查询",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/socai2/cases/{case_id}/investigations/{run_id}/partial-report": {
+      "get": {
+        "tags": [
+          "socai2-case-investigations"
+        ],
+        "summary": "查阅本轮部分调查结果、异常步骤与依据缺口",
+        "operationId": "read_case_partial_report_api_v1_socai2_cases__case_id__investigations__run_id__partial_report_get",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasePartialReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "案件或案内调查记录不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "查询参数或游标无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Read Case Partial Report Api V1 Socai2 Cases  Case Id  Investigations  Run Id  Partial Report Get"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "调查记录读取服务不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CasePartialReport": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Case Id"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "run_state": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "unknown",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Run State"
+          },
+          "delivery_state": {
+            "type": "string",
+            "enum": [
+              "partial",
+              "none",
+              "unknown",
+              "complete"
+            ],
+            "title": "Delivery State"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "analysis",
+              "initial",
+              "closing",
+              "unavailable"
+            ],
+            "title": "Source"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "closing_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Note"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impact"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PartialFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/PartialQuestion"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PartialIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "completed_stages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Completed Stages"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Gaps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "run_id",
+          "run_state",
+          "delivery_state",
+          "source",
+          "conclusion",
+          "closing_note",
+          "impact",
+          "findings",
+          "questions",
+          "issues",
+          "completed_stages",
+          "gaps"
+        ],
+        "title": "CasePartialReport",
+        "description": "Only material attributable to this round. This read does not publish a Case result."
+      },
+      "PartialFinding": {
+        "properties": {
+          "statement": {
+            "type": "string",
+            "title": "Statement"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inferred",
+              "unresolved",
+              "withdrawn"
+            ],
+            "title": "State"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "support_count": {
+            "type": "integer",
+            "title": "Support Count"
+          },
+          "counter_count": {
+            "type": "integer",
+            "title": "Counter Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "statement",
+          "state",
+          "limitations",
+          "support_count",
+          "counter_count"
+        ],
+        "title": "PartialFinding"
+      },
+      "PartialIssue": {
+        "properties": {
+          "stage_code": {
+            "type": "string",
+            "title": "Stage Code"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "failed",
+              "timeout",
+              "skipped",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "missing_basis": {
+            "type": "string",
+            "title": "Missing Basis"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage_code",
+          "kind",
+          "state",
+          "reason_code",
+          "missing_basis"
+        ],
+        "title": "PartialIssue"
+      },
+      "PartialQuestion": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "answered",
+              "unresolved",
+              "not_attempted"
+            ],
+            "title": "State"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "evidence_requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Requirements"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "state",
+          "answer",
+          "evidence_requirements",
+          "limitations"
+        ],
+        "title": "PartialQuestion"
+      },
+      "RecordError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RecordErrorDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordError"
+      },
+      "RecordErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "RecordErrorDetail"
+      },
+      "RecordValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordValidationError"
+      }
+    }
+  }
+}

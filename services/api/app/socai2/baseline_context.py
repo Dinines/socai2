@@ -17,7 +17,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import text
 
-from . import case_incident_material, human_task_sources
+from . import baseline_basis, case_incident_material, human_task_sources
 from .baseline_contracts import Contract, Question, Scope
 from .case_incident_scope import freeze as freeze_diagnosis_scope
 from .stage_inputs import Freshness, same_material_triage_sql
@@ -128,6 +128,7 @@ class Context(Contract):
     # Only these paths may be cited through this context artifact. A diagnosis
     # remains prior analysis; completing a human task never makes it observation.
     citation_roles: dict[str, Literal["source_label", "prior_analysis", "human_statement", "execution_receipt"]]
+    basis: dict[str, JsonValue] | None = None
     query_receipts_version: str | None = None
     case_input_profile: dict[str, str] | None = None
     # Older immutable snapshots omit the key entirely. Explicit null is invalid.
@@ -140,6 +141,8 @@ class Context(Contract):
     @model_serializer(mode="wrap")
     def serialize_context(self, handler):
         data = handler(self)
+        if self.basis is None:
+            data.pop("basis", None)
         if self.case_guidance_version is None:
             data.pop("case_guidance_version", None)
         if self.case_statement_support_version is None:
@@ -188,8 +191,15 @@ WITH c AS MATERIALIZED (
 SELECT jsonb_build_object(
  'captured_at',clock_timestamp(), 'case',(SELECT to_jsonb(c) FROM c),
  'alerts',COALESCE((SELECT jsonb_object_agg(a.id::text,jsonb_build_object(
-   'alert',to_jsonb(a),
-   'membership',(SELECT to_jsonb(ca) FROM socai2.case_alerts ca
+   'alert',to_jsonb(a), '_basis',socai2.baseline_member_basis(a.tenant_id,a.id),
+   'membership',(SELECT to_jsonb(ca) || CASE WHEN ca.membership_source='incident_link' AND EXISTS (
+       SELECT FROM socai2.activities op JOIN socai2.activity_targets tgt
+         ON tgt.tenant_id=op.tenant_id AND tgt.activity_id=op.id AND tgt.case_id=op.subject_case_id
+       WHERE op.tenant_id=ca.tenant_id AND op.action='case_event_followed'
+         AND op.operation_id=ca.source_operation_id AND tgt.result_state='succeeded'
+         AND tgt.after_value#>'{operation_receipt,outcome,allocations}' @>
+           jsonb_build_array(jsonb_build_object('case_id',ca.case_id,'added_alert_ids',jsonb_build_array(ca.alert_id)))
+     ) THEN jsonb_build_object('query_scope_pending',true) ELSE '{}'::jsonb END FROM socai2.case_alerts ca
       WHERE ca.tenant_id=:tenant AND ca.case_id=:case AND ca.alert_id=a.id),
    'material',(SELECT jsonb_build_object('id',m.id,'revision',m.revision,
       'received_at',m.received_at,'source_version',m.source_version,
@@ -210,7 +220,7 @@ SELECT jsonb_build_object(
       AND t.alert_id=a.id AND t.id=a.latest_feedback_id AND t.kind='human_feedback')
  ) ORDER BY a.id) FROM a),'{}'),
  'incidents',COALESCE((SELECT jsonb_object_agg(i.id::text,jsonb_build_object(
-   'incident',to_jsonb(i),
+   'incident',to_jsonb(i), '_generation',socai2.basis_generation(i.tenant_id,'incident',i.id),
    'linked_from_case',EXISTS(SELECT 1 FROM socai2.case_incidents ci
       WHERE ci.tenant_id=:tenant AND ci.case_id=:case AND ci.incident_id=i.id),
    'member_ids',COALESCE((SELECT jsonb_agg(ia.alert_id ORDER BY ia.alert_id) FROM socai2.incident_alerts ia
@@ -221,7 +231,8 @@ SELECT jsonb_build_object(
    '_terminal_material',__TERMINAL_MATERIAL__
  ) ORDER BY i.id) FROM socai2.incidents i JOIN relevant_incidents ri ON ri.incident_id=i.id
  WHERE i.tenant_id=:tenant),'{}'),
- 'tasks',COALESCE((SELECT jsonb_object_agg(v.task_id::text,jsonb_build_object('task_id',v.task_id,'revision',to_jsonb(v))
+ 'tasks',COALESCE((SELECT jsonb_object_agg(v.task_id::text,jsonb_build_object('task_id',v.task_id,'revision',to_jsonb(v),
+   '_generation',socai2.basis_generation(v.tenant_id,'task',v.task_id))
    ORDER BY v.task_id) FROM current_feedback v),'{}'),
  '_feedback_owners',__FEEDBACK_OWNERS__,
  'current_assessment',(SELECT to_jsonb(j) FROM current_judgment j),
@@ -246,8 +257,6 @@ SELECT jsonb_build_object(
 
 CAPTURE_SQL = CAPTURE_SQL.replace("__TRIAGE_FRESHNESS__", same_material_triage_sql("a.id", "a.latest_triage_id"))
 CAPTURE_SQL = CAPTURE_SQL.replace("__FEEDBACK_OWNERS__", human_task_sources.SOURCE_SQL)
-ACTIVITY_CAPTURE_SQL = CAPTURE_SQL.replace(
-    "__TERMINAL_MATERIAL__", case_incident_material.source_sql(check_material_versions=True))
 CAPTURE_SQL = CAPTURE_SQL.replace("__TERMINAL_MATERIAL__", case_incident_material.source_sql())
 
 
@@ -267,8 +276,7 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
     from .runtime_policy import execution_policy
 
     profile = execution_policy("case_io").case_io
-    base = ACTIVITY_CAPTURE_SQL if getattr(incident_policy, "activity", None) is not None else CAPTURE_SQL
-    sql = case_query_snapshot.capture_sql(base)
+    sql = case_query_snapshot.capture_sql(CAPTURE_SQL)
     raw = (await db.execute(text(sql), {"tenant": tenant_id, "case": case_id,
         "incident_limit": incident_policy.max_alerts_per_diagnosis if incident_policy is not None else None,
         "comparison": request.comparison_result_id})).scalar_one()
@@ -281,7 +289,11 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
         omissions.append(Omission(section=section, source_id=source_id, reason=reason))
 
     member_ids = set(raw["alerts"])
+    basis = {"version": baseline_basis.VERSION, "alerts": {}, "incidents": {}, "tasks": {}}
+    raw["basis"] = basis
+    from .evidence_qualification import assessment_matches
     for aid, item in raw["alerts"].items():
+        basis["alerts"][aid] = baseline_basis.member_basis(item.pop("_basis", None))
         reasons = []
         material = item["material"]
         if material is None:
@@ -291,12 +303,13 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
         for name, pointer in [("triage", "latest_triage_id"), ("feedback", "latest_feedback_id")]:
             value = item[name]
             if value:
-                if value["input_material_id"] != item["alert"]["latest_material_id"]:
+                if not assessment_matches(value, item["alert"], material):
                     reasons.append(name + "_different_material_version")
+                    continue
                 roles[f"$.alerts.{aid}.{name}"] = "prior_analysis" if name == "triage" else "human_statement"
             elif item["alert"][pointer]:
                 reasons.append(name + "_reference_invalid")
-        item["triage_usable"] = bool(item["triage"] and item["triage_freshness"] == "current")
+        item["triage_usable"] = bool(f"$.alerts.{aid}.triage" in roles and item["triage_freshness"] == "current")
         if profile:
             item["triage_usable"] = bool(item["triage_usable"] and item.get("triage_run_state") == "completed"
                 and item["triage"]["input_material_id"] == item["alert"]["latest_material_id"])
@@ -320,8 +333,11 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
         omit("case", case_id, "description_not_provided")
     if not raw["incidents"]:
         omit("incidents", None, "no_linked_incident")
+    from .baseline_store import BaselineStore
+
+    store = BaselineStore(db, tenant_id)
     for iid, item in raw["incidents"].items():
-        candidate = item.pop("_terminal_material", None)
+        candidate = await case_incident_material.check_priority(store, item.pop("_terminal_material", None))
         item["analysis_material"], reasons = case_incident_material.freeze(iid, candidate, member_ids)
         material = item["analysis_material"]
         diagnosis = candidate.get("diagnosis") if candidate and material and material["receipt"]["use"]["conclusion_available"] else None
@@ -338,7 +354,12 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
                                        and validity == "accepted" and item["diagnosis_scope"]
                                        and item["diagnosis_scope"]["case_covered_alert_ids"]
                                        and item["diagnosis_freshness"] == "current")
-        for path, binding in case_incident_material.bindings(iid, item, member_ids).items():
+        bindings = case_incident_material.bindings(iid, item, member_ids)
+        dependency = baseline_basis.incident_basis(item, candidate, bindings)
+        if dependency:
+            basis["incidents"][iid] = dependency
+        item.pop("_generation", None)
+        for path, binding in bindings.items():
             if binding.reason:
                 if binding.reason not in reasons:
                     reasons.append(binding.reason)
@@ -377,6 +398,9 @@ async def capture(db, tenant_id, case_id, request, *, incident_policy=None) -> C
     for tid, item in raw["tasks"].items():
         revision = item["revision"]
         usable, reasons = feedback_validity(revision, member_ids, owners)
+        generation = item.pop("_generation", None)
+        if usable:
+            basis["tasks"][tid] = generation
         item.update(usable_feedback=usable, limitations=reasons)
         roles[f"$.tasks.{tid}.revision"] = "human_statement" if usable else "execution_receipt"
         for reason in reasons:

@@ -74,6 +74,11 @@ class HindsightGateway:
                     raise
                 finally:
                     self.meter.generating = False
+                _require(
+                    result.get("bank_id",plan.bank_id)==plan.bank_id
+                    and result.get("model_id",plan.model_id)==plan.model_id
+                    and result.get("id",plan.model_id)==plan.model_id, "question_mismatch"
+                )
                 text = result.get("content")
                 _require(
                     isinstance(text, str) and text.strip() and "\0" not in text,
@@ -174,6 +179,7 @@ class HindsightGateway:
             item = await self.engine.get_memory_unit(bank, uid, **self.auth)
             _require(
                 item
+                and item.get("bank_id",bank)==bank
                 and item["id"] == uid
                 and item["document_id"] == document
                 and item["state"] == ("invalidated" if retired else "valid"),

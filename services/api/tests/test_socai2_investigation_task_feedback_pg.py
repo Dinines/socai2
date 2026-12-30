@@ -31,14 +31,14 @@ pytestmark = [
 ]
 
 
-async def linked_task(flow, qid, text, *, existing=None):
+async def linked_task(flow, qid, text, *, existing=None,assignee=None):
     service = HumanTaskService(flow.service.sessions)
     async with flow.read.transaction(flow.tenant, readonly=True) as store:
         case = await store.case(flow.cid, lock=False)
     data = {
         "title": "核实成员范围",
         "expected_scope_revision": case["scope_revision"],
-        "assignee_id": flow.actor.user_id,
+        "assignee_id": assignee or flow.actor.user_id,
     }
     if existing is None:
         created = await service.write(
@@ -107,7 +107,7 @@ async def read_feedback(flow, monkeypatch, done, *, stale=False):
         return question
 
 
-@pytest.mark.parametrize("mode", ["standard", "supersede", "interrupted", "same_text"])
+@pytest.mark.parametrize("mode", ["standard", "supersede", "interrupted", "same_text","reassign_task","added"])
 async def test_task_feedback_to_question_candidate(manual_case, monkeypatch, mode):
     flow, other, initial = manual_case
     await flow.execute(initial)
@@ -275,9 +275,33 @@ async def test_task_feedback_to_question_candidate(manual_case, monkeypatch, mod
         reason="核对原题的观察及反馈范围",
         checks=[],
     )
+    if mode=="reassign_task":
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from app.socai2 import human_task_service
+
+        monkeypatch.setattr(human_task_service,"assignees",AsyncMock(return_value=[SimpleNamespace(user_id=other)]))
+        assigned = await linked_task(flow,qid,text,existing=done,assignee=other)
+        assert assigned.current_revision_id!=done.current_revision_id
+        assert assigned.current.completed_at==done.current.completed_at
+        assert (await read_feedback(flow, monkeypatch, done))["candidates"]==question["candidates"]
+    if mode == "added":
+        new = await linked_task(flow, qid, uuid4().hex)
+        pending = await read_feedback(flow, monkeypatch, done, stale=True)
+        (change,) = pending["recheck"]["feedback"]
+        assert change["change"] == "added" and change["task_id"] == str(new.id)
+        with pytest.raises(StoreError, match="memory_candidate_stale"):
+            await flow.service.apply_war_room_action(
+                flow.tenant, flow.cid, command, actor=flow.actor, question_id=qid
+            )
+        assert not (await memory(flow)).questions[0].current_answer
+        assert flow.calls == calls
+        return
     if mode == "supersede":
         await linked_task(flow, qid, uuid4().hex, existing=done)
-        await read_feedback(flow, monkeypatch, done, stale=True)
+        pending = await read_feedback(flow, monkeypatch, done, stale=True)
+        assert pending["recheck"]["feedback"][0]["previous_revision_id"] == str(done.current_revision_id)
         with pytest.raises(StoreError) as err:
             await flow.read.read_investigation_candidate(
                 flow.tenant, flow.cid, saved.candidate_source, qid
@@ -305,3 +329,13 @@ async def test_task_feedback_to_question_candidate(manual_case, monkeypatch, mod
     assert (
         q.current_answer.confirmation.result_artifact_id == preview.result_artifact_id
     )
+
+    if mode == "standard":
+        assert (await flow.read.read_war_room_actions(
+            flow.tenant, flow.cid, actor=flow.actor
+        )).questions[0].recheck is None
+        revised = await linked_task(flow, qid, uuid4().hex, existing=done)
+        actions = await flow.read.read_war_room_actions(flow.tenant, flow.cid, actor=flow.actor)
+        check = actions.questions[0].recheck
+        assert check.question_version == q.version and check.answer_sequence == receipt.sequence
+        assert check.feedback[0].task_revision_id == revised.current_revision_id

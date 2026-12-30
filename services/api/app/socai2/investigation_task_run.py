@@ -135,6 +135,11 @@ def _result(decision, context, record):
 async def read_task(store, case_id, task_id, run_id):
     decision = await read_decision(store, case_id, run_id)
     if decision is None:
+        stopped = await store.receipt(case_id, operation(run_id), STOP)
+        if stopped is not None:
+            if stopped.get("task_id") != str(task_id) or stopped.get("run_id") != str(run_id):
+                raise StoreError("memory_run_mismatch")
+            return TaskMemoryReceipt(state="blocked", reason=stopped["reason"])
         return TaskMemoryReceipt(state="not_started")
     if decision.binding.task_id != task_id:
         raise StoreError("memory_run_mismatch")

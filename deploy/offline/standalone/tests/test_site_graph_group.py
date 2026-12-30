@@ -73,6 +73,9 @@ class GraphGroupTests(TestCase):
                 self.assertTrue(stat.S_IMODE((target / site_graph.PROFILE).stat().st_mode) == 0o600)
                 self.assertFalse(site_graph.PROFILE in saved["runtime"] or site_graph.PROFILE in site_render.FILES)
                 http = site_config.read_env(target, "http.env")
+                self.assertEqual(http["SOCAI2_RESPONSE_ADVICE_POLICY_FILE"],
+                                 configure.load(target / "config/dispatcher.json")["response_advice_policy_file"])
+                self.assertTrue((target / "config/response-advice.toml").is_file())
                 dispatch = site_config.read_env(target, "dispatcher.env")
                 self.assertTrue(dispatch[site_graph.ENV_KEYS[0]] == "true")
                 self.assertTrue(dispatch[site_graph.ENV_KEYS[1]] == site_graph.CONTAINER_PROFILE)

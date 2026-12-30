@@ -9,7 +9,6 @@ from contextlib import asynccontextmanager
 from urllib.parse import unquote, urlparse
 
 import asyncpg
-import redis.asyncio as redis
 import structlog
 from clickhouse_driver import Client
 
@@ -17,8 +16,6 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.core.operational_logging import log_exception
 from app.services.confidence import ConfidenceScorer
-from app.services.correlator import Correlator
-from app.services.deduplicator import Deduplicator
 from app.services.fusion_engine import FusionEngine
 from app.services.lake_alert_delivery import (
     DeliveryPolicy,
@@ -67,31 +64,23 @@ async def open_delivery(path):
     receive = ReceivePolicy.load(policy.file("receive_profile_file"))
     config = connections(policy, selection, receive)
     runtime = policy.body["runtime"]
-    # This entry point is its own process. The existing Fusion components take
-    # these settings at construction; no default environment/DB is selected.
-    for name in ("dedup_window_seconds", "correlation_window_seconds", "max_alerts_per_incident"):
-        setattr(settings, name, runtime[name])
     if not settings.operational_logging_profile_file:
         structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(getattr(logging, runtime["log_level"])))
     limits = policy.read_limits(selection)
     client = Client(**config["clickhouse"], disable_reconnect=True,
                     connect_timeout=limits["connect_timeout_seconds"], send_receive_timeout=limits["send_receive_timeout_seconds"])
-    cache = redis.from_url(config["redis"]["url"], decode_responses=False,
-        socket_connect_timeout=config["redis"]["connect_timeout_seconds"], socket_timeout=config["redis"]["socket_timeout_seconds"])
     sink = Socai2AlertSink(config["postgres_dsn"], pool_size=config["postgres_pool_size"],
         analysis_policy=receive.body["initial_analysis"], material_max_bytes=receive.body["limits"]["material_bytes"],
         snapshot_max_bytes=receive.body["limits"]["snapshot_bytes"])
     try:
         sink._pool = await asyncpg.create_pool(config["postgres_dsn"], min_size=1, max_size=config["postgres_pool_size"],
                                              timeout=config["postgres_connect_timeout_seconds"])
-        await cache.ping()
-        engine = FusionEngine(Deduplicator(cache), Correlator(cache), confidence_scorer=ConfidenceScorer(enabled=runtime["confidence_enabled"]))
+        engine = FusionEngine(None, None, confidence_scorer=ConfidenceScorer(enabled=runtime["confidence_enabled"]))
         receiver = LakeAlertReceiver(selection, receive, sink, engine)
         store = DeliveryStore(sink._pool, selection, receive, policy)
         yield LakeAlertDelivery(LakeDeliverySource(client, selection, read_limits=limits), receiver, store, policy)
     finally:
         await sink.stop()
-        await cache.aclose()
         client.disconnect()
 
 

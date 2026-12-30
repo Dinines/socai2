@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from app.socai2 import investigation_alert_reference as references
 from app.socai2 import investigation_answers as analysis
 from app.socai2.baseline_contracts import Actor
 from app.socai2.baseline_store import StoreError, digest, encoded
@@ -28,15 +29,34 @@ from test_socai2_investigation_followup import parent as parent  # noqa: PLC0414
 from test_socai2_investigation_followup import patch_for
 
 
+async def test_history_must_remain_bound_per_question(context, history, monkeypatch):
+    store = SimpleNamespace(tenant_id=history.tenant, db=history)
+    first, second = context.packets[0].view["history"]
+    assert first["question"] != second["question"]
+    assert await analysis.current_history(store, context)
+    changed = context.model_copy(deep=True)
+    changed.sources[first["ref"]]["bound_question_id"] = str(uuid4())
+    assert not await analysis.current_history(store, changed, first["question"])
+    assert await analysis.current_history(store, changed, second["question"])
+    assert not await analysis.current_history(store, context.model_copy(update={"case_id": uuid4()}))
+    assert not await analysis.current_history(SimpleNamespace(tenant_id=uuid4()), context)
+    history.document["available"] = False
+    assert not await analysis.current_history(store, context)
+    history.document["available"] = True
+    monkeypatch.delenv(references.PROFILE)
+    assert not await analysis.current_history(store, context)
+
+
 @pytest.fixture
 def job(context, history, submission, monkeypatch):
-    tenant = uuid4()
+    tenant = history.tenant
     actor = Actor(name=uuid4().hex, user_id=context.actor_id)
     command = MemoryAnalysisRequest(
         operation_key=uuid4(), prepared_artifact_id=context.artifact_id
     )
     now = datetime.now(UTC)
     store = SimpleNamespace(
+        tenant_id=tenant, db=history,
         case=AsyncMock(
             return_value={
                 "scope_revision": context.scope_revision,

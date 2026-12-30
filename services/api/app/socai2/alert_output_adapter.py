@@ -25,7 +25,7 @@ class ModelAnswer(Answer):
     attck_mappings: list[MappingAnswer] = Field(max_length=MAX_MAPPINGS)
 
 
-def schema(sources):
+def schema(sources, knowledge_ids=()):
     fmt = response_format(ModelAnswer, sources)
     fmt["json_schema"]["name"] = "socai2_answer"
     base = fmt["json_schema"]["schema"]
@@ -43,6 +43,11 @@ def schema(sources):
         constrain_array(defs["MappingAnswer"]["properties"], "evidence_ids", items={"type": "string", "enum": direct})
     else:
         constrain_array(base["properties"], "attck_mappings", maxItems=0)
+    if knowledge_ids:
+        base["properties"]["knowledge_ids"] = {
+            "type": "array", "items": {"type": "string", "enum": list(knowledge_ids)},
+            "maxItems": len(knowledge_ids)}
+        base["required"].append("knowledge_ids")
     branches = []
     for verdict in ("needs_review", "true_positive", "benign", "false_positive"):
         if verdict != "needs_review" and not direct:
@@ -88,6 +93,10 @@ def parse(content, prepared, *, diagnostics=None, citation_review=None):
     body = canonical(content)
     result = legacy.parse(json.dumps(body, ensure_ascii=False), prepared["source_map"], prepared["data"],
                           diagnostics=diagnostics, citation_review=citation_review)
+    # Program facts are appended for presentation only, after checking the
+    # actual model-selected evidence. They cannot rescue a rejected verdict.
+    from .evidence_qualification import validate_claim
+    validate_claim(body["evidence_ids"], prepared["source_map"], direct=body["verdict"] != "needs_review")
     return assemble(result, prepared)
 
 

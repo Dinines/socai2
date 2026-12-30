@@ -101,9 +101,17 @@ def test_schema_rejection_is_narrow_and_usage_not_invented(status, message, expe
     ([], ["knowledge"])])
 def test_c2_choices_change_with_frozen_objects(types, expected):
     context = SimpleNamespace(alerts={"a": SimpleNamespace(alert={"title": "detection", "source_namespace": "test"},
-        objects=[{"object_type": t, "object_role": role, "normalized_value": "synthetic", "object_key": t,
+        objects=[{"object_type": t, "object_role": role, "normalized_value": "a" * 64 if t == "hash" else "synthetic",
+            "raw_value": "a" * 64 if t == "hash" else "synthetic", "object_key": t,
             "namespace": "test", "attributes": {"algorithm": "SHA256"}, "material_id": "m", "id": t,
             "source_path": "$.objects"} for t, role in types])})
     with patch.object(sources.optional, "enabled", return_value=True):
         plan = sources.selection_plan(context)
     assert [p["source"] for p in plan if p["priority"]][:len(expected)] == expected
+    for obj in context.alerts["a"].objects:
+        if obj["object_type"] == "hash":
+            # The same number of characters is insufficient without an algorithm.
+            obj["attributes"].clear()
+            with patch.object(sources.optional, "enabled", return_value=True):
+                unchecked = sources.selection_plan(context)
+            assert "threat_intel" not in {p["source"] for p in unchecked if p["priority"]}

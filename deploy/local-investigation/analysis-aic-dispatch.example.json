@@ -15,6 +15,25 @@
   "redis_socket_timeout_seconds": 5,
   "redis_connect_timeout_seconds": 5,
   "lifecycle_policy_file": "/app/config/analysis-tasks.json",
+  "investigation_plan_policy": {"enabled": true, "max_total_tokens": 32768, "deadline_seconds": 90},
+  "joint_policy": {
+    "window_seconds": 3600,
+    "max_members": 8,
+    "model": {"enabled": false, "max_total_tokens": 32768, "deadline_seconds": 90}
+  },
+  "risk_policy": {
+    "enabled": false,
+    "version": "alert-incident-v2",
+    "sequence_seconds": 900,
+    "require_impact": true,
+    "high_impact": ["critical", "high"],
+    "high_intel": ["critical", "high"],
+    "ttl_seconds": 3600,
+    "max_attempts": 3,
+    "retry_seconds": 30,
+    "poll_seconds": 5
+  },
+  "response_advice_policy_file": "/app/config/response-advice.toml",
   "executor_factory": "app.socai2.analysis_case_executor:executors",
   "executor_config_file": "/app/config/analysis-aic-executors.json",
   "dispatch": {

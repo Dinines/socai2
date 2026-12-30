@@ -4,6 +4,7 @@ import hashlib
 import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -46,6 +47,10 @@ class History:
                     "process": {"name": "archive-worker", "cmd_line": str(index)}
                 },
             }
+        self.row["alert"]["tenant_id"] = str(self.tenant)
+        for kind in ("triage","feedback"):
+            if self.row[kind]:
+                self.row[kind]["assessed_at"] = context.captured_at.isoformat()
         self.card = knowledge_history.card_from(self.row, self.profile)
         self.document = {
             "tenant_id": self.tenant,
@@ -56,6 +61,8 @@ class History:
             "source_url": None,
             "chunk_index": 0,
             "chunk_total": 1,
+            "row_generation":"1","revision":0,"available":True,
+            "created_at":context.captured_at,"updated_at":context.captured_at,
             "content": knowledge_history.serialize(self.card),
         }
         self.hit = {
@@ -73,7 +80,10 @@ class History:
         assert tenant == self.tenant and readonly
         yield SimpleNamespace(db=self)
 
-    async def execute(self, _statement, params):
+    async def execute(self, _statement, params=None):
+        if params is None:
+            assert "clock_timestamp" in str(_statement)
+            return SimpleNamespace(scalar_one=lambda: datetime.now(UTC))
         assert params["tenant"] == self.tenant
         docs = [self.document] if params["ids"] else []
         return SimpleNamespace(mappings=lambda: docs)
@@ -92,6 +102,10 @@ class History:
 
     async def search(self, tenant, key, _vector):
         assert tenant == self.tenant and key["purpose"] == knowledge_history.PURPOSE
+        from app.socai2.knowledge_lifecycle import index_metadata, valid_purposes
+        self.hit["payload"] = {**index_metadata(self.document,self.profile,key["profile_sha256"],
+            valid_purposes(self.document,self.profile)),"source_alert_id":self.row["alert"]["id"],
+            "event_epoch":datetime.fromisoformat(self.card["event"]["event_time"]).timestamp()}
         self.keys.append(key)
         outcome = self.outcomes.pop(0) if self.outcomes else [self.hit]
         if isinstance(outcome, Exception):
@@ -120,14 +134,14 @@ def _history(monkeypatch, frozen):
 @pytest.fixture
 def history(monkeypatch, frozen):
     fixture = _history(monkeypatch, frozen)
-    monkeypatch.setattr(knowledge_config, "configured", lambda: True)
-    monkeypatch.setattr(knowledge_config, "load", lambda: (fixture.profile, "frozen"))
+    monkeypatch.setenv("SOCAI2_INVESTIGATION_HISTORY_PROFILE",str(Path(__file__).resolve()))
+    monkeypatch.setattr(knowledge_config, "load", lambda **_: (fixture.profile, "frozen"))
     monkeypatch.setattr(knowledge_source, "load", knowledge_config.load)
     return fixture
 
 
 @pytest.mark.asyncio
-async def test_native_history_profile_is_independent_and_legacy_still_works(
+async def test_native_history_profile_never_falls_back_to_shared(
     frozen, monkeypatch, tmp_path
 ):
     fixture = _history(monkeypatch, frozen)
@@ -155,7 +169,7 @@ async def test_native_history_profile_is_independent_and_legacy_still_works(
     await check_source(private)
     assert knowledge_config.load()[1] == hashlib.sha256(shared.read_bytes()).hexdigest()
     monkeypatch.delenv("SOCAI2_INVESTIGATION_HISTORY_PROFILE")
-    await check_source(shared)
+    assert (await fixture.recall(member))["status"] == "not_queried"
 
 
 @pytest.mark.asyncio
@@ -302,7 +316,7 @@ async def test_no_topic_window_or_profile_never_falls_back_to_network(
     )
     result = await history.recall(aid)
     assert result["gaps"][0]["reason"] == "history_window_not_defined"
-    monkeypatch.setattr(knowledge_config, "configured", lambda: False)
+    monkeypatch.delenv("SOCAI2_INVESTIGATION_HISTORY_PROFILE")
     result = await history.recall(aid)
     assert result["gaps"][0]["reason"] == "knowledge_profile_missing"
     assert not history.keys
@@ -312,7 +326,7 @@ async def test_no_topic_window_or_profile_never_falls_back_to_network(
 async def test_configured_but_invalid_profile_is_failed_without_lookup(
     history, monkeypatch
 ):
-    def invalid_profile():
+    def invalid_profile(**kwargs):
         raise SourceUnavailable("knowledge_profile_missing_or_invalid")
 
     monkeypatch.setattr(knowledge_config, "load", invalid_profile)

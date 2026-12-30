@@ -12,6 +12,7 @@ from .investigation_batch_projection import prepare_batch_input
 from .investigation_batch_store import artifact_id, read_batches, reused_reviews
 from .investigation_batches import _continuation, _original_packets
 from .investigation_catalog import build_catalog
+from .investigation_context_history import current_history
 from .investigation_context_inputs import read_materials
 from .investigation_memory_contracts import BoundField
 from .investigation_memory_store import current_materials_match, read_memory
@@ -163,6 +164,7 @@ async def read_summary(store, case_id: UUID, reference: SummaryRef) -> Synthesis
             for binding in summary.bindings.values()
         )
         and await current_materials_match(store, case_id, pointers, lock=False)
+        and await current_history(store, context, step.question)
     )
     return summary.model_copy(update={"freshness": "current" if current else "stale"})
 

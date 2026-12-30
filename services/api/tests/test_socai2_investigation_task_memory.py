@@ -33,6 +33,10 @@ linked, incoming = continuations.linked, continuations.incoming
 
 @pytest.fixture
 def bind(monkeypatch):
+    # Load the readers before the store double. Otherwise a lazy import in
+    # the selector can bind the patched read_memory in later execution tests.
+    from app.socai2 import investigation_answers, investigation_context  # noqa: F401
+
     def attach(runs, *, registration=None, task_id=None):
         target, state = runs.target, runs.state
         case_id, tenant = state.case_id, uuid4()

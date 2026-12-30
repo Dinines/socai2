@@ -1,0 +1,242 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/client-packages"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "release_id": "demo-release-1",
+            "display_version": "1.0.0",
+            "platform": "linux",
+            "arch": "x86_64",
+            "requirements": "Linux x86_64，需核对受支持版本",
+            "filename": "bdw-client-linux-x86_64.tar.gz",
+            "size_bytes": 1048576,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "available": false,
+            "reason": "演示条目，无可用制品"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices?page=1&size=20"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "as_of": "2026-10-01T12:00:00Z",
+        "page": 1,
+        "size": 20,
+        "total": 2,
+        "items": [
+          {
+            "agent_guid": "00000000-0000-4000-8000-000000000101",
+            "name": "示例网关甲",
+            "category": "firewall",
+            "interfaces": [
+              {
+                "name": "eth0",
+                "ip_addr": "192.0.2.10"
+              }
+            ],
+            "display_version": "1.0.0",
+            "last_contact_at": "2026-10-01T11:30:00Z",
+            "status": "online"
+          },
+          {
+            "agent_guid": "00000000-0000-4000-8000-000000000102",
+            "name": "示例网关乙",
+            "category": "ips",
+            "interfaces": [],
+            "display_version": null,
+            "last_contact_at": null,
+            "status": "unknown"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "as_of": "2026-10-01T12:00:00Z",
+        "agent_guid": "00000000-0000-4000-8000-000000000101",
+        "name": "示例网关甲",
+        "category": "firewall",
+        "interfaces": [
+          {
+            "name": "eth0",
+            "ip_addr": "192.0.2.10"
+          }
+        ],
+        "display_version": "1.0.0",
+        "last_contact_at": "2026-10-01T11:30:00Z",
+        "status": "online",
+        "registered_at": "2026-09-02T01:00:00Z",
+        "last_heartbeat_at": "2026-10-01T11:25:00Z",
+        "processes": {
+          "collector": "running",
+          "scheduler": "running",
+          "watchdog": "unknown"
+        },
+        "asset_id": null
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/alerts?page=1&size=20"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "total": 2,
+        "page": 1,
+        "size": 20,
+        "items": [
+          {
+            "external_id": "example-bdw-1",
+            "source_alert_id": "00000000-0000-4000-8000-000000000121",
+            "incident_uuid": "00000000-0000-4000-8000-000000000130",
+            "occurred_at": "2026-10-01T11:11:00Z",
+            "category": 4,
+            "title": "IOCsPath",
+            "inv_id": null,
+            "ingestion_state": "linked",
+            "alert_id": "00000000-0000-4000-8000-000000000141"
+          },
+          {
+            "external_id": "example-bdw-2",
+            "source_alert_id": "00000000-0000-4000-8000-000000000122",
+            "incident_uuid": "00000000-0000-4000-8000-000000000130",
+            "occurred_at": "2026-10-01T11:12:00Z",
+            "category": 4,
+            "title": "IOCsPath",
+            "inv_id": null,
+            "ingestion_state": "pending",
+            "alert_id": null
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/runtime?kind=process&page=1&size=20"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "total": 0,
+        "items": [],
+        "state": "not_received"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/modules"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "module_id": 101,
+            "name": "进程清单",
+            "required_parameters": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/investigations",
+      "body": {
+        "module_ids": [
+          101
+        ]
+      }
+    },
+    "response": {
+      "status": 202,
+      "body": {
+        "items": [
+          {
+            "uuid": "00000000-0000-4000-8000-000000000111",
+            "module_id": 101,
+            "source": "manual",
+            "status": "created"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/investigations/00000000-0000-4000-8000-000000000111"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "uuid": "00000000-0000-4000-8000-000000000111",
+        "module_id": 101,
+        "source": "manual",
+        "status": "created",
+        "result": null
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "PATCH",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/settings",
+      "body": {
+        "rules_update_minutes": 15
+      }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "bpf_on": "off",
+        "if_name": null,
+        "rules_update_minutes": 15,
+        "schedule_investigation_minutes": 120
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/socai2/boundary/devices/00000000-0000-4000-8000-000000000101/settings"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "bpf_on": "off",
+        "if_name": null,
+        "rules_update_minutes": 15,
+        "schedule_investigation_minutes": 120
+      }
+    }
+  }
+]

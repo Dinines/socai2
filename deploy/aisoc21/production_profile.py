@@ -13,7 +13,8 @@ import tomllib
 
 SECTIONS = {
     "paths": {"private_dir", "transport_env_file", "policy_file", "policy_mount",
-              "projection_file", "projection_mount", "analysis_tasks_file", "analysis_tasks_mount"},
+              "projection_file", "projection_mount", "analysis_tasks_file", "analysis_tasks_mount",
+              "membership_file", "membership_mount", "subject_risk_file", "subject_risk_mount"},
     "image": {"tag", "id", "user"},
     "postgres": {"container", "admin_user", "database", "host", "port", "processor_role", "ingress_role", "tls_mode"},
     "lake": {"container", "database", "host", "port", "reader_role"},
@@ -122,5 +123,7 @@ def runtime_values(profile):
         "SOCAI2_INVESTIGATION_POLICY": p.paths.policy_mount,
         "SOCAI2_PROJECTION_CONFIG_FILE": p.paths.projection_mount,
         "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE": p.paths.analysis_tasks_mount,
+        "SOCAI2_MEMBERSHIP_CONFIG_FILE": p.paths.membership_mount,
+        "SOCAI2_SUBJECT_RISK_CONFIG_FILE": p.paths.subject_risk_mount,
         "SOCAI2_INVESTIGATION_POLICY_SHA256": p.policy_sha256, "SOCAI2_PROCESSING_PROFILE_SHA256": p.sha256,
         "AISOC_AGENTS_LLM_CONTRACT_MAX_CHARS": str(p.policy["model"]["max_prepared_bytes"])}

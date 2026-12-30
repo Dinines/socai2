@@ -129,21 +129,24 @@ async def validate(service, fixtures):
     for f in fixtures:
         row = (await service.read_case(TEN, f["case_id"]))["case"]
         req = CaseDataUpdate(operation_key=uuid4(), expected_row_version=row.row_version,
-            classification=f["classification"], due_at=datetime(2026,11,12,9,tzinfo=UTC),
+            classification=f["classification"],
             source="import", source_note="synthetic data contract fixture")
         receipt = await service.update_page_data(TEN, f["case_id"], req, actor=ACTOR)
         assert await service.update_page_data(TEN, f["case_id"], req, actor=ACTOR) == receipt
-        await check_error(service.update_page_data(TEN, f["case_id"], req.model_copy(update={"operation_key":uuid4()}), actor=ACTOR), "case_row_version_conflict")
+        assert receipt.changed == (req.classification != row.classification)
+        assert receipt.row_version == row.row_version + int(receipt.changed)
+        if receipt.changed:
+            await check_error(service.update_page_data(TEN, f["case_id"], req.model_copy(update={"operation_key":uuid4()}), actor=ACTOR), "case_row_version_conflict")
         if f["verdict"]:
             await publish(f)
     first = fixtures[0]
     row = (await service.read_case(TEN, first["case_id"]))["case"]
     cleared = await service.update_page_data(TEN, first["case_id"], CaseDataUpdate(operation_key=uuid4(),
-        expected_row_version=row.row_version, classification=None, due_at=None, source="manual", source_note="验证显式清空"), actor=ACTOR)
+        expected_row_version=row.row_version, classification=None, source="manual", source_note="验证显式清空"), actor=ACTOR)
     data = await service.read_page_data(TEN, first["case_id"])
-    assert data.classification is None and data.due_at is None
+    assert data.classification is None and "due_at" not in data.model_dump()
     await service.update_page_data(TEN, first["case_id"], CaseDataUpdate(operation_key=uuid4(),
-        expected_row_version=cleared.row_version, classification="informational", due_at=datetime(2026,11,12,9,tzinfo=UTC),
+        expected_row_version=cleared.row_version, classification="informational",
         source="import", source_note="恢复合成样例显示值"), actor=ACTOR)
     checks.append("DA01 management roundtrip, explicit clear, idempotency, stale version")
     evil = fixtures[1]
@@ -268,8 +271,9 @@ async def main(apply, readback=None):
         for item in queue.items:
             detail=await service.read_case(TEN,item.case.id)
             assert detail['page_data']==item.page_data
+            assert "due_at" not in item.case.model_dump() and "due_at" not in item.page_data.model_dump()
             if item.case.id not in fixture_ids:
-                assert item.case.classification is None and item.case.due_at is None
+                assert item.case.classification is None
                 assert item.case.current_evidence_artifact_id is None
             if item.page_data.assessment:
                 origin=item.page_data.assessment.origin

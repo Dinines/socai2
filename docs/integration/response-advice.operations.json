@@ -1,0 +1,613 @@
+{
+  "$defs": {
+    "AdviceSource": {
+      "additionalProperties": false,
+      "properties": {
+        "subject_type": {
+          "enum": [
+            "alert",
+            "incident",
+            "case"
+          ],
+          "title": "Subject Type",
+          "type": "string"
+        },
+        "subject_id": {
+          "format": "uuid",
+          "title": "Subject Id",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "result_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Id"
+        },
+        "material_revision": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Material Revision"
+        },
+        "diagnosis_revision": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diagnosis Revision"
+        },
+        "scope_revision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scope Revision"
+        },
+        "assessment_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assessment Id"
+        },
+        "assessment_revision": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assessment Revision"
+        }
+      },
+      "required": [
+        "subject_type",
+        "subject_id",
+        "run_id",
+        "result_id",
+        "material_revision",
+        "diagnosis_revision",
+        "scope_revision",
+        "assessment_id",
+        "assessment_revision"
+      ],
+      "title": "AdviceSource",
+      "type": "object"
+    },
+    "InspectAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "format": "uuid",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "target_type": {
+          "enum": [
+            "asset",
+            "endpoint"
+          ],
+          "title": "Target Type",
+          "type": "string"
+        },
+        "target_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target Ref",
+          "type": "string"
+        },
+        "member_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Member Refs",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "preconditions": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "verification": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Verification",
+          "type": "string"
+        },
+        "action_type": {
+          "const": "inspect_asset",
+          "title": "Action Type",
+          "type": "string"
+        },
+        "asset_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Asset Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sequence",
+        "target_type",
+        "target_ref",
+        "member_refs",
+        "evidence_refs",
+        "preconditions",
+        "verification",
+        "action_type",
+        "asset_refs"
+      ],
+      "title": "InspectAsset",
+      "type": "object"
+    },
+    "MonitorActivity": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "format": "uuid",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "target_type": {
+          "enum": [
+            "alert",
+            "incident",
+            "case",
+            "observation",
+            "asset",
+            "endpoint",
+            "process",
+            "file",
+            "ip",
+            "domain",
+            "url",
+            "network_flow",
+            "account",
+            "vulnerability",
+            "configuration"
+          ],
+          "title": "Target Type",
+          "type": "string"
+        },
+        "target_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target Ref",
+          "type": "string"
+        },
+        "member_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Member Refs",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "preconditions": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "verification": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Verification",
+          "type": "string"
+        },
+        "action_type": {
+          "const": "monitor_activity",
+          "title": "Action Type",
+          "type": "string"
+        },
+        "signal_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Signal Refs",
+          "type": "array"
+        },
+        "observation_minutes": {
+          "exclusiveMinimum": 0,
+          "title": "Observation Minutes",
+          "type": "integer"
+        },
+        "escalation_condition": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Escalation Condition",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sequence",
+        "target_type",
+        "target_ref",
+        "member_refs",
+        "evidence_refs",
+        "preconditions",
+        "verification",
+        "action_type",
+        "signal_refs",
+        "observation_minutes",
+        "escalation_condition"
+      ],
+      "title": "MonitorActivity",
+      "type": "object"
+    },
+    "ReviewOnly": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "format": "uuid",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "target_type": {
+          "enum": [
+            "alert",
+            "incident",
+            "case",
+            "observation",
+            "asset",
+            "endpoint",
+            "process",
+            "file",
+            "ip",
+            "domain",
+            "url",
+            "network_flow",
+            "account",
+            "vulnerability",
+            "configuration"
+          ],
+          "title": "Target Type",
+          "type": "string"
+        },
+        "target_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target Ref",
+          "type": "string"
+        },
+        "member_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Member Refs",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "preconditions": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "verification": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Verification",
+          "type": "string"
+        },
+        "action_type": {
+          "const": "no_intervention",
+          "title": "Action Type",
+          "type": "string"
+        },
+        "manual_review_only": {
+          "const": true,
+          "title": "Manual Review Only",
+          "type": "boolean"
+        },
+        "reopen_condition": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Reopen Condition",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sequence",
+        "target_type",
+        "target_ref",
+        "member_refs",
+        "evidence_refs",
+        "preconditions",
+        "verification",
+        "action_type",
+        "manual_review_only",
+        "reopen_condition"
+      ],
+      "title": "ReviewOnly",
+      "type": "object"
+    },
+    "VerifyActivity": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "format": "uuid",
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "sequence": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "target_type": {
+          "enum": [
+            "alert",
+            "incident",
+            "case",
+            "observation",
+            "asset",
+            "endpoint",
+            "process",
+            "file",
+            "ip",
+            "domain",
+            "url",
+            "network_flow",
+            "account",
+            "vulnerability",
+            "configuration"
+          ],
+          "title": "Target Type",
+          "type": "string"
+        },
+        "target_ref": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Target Ref",
+          "type": "string"
+        },
+        "member_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Member Refs",
+          "type": "array"
+        },
+        "evidence_refs": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "preconditions": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "verification": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Verification",
+          "type": "string"
+        },
+        "action_type": {
+          "const": "verify_activity",
+          "title": "Action Type",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sequence",
+        "target_type",
+        "target_ref",
+        "member_refs",
+        "evidence_refs",
+        "preconditions",
+        "verification",
+        "action_type",
+        "question"
+      ],
+      "title": "VerifyActivity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "socai2.response-operations.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/AdviceSource"
+    },
+    "advice_sha256": {
+      "title": "Advice Sha256",
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "inspect_asset": "#/$defs/InspectAsset",
+            "monitor_activity": "#/$defs/MonitorActivity",
+            "no_intervention": "#/$defs/ReviewOnly",
+            "verify_activity": "#/$defs/VerifyActivity"
+          },
+          "propertyName": "action_type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/VerifyActivity"
+          },
+          {
+            "$ref": "#/$defs/InspectAsset"
+          },
+          {
+            "$ref": "#/$defs/MonitorActivity"
+          },
+          {
+            "$ref": "#/$defs/ReviewOnly"
+          }
+        ]
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "source",
+    "advice_sha256",
+    "operations"
+  ],
+  "title": "OperationPlan",
+  "type": "object"
+}

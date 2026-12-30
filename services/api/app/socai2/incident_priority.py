@@ -14,7 +14,7 @@ from .program_facts import RANK
 # Ordered business rules, not a score or a second capacity limit. Preserve a
 # representative of each outcome before spending slots on ordinary repeats.
 REASONS = (
-    "unique_outcome", "previous_counterevidence", "material_changed",
+    "session_outcome_changed", "opposite_peer", "unique_outcome", "previous_counterevidence", "material_changed",
     "human_feedback", "manual_member", "new_outcome", "new_scope",
     "different_outcome", "prior_relation", "strong_relation", "changed_high",
     "activity_group", "incomparable",
@@ -81,12 +81,18 @@ def select_priority(snapshot, rows, limit, *, previous=None, findings=()):
             not earlier and (member["revision"] or 0) > 1
         ):
             reasons[aid].add("material_changed")
+        if not earlier and member.get("opposite_peers"):
+            reasons[aid].add("session_outcome_changed")
+            for peer in member["opposite_peers"]:
+                if peer in reasons:
+                    reasons[peer].add("opposite_peer")
         if member["feedback"]:
             reasons[aid].add("human_feedback")
         if rows[aid]["membership_source"] == "manual":
             reasons[aid].add("manual_member")
         if (previous and rows[aid]["severity"] in ("high", "critical")
-                and (not earlier or earlier["triage"] != member["triage"])):
+                and (not earlier or member["triage"] and
+                     (earlier["triage"] or {}).get("digest") != member["triage"]["digest"])):
             reasons[aid].add("changed_high")
         if member["gaps"]:
             reasons[aid].add("incomparable")
@@ -157,6 +163,7 @@ def select_priority(snapshot, rows, limit, *, previous=None, findings=()):
 
 
 async def priority_plan(store, snapshot, state, rows, limit):
+    from .incident_inputs import checked_view_sql
     from .investigation_activity_trigger_store import (
         read_progress,
         read_trigger_activity,
@@ -166,9 +173,10 @@ async def priority_plan(store, snapshot, state, rows, limit):
         return None
     basis = await read_progress(store, state)
     previous = await read_trigger_activity(store, basis) if basis else None
-    prior = await store.one(text("""
+    prior = await store.one(text(f"""
         SELECT d.id, d.source_run_id, d.diagnosis->'findings' AS findings,
-               f.content_json->'selection_priority' AS plan
+               CASE WHEN {checked_view_sql("f.content_json", "d.incident_id")} IS NOT NULL
+                    THEN f.content_json->'selection_priority' END AS plan
         FROM socai2.incidents i JOIN socai2.incident_diagnoses d
           ON d.tenant_id=i.tenant_id AND d.incident_id=i.id AND d.id=i.latest_diagnosis_id
         LEFT JOIN socai2.artifacts f ON f.tenant_id=d.tenant_id AND f.incident_id=i.id
@@ -180,9 +188,9 @@ async def priority_plan(store, snapshot, state, rows, limit):
     # With identical inputs, advancing the processed baseline must not replace
     # a protected correction by a different member or make the Run stale.
     saved = prior and prior["plan"]
-    if (basis and saved and prior["source_run_id"] == basis.run_id
-            and len(saved["selected_alert_ids"]) == limit
-            and saved["ordering_fingerprint"] == _ordering_fingerprint(snapshot, rows)):
+    if (basis and isinstance(saved, dict) and prior["source_run_id"] == basis.run_id
+            and isinstance(saved.get("selected_alert_ids"), list) and len(saved["selected_alert_ids"]) == limit
+            and saved.get("ordering_fingerprint") == _ordering_fingerprint(snapshot, rows)):
         return saved
     plan = select_priority(snapshot, rows, limit, previous=previous, findings=prior["findings"] if prior else ())
     plan["basis_activity_id"] = str(basis.activity_id) if basis else None
@@ -190,12 +198,62 @@ async def priority_plan(store, snapshot, state, rows, limit):
     return plan
 
 
+async def priority_freshness(store, incident_id, attempt_id, source):
+    """An omitted member can gain a slot without changing any frozen ID.
+
+    Reuse the task selector with the bound policy. The live directory is a
+    veto only: never copy it into historical evidence or a Case snapshot.
+    """
+    from .analysis_task_store import S
+    from .incident_inputs import frozen_priority
+    from .investigation_activity import ActivityPolicy
+    from .investigation_activity_store import capture_activity
+    from .investigation_activity_trigger_store import (
+        read_trigger,
+        read_trigger_activity,
+    )
+
+    chosen = frozen_priority(source)
+    if chosen is None:
+        return "current"
+    try:
+        frozen = await read_trigger(store, "incident", incident_id, attempt_id=attempt_id)
+        if not frozen:
+            return "unverified"
+        original = await read_trigger_activity(store, frozen)
+        rows = {}
+        snapshot = await capture_activity(store, "incident", incident_id, ActivityPolicy(**original["policy"]),
+                                          incident_directory=rows)
+        if snapshot["members"].keys() != original["members"].keys():
+            return "stale"
+        order = source["selection_priority"]["ordering_fingerprint"]
+        if order == _ordering_fingerprint(snapshot, rows):
+            return "current"
+        # R1 keeps an omitted material correction for the next selection.
+        # It cannot retroactively invalidate the frozen evidence. A new
+        # effective A/H, on the other hand, can displace a selected member.
+        old, live = original["members"], snapshot["members"]
+        if order == _ordering_fingerprint(original, rows) and not any(
+            live[aid].get(field)
+            and live[aid][field]["digest"] != (old[aid].get(field) or {}).get("digest")
+            for aid in live.keys() - set(chosen) for field in ("triage", "feedback")
+        ):
+            return "current"
+        state = await store.one(select(S).where(*store.where(
+            S, S.c.subject_type == "incident", S.c.subject_id == incident_id)))
+        plan = await priority_plan(store, snapshot, state, rows, source["input_selection"]["limit"])
+        return "current" if plan and set(plan["selected_alert_ids"]) == set(chosen) else "stale"
+    except (StoreError, TypeError, ValueError, KeyError):
+        return "unverified"
+
+
 def bind_priority(source, plan, rows):
     """Refuse a mixed capture if material changed between selection and fetch."""
     selection = source["input_selection"]
-    if (selection["selected_alert_ids"] != plan["selected_alert_ids"]
-            or selection["total_member_count"] != len(rows)
-            or {item["alert"]["id"] for item in source["members"]} != set(plan["selected_alert_ids"])):
+    chosen = plan["selected_alert_ids"] if plan else selection["selected_alert_ids"]
+    if (selection["selected_alert_ids"] != chosen or selection["total_member_count"] != len(rows)
+            or len(set(chosen)) != len(chosen) or not set(chosen) <= rows.keys()
+            or {item["alert"]["id"] for item in source["members"]} != set(chosen)):
         raise StoreError("incident_priority_scope_changed")
     for item in source["members"]:
         row = rows[item["alert"]["id"]]
@@ -203,9 +261,11 @@ def bind_priority(source, plan, rows):
         if (material.get("id") != (str(row["material_id"]) if row["material_id"] else None)
                 or material.get("revision") != row["revision"]
                 or item["alert"]["severity"] != row["severity"]
+                or (item["triage"] or {}).get("id") != (str(row["triage_id"]) if row["triage_id"] else None)
                 or (item["feedback"] or {}).get("id") != (str(row["feedback_id"]) if row["feedback_id"] else None)):
             raise StoreError("incident_priority_scope_changed")
-    source["selection_priority"] = plan
+    if plan:
+        source["selection_priority"] = plan
 
 
 async def read_incident_selection(store, incident_id, run_id):

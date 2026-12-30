@@ -13,6 +13,7 @@ from uuid import UUID
 import httpx
 
 if TYPE_CHECKING:
+    from .incident_inputs import Comparison
     from .investigation_activity_trigger import ActivityInput
 
 
@@ -24,6 +25,8 @@ class Material:
     unchanged_from_attempt_id: UUID | None = None
     unchanged_from_stopped_task_id: UUID | None = None
     activity: "ActivityInput | None" = None
+    completed_comparison: "Comparison | None" = None
+    stopped_comparison: "Comparison | None" = None
 
 
 @dataclass(frozen=True)

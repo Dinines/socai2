@@ -80,6 +80,7 @@ class CaseTaskExecutor:
                  incident_policy: IncidentTaskPolicy, gateway_factory=None, lake_factory=None):
         if type(scan_batch_size) is not int or scan_batch_size < 1:
             raise ValueError("invalid Case scan batch size")
+        self.investigation_plan_policy = None
         self.service, self.policy = service, policy
         self.incident_policy = incident_policy
         self.task_service, self.scan_batch_size, self.allocation_policy = task_service, scan_batch_size, allocation_policy
@@ -143,6 +144,10 @@ class CaseTaskExecutor:
     async def load(self, task):
         if task["intent"] not in {"initial", "check", "rerun"}:
             raise StoreError("case_update_executor_not_available", 503)
+        from .proactive_execution import load
+        confirmed = await load(self.service, task)
+        if confirmed is not None:
+            return confirmed
         await refresh_current(self, task["tenant_id"], task["subject_id"], automatic=task["source"] != "user")
         async with self.service.transaction(task["tenant_id"], readonly=True) as store:
             return await self.load_in_store(store, task["subject_id"], automatic=task["source"] != "user")
@@ -152,8 +157,23 @@ class CaseTaskExecutor:
 
     async def prepare(self, context):
         task, tenant_id, case_id = context.task, context.task["tenant_id"], context.task["subject_id"]
+        plan = None
+        if task["intent"] == "initial":
+            from .investigation_plan import prepare_ordinary
+
+            try:
+                plan = await prepare_ordinary(self.service, tenant_id, case_id, policy=self.investigation_plan_policy)
+            except Exception:  # noqa: BLE001 -- planning cannot prevent the original investigation
+                import logging
+                logging.getLogger(__name__).warning("ordinary_case_plan_unavailable")
         async with self.service.transaction(tenant_id) as store:
             case = await store.case(case_id)
+            guidance = {}
+            if plan and plan.scope_version == case["scope_revision"]:
+                guidance["investigation_plan"] = {
+                    "plan_version": plan.plan_version, "goal": plan.goal,
+                    "questions": [q.model_dump(exclude={"refs"}) for q in plan.questions]}
+
             actor = AutomaticCaseActor()
             if task["submitted_by"] is not None:
                 user = (await store.db.execute(select(User.username).where(
@@ -187,7 +207,7 @@ class CaseTaskExecutor:
                 question_selection=QuestionSelection.model_validate(selection) if selection is not None else None,
                 continue_pending=selection is None and task["intent"] in {"check", "rerun"},
                 first_check=first,
-                update_context={"version": VERSION, "comparison_context": comparison,
+                update_context={"version": VERSION, "comparison_context": comparison, **guidance,
                     **({"activity_policy": activity.frozen()} if activity is not None else {}),
                     "capacity_profile": self.capacity_profile()})
             frozen = await store.read_context(case_id, run_id)
@@ -241,6 +261,9 @@ class CaseTaskExecutor:
         return claim
 
     async def execute(self, context, material):
+        from .proactive_execution import ConfirmedPlan, execute
+        if isinstance(getattr(material, "value", None), ConfirmedPlan):
+            return await execute(self.service, context, material)
         # load() only gates preparation. Freeze the latest Case once, in claim's
         # transaction; never substitute whatever membership exists on completion.
         claim = await self.prepare(context)

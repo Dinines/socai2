@@ -35,6 +35,13 @@ def main():
         "AISOC_CREDENTIAL_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "OPENAI_API_KEY": "", "OPENAI_BASE_URL": "https://api.deepseek.com", "OPENAI_MODEL": "deepseek-flash",
         "SOCAI2_MODEL_PROTOCOL": "deepseek_responses", "SOCAI2_MODEL_SCHEMA_PROFILE": "standard"})
+    defaults = ROOT / "deploy/local-investigation"
+    values.update({
+        "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE": str(defaults / "analysis-tasks.json"),
+        "SOCAI2_SUBJECT_RISK_CONFIG_FILE": str(defaults / "subject-risk.json"),
+        "SOCAI2_CASE_ALLOCATION_CONFIG_FILE": str(defaults / "case-allocation.json"),
+        "SOCAI2_MEMBERSHIP_CONFIG_FILE": str(defaults / "membership.example.json"),
+    })
     # Importing ORM metadata must not search the repository's .env.
     previous = os.getcwd()
     try:

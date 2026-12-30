@@ -358,8 +358,8 @@ async def test_B10_cross_member_finding_keeps_original_scope_for_one_member_case
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state,expected", [("partial", True), ("none", True), ("missing", False)])
-async def test_B09_follow_current_uses_terminal_material_gate(source, monkeypatch, state, expected):
+@pytest.mark.parametrize("state", ["partial", "none", "missing"])
+async def test_B09_follow_current_independent_of_terminal_material(source, monkeypatch, state):
     row = candidate(source, "partial" if state == "missing" else state)
     context, _ = await captured(source, row)
     iid, cid = UUID(row["run"]["incident_id"]), context.case_id
@@ -371,19 +371,16 @@ async def test_B09_follow_current_uses_terminal_material_gate(source, monkeypatc
     async def transaction(*args, **kwargs):
         yield store
     follow = AsyncMock(return_value={"controlled_follow_receipt": True})
-    precheck = AsyncMock(return_value=context)
-    monkeypatch.setattr(case_update_scanner, "capture", precheck)
     monkeypatch.setattr(case_update_scanner.case_relations, "follow", follow)
     executor = SimpleNamespace(service=SimpleNamespace(transaction=transaction), allocation_policy=object(), incident_policy=object(),
         task_service=SimpleNamespace(policy=object()))
     result = await case_update_scanner.follow_current(executor, UUID(row["run"]["tenant_id"]), cid, automatic=True)
-    assert bool(result) is expected and follow.await_count == int(expected)
-    assert precheck.await_args.kwargs["incident_policy"] is executor.incident_policy
-    if expected:
-        assert follow.await_args.args[2] == iid
-        assert follow.await_args.kwargs["automatic"] is True
-        assert follow.await_args.kwargs["incident_policy"] is executor.incident_policy
-    record("B09-gate-" + state, {"follow_called": expected, "actual_allocation": "owner_PG_pending"})
+    assert result == [follow.return_value]
+    follow.assert_awaited_once()
+    assert follow.await_args.args[2] == iid
+    assert follow.await_args.kwargs["automatic"] is True
+    assert follow.await_args.kwargs["incident_policy"] is executor.incident_policy
+    record("B09-follow-" + state, {"follow_called": True, "actual_allocation": "owner_PG_pending"})
 
 
 def test_B11_late_single_alert_A_does_not_trigger_automatic_case(source):

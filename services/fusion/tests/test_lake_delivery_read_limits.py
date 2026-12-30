@@ -125,7 +125,6 @@ async def test_open_delivery_wires_same_limits_to_client_and_scan(policies, tmp_
         async def stop(self):
             captured["sink_stopped"] = True
 
-    cache = SimpleNamespace(ping=noop, aclose=noop)
     config = {"clickhouse": {}, "postgres_dsn": "unused", "postgres_pool_size": 2,
         "postgres_connect_timeout_seconds": 1, "redis": {"url": "unused", "connect_timeout_seconds": 1, "socket_timeout_seconds": 1}}
     monkeypatch.setattr(worker, "configure_logging", lambda: None)
@@ -136,10 +135,9 @@ async def test_open_delivery_wires_same_limits_to_client_and_scan(policies, tmp_
     monkeypatch.setattr(worker.ReceivePolicy, "load", lambda path: receive)
     monkeypatch.setattr(worker, "connections", lambda *args: config)
     monkeypatch.setattr(worker, "Client", Client)
-    monkeypatch.setattr(worker, "redis", SimpleNamespace(from_url=lambda *args, **kwargs: cache))
     monkeypatch.setattr(worker, "asyncpg", SimpleNamespace(create_pool=noop))
     monkeypatch.setattr(worker, "Socai2AlertSink", Sink)
-    for name in ("Deduplicator", "Correlator", "ConfidenceScorer", "FusionEngine"):
+    for name in ("ConfidenceScorer", "FusionEngine"):
         monkeypatch.setattr(worker, name, lambda *args, **kwargs: None)
     async with worker.open_delivery(tmp_path / "delivery.json") as delivery:
         assert delivery.source.read_limits == expected

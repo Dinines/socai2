@@ -1,0 +1,66 @@
+[
+  {
+    "request": {
+      "method": "POST",
+      "url": "/api/v1/soc/operations-reports",
+      "body": {
+        "period": "custom",
+        "time_from": "2026-10-01T00:00:00Z",
+        "time_to": "2026-10-01T12:00:00Z",
+        "as_of": "2026-10-01T12:00:00Z",
+        "template_version": "operations-demo-v1"
+      }
+    },
+    "response": {
+      "status": 201,
+      "body": {
+        "report_id": "00000000-0000-4000-8000-000000000082",
+        "revision": 1,
+        "state": "draft"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "/api/v1/soc/operations-reports/00000000-0000-4000-8000-000000000082?revision=1"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "period": "custom",
+        "time_from": "2026-10-01T00:00:00Z",
+        "time_to": "2026-10-01T12:00:00Z",
+        "as_of": "2026-10-01T12:00:00Z",
+        "template_version": "operations-demo-v1",
+        "report_id": "00000000-0000-4000-8000-000000000082",
+        "revision": 1,
+        "state": "draft",
+        "metrics": [
+          {
+            "resource": "alerts",
+            "metric": "mttd_seconds",
+            "reading": {
+              "kind": "mean",
+              "unit": "seconds",
+              "formula": "平台首份材料的源生成时间减最早核实源活动时间，按有效告警取平均秒数",
+              "value": 60.0,
+              "numerator": 120.0,
+              "denominator": 2,
+              "valid": 2,
+              "unknown": 1,
+              "excluded": 0
+            },
+            "source": "/api/v1/socai2/statistics/alerts?time_from=2026-10-01T00:00:00Z&time_to=2026-10-01T12:00:00Z&as_of=2026-10-01T12:00:00Z&metric=mttd_seconds&dimension=origin&limit=20"
+          }
+        ],
+        "unavailable": [
+          {
+            "metric": "mttr_response_seconds",
+            "reason": "missing_execution_receipts"
+          }
+        ]
+      }
+    }
+  }
+]

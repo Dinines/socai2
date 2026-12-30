@@ -6,10 +6,11 @@ from sqlalchemy import and_, or_, select, text
 from .baseline_enrichment import S
 from .baseline_service import BaselineService
 from .baseline_store import StoreError, digest, encoded
-from .stage_inputs import freshness_sql
+from .stage_inputs import freshness_sql, incident_freshness
 from .stage_partial_history import VERSION as DELIVERY_VERSION
 from .stage_partial_history import partial_history, partial_view
 from .stage_read_contracts import (
+    IncidentInputSelection,
     IncidentStageEntry,
     IncidentStagePage,
     StageEntry,
@@ -80,8 +81,11 @@ class StageReader:
         return partial_history(run, steps, [*receipts, *originals], encoded)
 
     async def entry(self, row, subject):
-        freshness = (await self.store.db.execute(text("SELECT " + freshness_sql(self.kind, ":subject", ":run")),
-            {"tenant": self.store.tenant_id, "subject": self.identity, "run": row["id"]})).scalar_one()
+        if self.kind == "incident_diagnosis":
+            freshness, art = await incident_freshness(self.store, self.identity, row["id"])
+        else:
+            freshness = (await self.store.db.execute(text("SELECT " + freshness_sql(self.kind, ":subject", ":run")),
+                {"tenant": self.store.tenant_id, "subject": self.identity, "run": row["id"]})).scalar_one()
         result = await self.store.one(select(self.result_table).where(*self.store.where(self.result_table,
             self.result_table.c.source_run_id == row["id"], self.result_table.c[self.key] == self.identity)))
         selected = bool(result and result["id"] == subject[self.pointer])
@@ -118,20 +122,22 @@ class StageReader:
         if self.kind == "incident_diagnosis":
             from .incident_inputs import SELECTION_VERSION, coverage, frozen_priority
             entry_type = IncidentStageEntry
-            art = await self.store.one(select(F).where(*self.store.where(F,
-                F.c.id == row["input_artifact_id"], F.c.run_id == row["id"],
-                F.c.incident_id == self.identity, F.c.kind == "input_snapshot")))
             source = art["content_json"] if art else None
-            if (isinstance(source, dict) and source.get("selection_version") == SELECTION_VERSION
-                    and art["material_state"] == "complete" and art["blob_ref"] is None
-                    and digest(source) == art["sha256"] and len(encoded(source)) == art["size_bytes"]):
-                extra = {"input_selection": {**source["input_selection"], "input_artifact_id": art["id"]},
-                         "analysis_coverage": coverage(source, result["diagnosis"] if result else None)}
+            if (freshness in {"current", "stale"} and isinstance(source, dict)
+                    and source.get("selection_version") == SELECTION_VERSION):
+                extra = {"analysis_coverage": coverage(source, result["diagnosis"] if result else None)}
                 if frozen_priority(source) is not None:
                     # The existing external selection type can express only
                     # recent-order receipts. Never relabel the frozen priority list.
                     extra["input_selection"] = None
                     extra["analysis_coverage"]["limitations"].append("incident_priority_selection_internal")
+                else:
+                    try:
+                        extra["input_selection"] = IncidentInputSelection.model_validate(
+                            {**source["input_selection"], "input_artifact_id": art["id"]})
+                    except ValueError:
+                        # Retain the historical answer even if the receipt cannot be displayed.
+                        freshness, extra = "unverified", {}
         return entry_type(run=StageRunView.model_validate({k: row[k] for k in StageRunView.model_fields}),
             freshness=freshness, is_current_pointer=selected,
             valid_for_current_input=selected and accepted and freshness == "current" and row["state"] == "completed",

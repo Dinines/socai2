@@ -47,6 +47,9 @@ def test_dispatcher_without_memory_profile_keeps_baseline_service(loaded, monkey
 @pytest.fixture
 def worker(application, monkeypatch):
     store = application.store
+    # This substitute has no SQL input directory. The PG boundary and
+    # withdrawal/replay outcomes are exercised in test_socai2_baseline_basis_pg.
+    monkeypatch.setattr(store, "write_freshness", AsyncMock(return_value={"state": "current", "reasons": []}))
     # This worker replaces C3, C4 tools, graph creation and the entire C6
     # loader. Give its single-call stand-in a matching read-only estimate.
     from app.socai2 import case_final_preflight, investigation_task_budget
@@ -125,6 +128,8 @@ def worker(application, monkeypatch):
         )
 
     async def execute(query):
+        if "INSERT INTO socai2.memory_events" in str(query):
+            return await store.execute(query)
         if query.is_insert or query.is_update:
             return None
         cols = query.selected_columns.keys()
@@ -352,9 +357,7 @@ async def pending_case(application, worker):
     )
     for item in store.runs.state.inflows:
         state = await service.read_investigation_memory(*subject)
-        await prepared.memory._save_change(
-            store, uuid4(), prepared.prepare_inflow(state, item)
-        )
+        await prepared.save_inflow(store, state, item)
     pending = await service.read_investigation_memory(*subject)
     return first, old, pending
 
@@ -581,6 +584,14 @@ async def scan(application, worker, monkeypatch, *, generic=False, unchanged=Fal
             )
             yield db
 
+    # This double owns registration only. The real inbox, claims and
+    # execution recovery are exercised against PG in test_socai2_changes_pg.
+    from app.socai2 import change_stream
+
+    monkeypatch.setattr(change_stream, "_candidates", AsyncMock(return_value=[store.case_id]))
+    monkeypatch.setattr(change_stream, "_reserve", AsyncMock(return_value=(True, {})))
+    monkeypatch.setattr(change_stream, "unresolved_execution", AsyncMock(return_value=False))
+    monkeypatch.setattr(change_stream, "link_pending", AsyncMock())
     tasks.transaction = transaction
     monkeypatch.setattr(scanner, "refresh_current", AsyncMock(return_value=[]))
     monkeypatch.setattr(scanner, "uuid4", lambda: operation_key)

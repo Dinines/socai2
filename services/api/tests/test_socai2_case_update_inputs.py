@@ -78,7 +78,7 @@ def test_unusable_incident_and_reordered_scope_are_not_new_business():
 
 
 @pytest.mark.parametrize("change", ["member", "late_a", "feedback", "stale_i", "case_overlap"])
-def test_automatic_case_changes_wait_for_usable_incident_business(change):
+def test_automatic_case_membership_is_independent_of_incident_business(change):
     original, updated = context(), context()
     if change == "member":
         updated.alerts["b"] = deepcopy(updated.alerts["a"])
@@ -90,7 +90,7 @@ def test_automatic_case_changes_wait_for_usable_incident_business(change):
         updated.incidents["i"].diagnosis_usable = False
     else:
         updated.incidents["i"].diagnosis_scope["case_covered_alert_ids"].append("b")
-    assert unchanged(original, business_view(updated), {"i"})
+    assert unchanged(original, business_view(updated), {"i"}) is (change != "member")
     assert not unchanged(original, business_view(updated))
 
 

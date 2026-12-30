@@ -266,3 +266,24 @@ async def freeze(store, context):
             omitted["history_unavailable"] += 1
     result["omissions"] = dict(omitted)
     return context.model_copy(update={"update_context": {**update, KEY: result}})
+
+
+async def current_references(store, context):
+    """A frozen human comparison is optional. Check it again without adding new history."""
+    source = (context.update_context or {}).get(KEY)
+    if not source or not source.get("items"):
+        return context
+    allowed = []
+    try:
+        policy = Policy.model_validate_json(Path(__file__).with_suffix(".json").read_bytes())
+        if (source.get("policy_sha256") == digest(policy.model_dump())
+                and source["as_of"] == context.captured_at.isoformat()):
+            eligible = await _lookup(store,context,policy,Counter())
+            allowed = [item for item in source["items"] if item in eligible]
+    except (SQLAlchemyError, OSError, ValueError, KeyError):
+        pass
+    if len(allowed)==len(source["items"]):
+        return context
+    revised = {**source, "items": allowed,"omissions":{**source["omissions"],
+               "history_dependency_changed":len(source["items"])-len(allowed)}}
+    return context.model_copy(update={"update_context":{**context.update_context, KEY:revised}})

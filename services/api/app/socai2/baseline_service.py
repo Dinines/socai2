@@ -15,6 +15,7 @@ from .baseline_store import BaselineStore, StoreError
 class BaselineService:
     def __init__(self, session_factory):
         self.sessions = session_factory
+        self.on_case_adopted = None
 
     @asynccontextmanager
     async def transaction(self, tenant_id, *, readonly=False):
@@ -61,7 +62,7 @@ class BaselineService:
 
     async def publish(self, tenant_id, case_id, run_id, publication):
         async with self.transaction(tenant_id) as store:
-            return await store.publish(case_id, run_id, publication)
+            return await store.publish(case_id, run_id, publication, on_adopted=self.on_case_adopted)
 
     async def start_full(self, tenant_id, case_id, run_id, request, *, actor, limits, gateway=None, lake=None):
         """Authenticated server adapter entry; completes inline, never enqueues.

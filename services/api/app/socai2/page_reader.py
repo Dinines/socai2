@@ -38,6 +38,9 @@ MAX_STEPS = 1000
 MAX_ARTIFACTS = 200
 REVERSE_RANK = {v: k for k, v in RANK.items()}
 SECTIONS = ("members", "incidents", "objects", "sources", "source_artifacts", "assets", "cases", "comments", "activities", "related_alerts", "responses")
+ASSET_MATCH = """v.tenant_id=o.tenant_id AND ((o.object_type='host' AND
+    (lower(v.name)=lower(o.normalized_value) OR lower(v.fqdn)=lower(o.normalized_value)))
+    OR (o.object_type='ip' AND o.normalized_value=ANY(v.ip_addresses)))"""
 
 
 def band(value):
@@ -216,6 +219,21 @@ class PageReader:
         }
         return detail
 
+    def alert_asset_match(self, value):
+        """Current host/IP observations and their inventory aliases, once per alert."""
+        obj = O.alias("o")
+        inventory = text(f"""EXISTS (SELECT 1 FROM {self.lookup_relation('assets')} v
+            WHERE {ASSET_MATCH} AND (lower(v.name)=lower(:asset) OR lower(v.fqdn)=lower(:asset)
+            OR :asset=ANY(v.ip_addresses)))""").bindparams(asset=value)
+        return select(obj.c.id).where(
+            obj.c.tenant_id == A.c.tenant_id, obj.c.alert_id == A.c.id,
+            obj.c.material_id == A.c.latest_material_id,
+            obj.c.object_type.in_(("host", "ip")),
+            or_(and_(obj.c.object_type == "host", func.lower(obj.c.normalized_value) == func.lower(value)),
+                and_(obj.c.object_type == "ip", obj.c.normalized_value == value),
+                inventory),
+        ).correlate(A).exists()
+
     def selection(self, query):
         """Shared SQL conditions/order for paging and complete exports."""
         table, tenant = self.table, self.store.tenant_id
@@ -231,6 +249,12 @@ class PageReader:
             rank = lists.severity_rank(A.c.severity)
             clocks = {"ingested_at": A.c.ingested_at, "event_time": A.c.event_time}
             clauses.extend(lists.time_filters(A.c.event_time, query))
+            if query.source is not None:
+                clauses.append(func.coalesce(A.c.connector_type, A.c.source_namespace) == query.source)
+            if query.event_type is not None:
+                clauses.append(A.c.category == query.event_type)
+            if query.asset is not None:
+                clauses.append(self.alert_asset_match(query.asset))
         else:
             members = L.join(A, and_(L.c.tenant_id == A.c.tenant_id, L.c.alert_id == A.c.id))
             member_scope = [L.c.tenant_id == tenant, L.c.incident_id == I.c.id]
@@ -395,9 +419,7 @@ class PageReader:
         # Same exact host/IP inventory rules as C2. This read never saves a match.
         predicate = "a.id=:id" if self.kind == "alerts" else "EXISTS(SELECT 1 FROM socai2.incident_alerts l WHERE l.tenant_id=a.tenant_id AND l.alert_id=a.id AND l.incident_id=:id)"
         base = f"""FROM socai2.alert_objects o JOIN socai2.alerts a ON a.tenant_id=o.tenant_id AND a.id=o.alert_id AND a.latest_material_id=o.material_id
-          JOIN {self.lookup_relation('assets')} v ON v.tenant_id=o.tenant_id AND ((o.object_type='host' AND
-          (lower(v.name)=lower(o.normalized_value) OR lower(v.fqdn)=lower(o.normalized_value)))
-          OR (o.object_type='ip' AND o.normalized_value=ANY(v.ip_addresses)))
+          JOIN {self.lookup_relation('assets')} v ON {ASSET_MATCH}
           WHERE o.tenant_id=:tenant AND {predicate}"""
         params = {"tenant": self.store.tenant_id, "id": self.identity, "limit": limit, "offset": offset}
         total = (await self.db.execute(text("SELECT count(*) " + base), params)).scalar_one()

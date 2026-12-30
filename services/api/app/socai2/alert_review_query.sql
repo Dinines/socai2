@@ -34,6 +34,8 @@ WITH seeds AS (
    CASE WHEN s.object_type='host' THEN t.labels ELSE '[]'::jsonb END AS tactics
  FROM current_objects o JOIN seeds s ON o.namespace=s.namespace AND o.object_type=s.object_type
    AND o.match_value=s.match_value AND o.algorithm IS NOT DISTINCT FROM s.algorithm
+   AND (o.object_type<>'hash' OR (o.algorithm IS NOT NULL AND lower(o.raw_value)=s.match_value
+         AND length(btrim(o.source_path))>0))
  LEFT JOIN shared_tactics t ON t.alert_id=o.alert_id
  WHERE s.object_type<>'host' OR t.labels IS NOT NULL
 ), candidates AS (

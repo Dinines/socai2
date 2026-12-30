@@ -443,6 +443,10 @@ class ModelPolicy:
     tokenizer: object
     incident_max_structure_whitespace: int | None = None
     case_context_tokens: int | None = None
+    case_json_temperature: float = 0
+    case_stream_max_structure_whitespace: int | None = None
+    c6_stream_frequency_penalty: float | None = None
+    c6_stream_single_sentence: bool = False
 
     def context_for(self, stage: str) -> int:
         """The caller supplies the meter stage, including for a correction or synthesis."""
@@ -458,7 +462,9 @@ class ModelPolicy:
     @classmethod
     def parse(cls, values):
         whitespace_key = "incident_max_structure_whitespace"
-        optional = {whitespace_key, "case_context_tokens"}
+        case_sampling = {"case_json_temperature", "case_stream_max_structure_whitespace",
+                         "c6_stream_frequency_penalty", "c6_stream_single_sentence"}
+        optional = {whitespace_key, "case_context_tokens"} | case_sampling
         required = set(cls.__dataclass_fields__) - optional
         if not isinstance(values, dict) or set(values) - optional != required:
             raise ValueError("model_policy_configuration_incomplete")
@@ -467,6 +473,21 @@ class ModelPolicy:
                 raise ValueError("model_policy_identity_invalid")
         if values["protocol"] != "chat_completions":
             raise ValueError("model_policy_token_meter_protocol_not_supported")
+        if case_sampling.intersection(values) and values["schema_profile"] != "standard":
+            raise ValueError("model_policy_case_sampling_requires_standard")
+        temperature = values.get("case_json_temperature", 0)
+        if type(temperature) not in (int, float) or not 0 <= temperature <= 1:
+            raise ValueError("model_policy_case_temperature_invalid")
+        if type(values.get("c6_stream_single_sentence", False)) is not bool:
+            raise ValueError("model_policy_c6_stream_sentence_invalid")
+        if "c6_stream_frequency_penalty" in values:
+            penalty = values["c6_stream_frequency_penalty"]
+            if type(penalty) not in (int, float) or not 0 < penalty <= 2:
+                raise ValueError("model_policy_c6_stream_penalty_invalid")
+        if "case_stream_max_structure_whitespace" in values:
+            limit = values["case_stream_max_structure_whitespace"]
+            if type(limit) is not int or limit <= 0:
+                raise ValueError("model_policy_case_stream_whitespace_invalid")
         if whitespace_key in values and (type(values[whitespace_key]) is not int
                 or values[whitespace_key] < 0 or values["schema_profile"] != "vllm_grammar_v1"):
             raise ValueError("model_policy_incident_whitespace_invalid")

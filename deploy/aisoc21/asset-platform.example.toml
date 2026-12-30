@@ -1,0 +1,27 @@
+# 可选。将私有副本挂载到读取登记资产的进程，并用 SOCAI2_ASSET_PLATFORM_FILE
+# 指定容器内绝对路径。未配置时停用。进程启动后固定配置，换版时重启。
+# 使用平台专用只读角色，凭据仅写入受控副本。各时限仅为示例，按站点核定。
+tenant_id = "<investigation-tenant>"
+instance = "<platform-instance>"
+dsn = "postgresql://inventory_reader@platform.invalid:5432/platform?sslmode=verify-full"
+timeout_seconds = 5
+page_size = 100
+identity_ttl_seconds = 86400
+finding_ttl_seconds = 604800
+
+# 每项绑定本地资产来源名称、平台来源和组织。一个平台来源限一个组织。
+# 组织不是租户。无来源链接、无组织的发现以及主动扫描均不在本通道范围。
+[[sources]]
+source = "<local-asset-source>"
+source_id = "<platform-source-uuid>"
+organization_id = "<platform-organization-uuid>"
+
+# 可选。主动扫描没有来源链接，仅将明确获准的已有任务绑定到上方一个来源及其组织。
+# 指定可见命名空间和事件观察区间前后的秒数。缺少此段时不读取已有扫描。
+# 仅当上述登记查询在授权范围内足以完整判断未登记时才设 registration_complete。
+# [scans]
+# source = "replace-with-bound-source"
+# task_ids = ["replace-with-authorized-task-id"]
+# namespaces = ["replace-with-authorized-namespace"]
+# window_seconds = 86400
+# registration_complete = false

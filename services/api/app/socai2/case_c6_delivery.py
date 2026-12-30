@@ -29,6 +29,7 @@ from .case_followup_output import (
 from .case_statement_projection import StatementProjection
 from .citation_quality import FIELDS, new_review
 from .closed_json_units import read_units
+from .evidence_qualification import is_direct
 from .stage_delivery import VERSION, ResolvedRef, Unit, validate_sources
 
 RETAINED_VERSION = "socai2.case-retained-final.v1"
@@ -109,6 +110,15 @@ def final_unit(unit, prepared, context, comparison, fixed):
         if key == "recommendations":
             c3.remap_review(review, key, unit["path"])
     return item, review
+
+
+def verdict_qualified(fields, sources):
+    if fields.get(business_verdict.FIELD) in {None, "needs_review"}:
+        return True
+    conclusion = fields.get("conclusion") or {}
+    observed = {aid for sid in conclusion.get("support_ids", [])
+                if sid in sources and is_direct(sources[sid]) for aid in sources[sid]["alert_ids"]}
+    return bool(observed and set(conclusion.get("alert_ids", ())) <= observed)
 
 
 def core_qualified(fields, context):
@@ -200,6 +210,11 @@ def receive(content, prepared, context, comparison, original_id, *, finish_reaso
                 derived[key] = value
         except (StoreError, analysis.AnalysisRejected, ValidationError, KeyError, TypeError, ValueError) as exc:
             invalid.append({"path": unit["path"], "reason_code": str(exc) if isinstance(exc, (StoreError, analysis.AnalysisRejected)) else "final_unit_shape_or_identity_invalid"})
+    # The missing-core parser validates the union of the two signed selections.
+    if not core_only and not verdict_qualified(derived, prepared["source_map"]):
+        derived.pop(business_verdict.FIELD)
+        retained[:] = [u for u in retained if u["path"] != business_verdict.PATH]
+        invalid.append({"path": business_verdict.PATH, "reason_code": "business_verdict_needs_observation"})
     program_fields = []
     if program.enabled(prepared["case_boundary"]):
         program_fields += [f"$.analysis.findings[{index}].statement" for index, item in

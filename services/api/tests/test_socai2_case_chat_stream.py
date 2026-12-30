@@ -83,3 +83,27 @@ async def test_gateway_empty_choice_after_stop_can_report_usage_only():
     with pytest.raises(httpx.RemoteProtocolError):
         await CaseChatStream().read(response([event({"content": "first"}, "stop"),
             {**event({"content": "second"}), "usage": tail["usage"]}]))
+
+
+@pytest.mark.asyncio
+async def test_structure_whitespace_skips_strings_and_tracks_escapes_across_chunks():
+    value = json.dumps({"a": 'x\\"' + " " * 180 + '\\', "b": 1}, separators=(",\r\n  ", ":"))
+    # One character per delta puts every escape and quote across a chunk boundary.
+    chunks = [event({"content": c}) for c in value] + [event({}, "stop")]
+    for limit in (None, 4):
+        parsed = await CaseChatStream(limit).read(response(chunks))
+        assert parsed["choices"][0]["message"]["content"] == value
+
+
+@pytest.mark.asyncio
+async def test_layout_limit_does_not_reset_on_usage_or_empty_delta():
+    from app.socai2.case_chat_stream import CaseStreamLayoutStall
+
+    stream = CaseChatStream(4)
+    chunks = [event({"content": '[1, \n'}), {"choices": [], "usage": {"total_tokens": 15}},
+              event({"content": ""}), event({"content": "\t  "}), event({"content": "2]"}, "stop")]
+    with pytest.raises(CaseStreamLayoutStall):
+        await stream.read(response(chunks))
+    assert stream.text == "[1, \n\t  " and stream.finish is None
+    assert stream.usage == {"total_tokens": 15} and stream.response_received
+    assert (await CaseChatStream().read(response(chunks)))["choices"][0]["finish_reason"] == "stop"

@@ -49,6 +49,11 @@ from app.socai2.case_attachment_contracts import (
     CaseAttachmentPage,
     CaseAttachmentView,
 )
+from app.socai2.case_attack_chain import (
+    ChainReviewReceipt,
+    ChainReviewRequest,
+    ChainView,
+)
 from app.socai2.case_contracts import (
     ArtifactContent,
     AssociationReceipt,
@@ -80,6 +85,17 @@ from app.socai2.case_management_contracts import (
     CaseManagementUpdate,
     CaseManagementView,
 )
+from app.socai2.case_opening_goal import IncidentInvestigationRequest, OpeningStatus
+from app.socai2.case_preparation_contracts import (
+    CaseAlertSelection,
+    CaseInvestigationPlan,
+    CasePlanConfirm,
+    CasePlanStart,
+    CasePreparation,
+    CaseScopeChange,
+    CaseSelectedAlert,
+    ProactiveCaseCreate,
+)
 from app.socai2.case_story_contracts import (
     MemberRelationsQuery,
     RelatedStoryQuery,
@@ -110,6 +126,16 @@ from app.socai2.human_task_contracts import (
     TaskRevisionView,
     TaskView,
 )
+from app.socai2.case_report_editions import CaseReportEdition, CaseReportPage
+from app.socai2.case_report_review import ReviewReport
+from app.socai2.experience_recommendations import RecommendationPage
+from app.socai2.experience_publication import (
+    ExperiencePublications,
+    ExperienceReceipt,
+    PublishExperience,
+    WithdrawExperience,
+)
+from app.socai2.investigation_memory_contracts import WriteAnswer
 from app.socai2.investigation_reply_contracts import Reply, ReplyBody, ReplyPage
 from app.socai2.investigation_stage_report import StageReportPage
 from app.socai2.investigation_war_room import WarRoom
@@ -117,8 +143,11 @@ from app.socai2.investigation_war_room_contracts import (
     ActionReceipt,
     AssignBody,
     ConfirmBody,
+    ConfirmReceipt,
     OpenBody,
     OpenReceipt,
+    RecheckBody,
+    RecheckWork,
     WarRoomActions,
 )
 from app.socai2.investigation_war_room_direction_contracts import (
@@ -148,6 +177,7 @@ from app.socai2.page_contracts import (
     TacticCount,
     TraceView,
 )
+from app.socai2.response_advice_tasks import AdviceView, CaseAdviceView
 from app.socai2.run_directory_contracts import (
     AnalysisIntent,
     DirectoryRunKind,
@@ -165,8 +195,12 @@ from app.socai2.stage_read_contracts import (
 from app.socai2.subject_management_contracts import (
     AlertFeedback,
     AlertFeedbackBatch,
+    AlertFeedbackReviewBatch,
+    AlertFeedbackReviewError,
+    AlertFeedbackReviewReceipt,
     AlertManagementBatch,
     AlertManagementUpdate,
+    FeedbackReviewConflict,
     IncidentManagementBatch,
     IncidentManagementUpdate,
     SelectedSubject,
@@ -178,8 +212,12 @@ __all__ = [
     "AIUnavailable",
     "ActionReceipt",
     "Actor",
+    "AdviceView",
     "AlertFeedback",
     "AlertFeedbackBatch",
+    "AlertFeedbackReviewBatch",
+    "AlertFeedbackReviewError",
+    "AlertFeedbackReviewReceipt",
     "AlertListQuery",
     "AlertManagementBatch",
     "AlertManagementUpdate",
@@ -194,6 +232,8 @@ __all__ = [
     "AssignmentState",
     "AssociationReceipt",
     "AssociationRequest",
+    "CaseAdviceView",
+    "CaseAlertSelection",
     "CaseAttachmentCreate",
     "CaseAttachmentPage",
     "CaseAttachmentView",
@@ -202,17 +242,27 @@ __all__ = [
     "CaseDataReceipt",
     "CaseDataUpdate",
     "CaseDetail",
+    "CaseInvestigationPlan",
     "CaseLifecycleRequest",
     "CaseManagementReceipt",
     "CaseManagementUpdate",
     "CaseManagementView",
     "CaseMetric",
     "CasePageData",
+    "CasePlanConfirm",
+    "CasePlanStart",
+    "CasePreparation",
     "CaseQueuePage",
     "CaseQueueQuery",
+    "CaseScopeChange",
+    "CaseSelectedAlert",
     "CaseSort",
+    "ChainReviewReceipt",
+    "ChainReviewRequest",
+    "ChainView",
     "Classification",
     "ConfirmBody",
+    "ConfirmReceipt",
     "ContentView",
     "Contract",
     "CoreCaseAllocation",
@@ -229,12 +279,14 @@ __all__ = [
     "EvidencePublish",
     "ExplorationPage",
     "ExplorationQuery",
+    "FeedbackReviewConflict",
     "HistoryPage",
     "HumanAssessmentReceipt",
     "HumanAssessmentRequest",
     "IncidentAnalysisCoverage",
     "IncidentDetailView",
     "IncidentInputSelection",
+    "IncidentInvestigationRequest",
     "IncidentListQuery",
     "IncidentManagementBatch",
     "IncidentManagementUpdate",
@@ -251,6 +303,8 @@ __all__ = [
     "MutationReceipt",
     "OpenBody",
     "OpenReceipt",
+    "OpeningStatus",
+    "ProactiveCaseCreate",
     "RecordPage",
     "RelatedStoryQuery",
     "Reply",
@@ -295,6 +349,17 @@ __all__ = [
     "TraceView",
     "WarRoom",
     "WarRoomActions",
+    "RecheckBody",
+    "RecheckWork",
+    "CaseReportEdition",
+    "CaseReportPage",
+    "ReviewReport",
+    "RecommendationPage",
+    "ExperiencePublications",
+    "ExperienceReceipt",
+    "PublishExperience",
+    "WithdrawExperience",
+    "WriteAnswer",
     "WorkStatus",
 ]
 
@@ -345,3 +410,35 @@ from app.socai2.lake_query_contracts import (
 )
 
 __all__ += ["LakeEventView", "LakeMaterial", "LakeModel", "LakeReadError", "LakeRecordRef", "LakeSearch", "LakeSearchResult"]
+
+from app.socai2.membership_contracts import (
+    MembershipHistory,
+    MembershipIntent,
+    MembershipPreview,
+    MembershipReceipt,
+    MembershipReview,
+)
+
+__all__ += ["MembershipHistory", "MembershipIntent", "MembershipPreview", "MembershipReceipt", "MembershipReview"]
+
+from app.socai2.clue_contracts import CluePage, ClueQuery
+
+__all__ += ["CluePage", "ClueQuery"]
+
+from app.socai2.risk_contracts import RiskDetail, RiskKind, RiskPage, RiskQuery
+
+__all__ += ["RiskDetail", "RiskKind", "RiskPage", "RiskQuery"]
+
+from app.socai2.joint_contracts import (
+    JointCandidatePage,
+    JointHistory,
+    JointReceipt,
+    JointRequest,
+    JointView,
+)
+
+__all__ += ["JointCandidatePage", "JointHistory", "JointReceipt", "JointRequest", "JointView"]
+
+from app.socai2.statistics_contracts import StatisticsCatalog, StatisticsPage, StatisticsQuery  # noqa: E402
+
+__all__ += ["StatisticsCatalog", "StatisticsPage", "StatisticsQuery"]

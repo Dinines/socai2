@@ -21,6 +21,7 @@ from .investigation_memory_contracts import CandidateSource
 from .investigation_memory_run import analysis_key
 from .investigation_periodic import MemoryOwner, ServiceOrigin
 from .investigation_task_memory import (
+    InapplicableMemory,
     TaskMemoryPreview,
     _binding,
     check_scan,
@@ -361,14 +362,31 @@ async def bind(store, case_id, task_id, run_id, actor, profile, *, current=None,
         # attempt. Only read_task may inspect it irrespective of task outcome.
         await _binding(store, case_id, task_id, run_id, current=current)
         return None
+    stopped = await store.receipt(case_id, operation(run_id), STOP)
+    if stopped is not None:
+        # The first in-flight bind stopped before there was a question or a
+        # proposal. A later explicit command must not start a second decision.
+        row, _ = await _binding(store, case_id, task_id, run_id, current=current)
+        if (stopped.get("attempt_id") != str(row["attempt_id"]) or stopped.get("task_id") != str(task_id)
+                or stopped.get("run_id") != str(run_id)):
+            raise StoreError("memory_run_mismatch")
+        return None
     proposal, preflight = measured if measured else (None, None)
     try:
         binding, row, snapshot, context = await resolve(
             store, case_id, task_id, run_id, case, current=current
         )
-    except StoreError as exc:
-        if not proposal or exc.code not in {"memory_context_changed", "memory_material_changed"}:
+    except InapplicableMemory as exc:
+        if not current:
             raise
+        if not proposal:
+            # No question was selected. Preserve a stop without manufacturing
+            # a selection, sequence number or budget for today's memory.
+            key = operation(run_id)
+            receipt = {"task_id": str(task_id), "attempt_id": str(current.attempt_id),
+                       "run_id": str(run_id), "reason": exc.code}
+            await store.event(case_id, key, actor.snapshot(), STOP, receipt, [])
+            return None
         # Keep the original unreviewed scope. Never apply the previous
         # estimate to a replacement question or a changed material revision.
         stopped = proposal.model_copy(update={"reason": exc.code, "final_preflight": preflight})

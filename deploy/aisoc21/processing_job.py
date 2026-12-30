@@ -210,6 +210,31 @@ def case_start_receipt(record):
             "stop_reason": detail.run.stop_reason, "result_ids": detail.result_ids}
 
 
+def case_selection(tenant, alerts, incidents, receipt):
+    """Preserve native links and expand upstream-only incidents to their exact alert IDs."""
+    invalid = "ingress_scope_unconfirmed"
+    require(isinstance(receipt, dict) and receipt.get("status") == "ready"
+            and receipt.get("tenant_id") == str(tenant), invalid)
+    scopes = receipt.get("incident_scopes")
+    require(isinstance(scopes, dict) and set(scopes) == {str(uid) for uid in incidents}, invalid)
+    selected, linked = dict.fromkeys(alerts), []
+    for uid in dict.fromkeys(incidents):
+        scope = scopes[str(uid)]
+        if scope == {"kind": "native"}:
+            linked.append(uid)
+            continue
+        require(isinstance(scope, dict) and set(scope) == {"kind", "alert_ids"}
+                and scope["kind"] == "upstream" and isinstance(scope["alert_ids"], list)
+                and scope["alert_ids"], invalid)
+        for value in scope["alert_ids"]:
+            require(isinstance(value, str), invalid)
+            try:
+                selected[UUID(value)] = None
+            except ValueError:
+                raise Refused(invalid) from None
+    return list(selected), linked
+
+
 async def prepare_production_subjects(args, tenant):
     if args.command != "case-create":
         return
@@ -220,7 +245,8 @@ async def prepare_production_subjects(args, tenant):
             params.extend(("--" + subject + "-id", str(uid)))
     env = {"DATABASE_URL": os.environ["SOCAI2_INGRESS_URL"], "PYTHONPATH": os.environ["SOCAI2_PROCESSING_FUSION_PYTHONPATH"],
            "PYTHONDONTWRITEBYTECODE": "1", "PGSSLMODE": os.environ["PGSSLMODE"]}
-    for key in ("SOCAI2_SERVICE_DATABASE_NAME", "SOCAI2_PROCESSING_INGRESS_ROLE", "SOCAI2_PROCESSING_DB_HOST", "SOCAI2_PROCESSING_DB_PORT"):
+    for key in ("SOCAI2_SERVICE_DATABASE_NAME", "SOCAI2_PROCESSING_INGRESS_ROLE", "SOCAI2_PROCESSING_DB_HOST",
+                "SOCAI2_PROCESSING_DB_PORT", "SOCAI2_MEMBERSHIP_CONFIG_FILE", "SOCAI2_SUBJECT_RISK_CONFIG_FILE"):
         env[key] = os.environ[key]
     proc = await asyncio.create_subprocess_exec(sys.executable, "-B", "/opt/processor/production_ingress.py",
         *params, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
@@ -232,6 +258,11 @@ async def prepare_production_subjects(args, tenant):
             error = None
         require(False, error if error in {"source_alert_snapshot_unavailable", "source_snapshot_invalid",
                 "source_subject_absent", "source_identity_mismatch"} else "ingress_unavailable")
+    try:
+        receipt = json.loads(stdout.decode().strip().splitlines()[-1])
+    except (ValueError, IndexError, UnicodeError):
+        raise Refused("ingress_scope_unconfirmed") from None
+    args.alert_id, args.incident_id = case_selection(tenant, args.alert_id, args.incident_id, receipt)
 
 
 async def process(args):

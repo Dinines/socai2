@@ -38,7 +38,37 @@ _JUDGMENTS = f"""
       CASE WHEN r.state='completed' AND t.input_material_id=m.id
         THEN {assessment_sql("to_jsonb(t)")} END AS triage,
       f.id AS feedback_id, f.input_material_id AS feedback_material_id,
-      {assessment_sql("to_jsonb(f)")} AS feedback"""
+      CASE WHEN f.input_material_id=m.id THEN {assessment_sql("to_jsonb(f)")} END AS feedback,
+      ARRAY(
+        -- Fusion serializes admissions per tenant. Compare the nearest
+        -- still-current, eligible same-session predecessor, not every old
+        -- contrary result in the activity. Pre-ledger links use linked_at
+        -- and the stable alert UUID to break equal reception times.
+        SELECT candidate.aid FROM (
+          SELECT peer.alert_id::text AS aid, prior->'outcome_change' AS reversal
+          FROM socai2.membership_changes ch
+          JOIN socai2.membership_history h USING(tenant_id,incident_id,member_version,alert_id)
+          JOIN socai2.membership_decisions d USING(tenant_id,incident_id,member_version,alert_id)
+          CROSS JOIN LATERAL jsonb_array_elements(d.report->'candidates') target
+          CROSS JOIN LATERAL jsonb_array_elements(target->'members') prior
+          JOIN socai2.incident_alerts peer ON peer.tenant_id=l.tenant_id AND peer.incident_id=l.incident_id
+            AND peer.id::text=prior->>'membership_id' AND peer.alert_id::text=prior->>'alert_id'
+          JOIN socai2.alerts original ON original.tenant_id=peer.tenant_id AND original.id=peer.alert_id
+            AND original.latest_material_id::text=prior->>'latest_material_id'
+          LEFT JOIN socai2.membership_history prev ON prev.tenant_id=peer.tenant_id
+            AND prev.incident_id=peer.incident_id AND prev.alert_id=peer.alert_id
+            AND prev.membership_id=peer.id AND prev.unlinked_at IS NULL
+          WHERE ch.tenant_id=l.tenant_id AND ch.incident_id=l.incident_id AND ch.alert_id=l.alert_id
+            AND h.membership_id=l.id AND h.unlinked_at IS NULL AND ch.change_kind='added' AND ch.outcome_changed
+            AND d.material_id=m.id AND d.action='join' AND target->>'incident_id'=l.incident_id::text
+            AND target->'eligible'='true'::jsonb AND prior->'eligible'='true'::jsonb
+            AND prior->'matches' ? 'session' AND (prev.member_version IS NULL OR prev.member_version<ch.member_version)
+          ORDER BY prev.member_version DESC NULLS LAST,peer.linked_at DESC,peer.alert_id
+          LIMIT 1
+        ) candidate
+        WHERE jsonb_typeof(candidate.reversal)='object'
+          AND candidate.reversal->'incoming' <> candidate.reversal->'member'
+      ) AS opposite_peers"""
 _JUDGMENT_JOINS = """
     LEFT JOIN socai2.alert_assessments t
       ON t.tenant_id=a.tenant_id AND t.alert_id=a.id AND t.id=a.latest_triage_id AND t.kind='triage'

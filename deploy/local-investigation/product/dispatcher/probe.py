@@ -21,6 +21,7 @@ from app.socai2.baseline_executor import BaselineExecutor
 from app.socai2.case_service import CaseService
 from app.socai2.investigation_context import load_profile as memory_profile
 from app.socai2.investigation_task_run import TaskMemoryRuntime
+from app.socai2.response_advice_runtime import configure_advice
 from app.socai2.runtime_policy import active_policy
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -105,6 +106,7 @@ async def check(path, *fingerprints):
             json.loads(Path(config["executor_config_file"]).read_bytes()), tasks
         )
         validate_executors(executors)
+        configure_advice(executors, config.get("response_advice_policy_file"))
         case = executors["case_investigation"]
         if not (
             isinstance(case, CaseTaskExecutor)

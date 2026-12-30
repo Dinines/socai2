@@ -159,3 +159,35 @@ def test_reject_conflicting_extra_or_incomplete_answer(request_case, mode):
     with pytest.raises(AnalysisRejected):
         core.parser(extra, first, context, comparison)(text[:-1] if mode == "prefix" else text)
     assert first == prior and "c6_delivery" not in extra
+
+
+@pytest.mark.parametrize("qualified", [True, False])
+def test_missing_members_and_verdict_use_already_signed_conclusion(request_case, qualified):
+    request, context, _ = request_case
+    final_format(*request_case)
+    original = generation.followup.final_answer(*request_case)
+    if not qualified:
+        original["conclusion"].update(state="uncertain", statements=[generation.pending()])
+    first_body = {"conclusion": original["conclusion"],
+                  "analysis": {"questions": original["analysis"]["questions"]}}
+    wire = json.dumps(first_body)[:-1] + ","
+    request["received_finish_reason"] = "stop"
+    first = request["c6_delivery"] = delivery.receive(wire, *request_case, uuid4())
+    request["input_artifact_ids"] = []
+    missing = core.targets(request, context)
+    assert {key for key, flag in missing.items() if flag} == {"business_verdict", "members"}
+    extra = extra_for(request, missing)
+    supplement = json.dumps({"analysis": {"members": original["analysis"]["members"]},
+                             "business_verdict": "malicious"})
+    parse = core.parser(extra, first, context, request_case[2])
+    if not qualified:
+        with pytest.raises(AnalysisRejected, match="business_verdict_needs_observation"):
+            parse(supplement)
+        assert "c6_delivery" not in extra
+        return
+    parse(supplement)
+    joined = extra["c6_delivery"]
+    assert joined["use"]["adoption_eligible"]
+    assert joined["retained_output"]["fields"]["business_verdict"] == "malicious"
+    assert [u for u in joined["retained_units"] if u["path"] == "$.conclusion"] == [
+        u for u in first["retained_units"] if u["path"] == "$.conclusion"]

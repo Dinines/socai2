@@ -8,7 +8,27 @@ explicit here.
 
 import ssl
 
+import pytest
+
+from app.core.config import Settings, settings
 from app.db.database import _normalize_async_pg_url
+
+
+@pytest.mark.parametrize("mode", [None, "on", "off"])
+def test_jit_only_on_explicit_asyncpg_setting(monkeypatch, mode):
+    if mode is None:
+        monkeypatch.delenv("SOCAI2_POSTGRES_JIT", raising=False)
+    else:
+        monkeypatch.setenv("SOCAI2_POSTGRES_JIT", mode)
+    monkeypatch.setattr(settings, "SOCAI2_POSTGRES_JIT", Settings(_env_file=None).SOCAI2_POSTGRES_JIT)
+    expected = {"ssl": "verify-full"}
+    if mode is not None:
+        expected["server_settings"] = {"jit": mode}
+    for scheme in ("postgresql", "postgresql+asyncpg"):
+        _, args = _normalize_async_pg_url(f"{scheme}://localhost/db?sslmode=verify-full")
+        assert args == expected
+    other = "postgresql+psycopg://localhost/db?sslmode=verify-full"
+    assert _normalize_async_pg_url(other) == (other, {})
 
 
 def test_postgres_scheme_rewritten_to_asyncpg():

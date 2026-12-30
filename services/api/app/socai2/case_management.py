@@ -5,7 +5,7 @@ from app.models.socai2 import TaskRevisions, Tasks
 
 from . import subject_risk_management as risk_management
 from .analysis_task_store import active_case_work
-from .baseline_store import C, StoreError, digest
+from .baseline_store import C, StoreError, digest, is_case_closed, require_open_case
 from .case_management_contracts import CaseManagementReceipt, CaseManagementView
 from .case_relationship_reader import case_view
 from .case_service import USERS
@@ -14,7 +14,9 @@ T, V = Tasks.__table__, TaskRevisions.__table__
 
 
 async def conditions(store, case_id):
-    attempts, active = await active_case_work(store, case_id)
+    attempts, runs = await active_case_work(store, case_id)
+    # A running attempt can still await a receipt after its Run has finished.
+    active = [run for run in runs if run["state"] in {"running", "unknown"}]
     count = (await store.db.execute(select(func.count()).select_from(T.join(V,
         (V.c.tenant_id == T.c.tenant_id) & (V.c.case_id == T.c.case_id)
         & (V.c.task_id == T.c.id) & (V.c.id == T.c.current_revision_id)))
@@ -27,7 +29,7 @@ async def read_management(service, tenant_id, case_id):
     async with service.transaction(tenant_id, readonly=True) as store:
         case = await store.case(case_id, lock=False)
         active, count, preparing = await conditions(store, case_id)
-        closed = case["handling_status"] == "resolved"
+        closed = is_case_closed(case)
         return CaseManagementView(case=await case_view(store, case), open_task_count=count,
             blocking_runs=active, can_close=not closed and not (active or preparing), can_reopen=closed,
             requires_open_task_confirmation=not closed and count > 0)
@@ -48,10 +50,9 @@ async def manage_case(service, tenant_id, case_id, request, actor, *, action):
         now = await store.now()
         count = None
         if action == "case_management_updated":
+            require_open_case(case)
             values = request.model_dump(exclude_unset=True, exclude={"operation_key", "expected_row_version",
                 "severity", "severity_reason"} | risk_management.PRIORITY_FIELDS)
-            if "handling_status" in values and case["handling_status"] == "resolved":
-                raise StoreError("case_reopen_required")
             if "owner_id" in values:
                 owner = values["owner_id"]
                 if owner is not None and not await store.one(select(USERS.c.id).where(
@@ -61,7 +62,7 @@ async def manage_case(service, tenant_id, case_id, request, actor, *, action):
                 values["assigned_at"] = (case["assigned_at"] if owner == case["owner_id"] else now) if owner else None
             values.update(await risk_management.values(store, "case", case, request, actor))
         elif action == "case_closed":
-            if case["handling_status"] == "resolved":
+            if is_case_closed(case):
                 raise StoreError("case_already_resolved")
             active, count, preparing = await conditions(store, case_id)
             if active or preparing:
@@ -71,7 +72,7 @@ async def manage_case(service, tenant_id, case_id, request, actor, *, action):
             values = {"handling_status": "resolved", "resolved_at": now,
                       "resolved_by": actor.user_id, "resolution_note": request.reason}
         elif action == "case_reopened":
-            if case["handling_status"] != "resolved":
+            if not is_case_closed(case):
                 raise StoreError("case_not_resolved")
             values = {"handling_status": "in_progress", "reopened_at": now,
                       "resolved_at": None, "resolved_by": None, "resolution_note": None}

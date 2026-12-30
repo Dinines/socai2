@@ -43,6 +43,7 @@ def assessment_usability(row):
         value = row[key]
         states[key] = ("not_recorded" if not value else
             "assessment_body_missing" if not value.get("verdict") or not (value.get("rationale") or "").strip() else
+            "different_or_unknown_alert" if value.get("alert_id") != row["alert"].get("id") else
             "different_or_unknown_material" if value.get("input_material_id") != row["material"]["id"] else
             "source_run_not_completed" if key == "triage" and value.get("source_run_id")
                 and row.get("triage_run_state") != "completed" else "usable_saved_judgment")
@@ -158,7 +159,22 @@ def in_scope(card, filters):
             < datetime.fromisoformat(filters["event_before"]))
 
 
-async def retrieval_record(db, tenant, doc, profile, filters):
+def eligible_at(row, cutoff):
+    from .knowledge_lifecycle import instant
+
+    usable = assessment_usability(row)
+    for kind in ("triage","feedback"):
+        if usable[kind] != "usable_saved_judgment":
+            continue
+        try:
+            if instant(row[kind].get("assessed_at")) > instant(cutoff):
+                usable[kind] = "assessment_after_cutoff"
+        except (TypeError,ValueError):
+            usable[kind] = "assessment_time_unverified"
+    return usable
+
+
+async def retrieval_record(db, tenant, doc, profile, filters, *, as_of=None):
     card = parse(doc, profile)
     if not in_scope(card, filters):
         raise SourceUnavailable("history_hit_outside_scope")
@@ -169,9 +185,18 @@ async def retrieval_record(db, tenant, doc, profile, filters):
     if row is not None:
         try:
             current = card_from(row, profile)
-            usability = assessment_usability(row)
+            usability = eligible_at(row, as_of) if as_of is not None else assessment_usability(row)
             if all(card["source"][key] == row["alert"].get(pointer) for key, pointer in pointers.items()) and current == card:
-                state = "current"
+                state = "current" if "usable_saved_judgment" in usability.values() else "history_no_eligible_assessment"
         except SourceUnavailable as exc:
             state = str(exc)
-    return {**card, "source_version_state": state, "assessment_usability": usability}
+    return eligible_card(card, state, usability)
+
+
+def eligible_card(card, state, usability):
+    # Preserve the immutable document and its hash. Never send the unfiltered
+    # serialized copy alongside the eligible units.
+    return {**card, "source_version_state": state, "assessment_usability": usability,
+            **{key: card[key] if state == "current" and usability
+               and usability[key] == "usable_saved_judgment" else None
+               for key in ("triage", "feedback")}}

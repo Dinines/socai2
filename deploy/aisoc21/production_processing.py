@@ -154,7 +154,8 @@ def configure():
     lake_password = lake_credential()
     ingress = {key: env[key] for key in ("PGSSLMODE",
         "SOCAI2_SERVICE_DATABASE_NAME", "SOCAI2_PROCESSING_DB_HOST", "SOCAI2_PROCESSING_DB_PORT", "SOCAI2_PROCESSING_INGRESS_ROLE",
-        "SOCAI2_PROJECTION_CONFIG_FILE", "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE")}
+        "SOCAI2_PROJECTION_CONFIG_FILE", "SOCAI2_ANALYSIS_TASKS_CONFIG_FILE",
+        "SOCAI2_MEMBERSHIP_CONFIG_FILE", "SOCAI2_SUBJECT_RISK_CONFIG_FILE")}
     save_env("ingress.env", {**ingress, "DATABASE_URL": ingress_url, "PYTHONPATH": PROFILE.docker.fusion_pythonpath})
     for k in ("SECRET_KEY", "JWT_SECRET", "REALTIME_INTERNAL_TOKEN", "AISOC_REALTIME_JWT_SECRET", "METRICS_TOKEN"):
         env[k] = secret(k.lower())
@@ -189,6 +190,8 @@ def run(tenant, actor, args):
                           (HERE / "projection_config.py", "/opt/processor/projection_config.py"),
                           (Path(PROFILE.paths.projection_file), PROFILE.paths.projection_mount),
                           (Path(PROFILE.paths.analysis_tasks_file), PROFILE.paths.analysis_tasks_mount),
+                          (Path(PROFILE.paths.membership_file), PROFILE.paths.membership_mount),
+                          (Path(PROFILE.paths.subject_risk_file), PROFILE.paths.subject_risk_mount),
                           (Path(PROFILE.paths.policy_file), PROFILE.paths.policy_mount)]
     if getattr(PROFILE, "knowledge", None) is not None:
         mounts.extend([(Path(PROFILE.knowledge.profile_file), PROFILE.knowledge.profile_mount),

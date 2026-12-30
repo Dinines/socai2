@@ -10,6 +10,32 @@ from investigation_http.run_directory_contracts import DirectoryResultRef
 from investigation_http.run_record_contracts import RecordView
 
 
+class AnalysisStatus(RecordView):
+    """程序按保存的执行回执解释本轮进度。当前指针和人工判断独立于本轮。"""
+
+    subject_type: Literal["alert", "incident", "case"]
+    subject_id: UUID
+    task_id: UUID | None
+    attempt_id: UUID | None
+    run_id: UUID | None
+    task_state: str | None = Field(description="任务的本地状态。同一任务可有多次尝试。")
+    run_state: str | None
+    delivery_state: str | None
+    status: Literal[
+        "not_submitted", "queued", "skipped", "running", "failed", "unknown",
+        "no_judgment", "partial", "needs_review", "completed",
+    ] = Field(description="优先反映所选轮次的执行情况。unknown 须先核实，needs_review 表示有明确待复核判断。")
+    stage: str
+    explanation: str
+    missing: list[str]
+    next_step: str
+    verdict: str | None = Field(description="仅本轮已通过校验的业务判定。执行状态、程序说明和人工判定不补此值。")
+    result_id: UUID | None = Field(description="本轮可查的分诊、诊断或调查成果，含局部交付。")
+    evidence_step_ids: list[UUID] = Field(description="本轮可追溯材料或分析片段的步骤，不能据此认定判断成立。")
+    current_result_id: UUID | None = Field(description="主体当前指向的分诊、诊断或采用的调查结果，可能来自别轮。")
+    human_assessment_id: UUID | None = Field(description="当前告警人工反馈或案件人工判断的引用。")
+
+
 class AnalysisAttemptTiming(RecordView):
     queue_seconds: float | None = Field(description="本次开始减本次首次确认入队；入队未记录或负差为null。")
     execution_seconds: float | None = Field(description="本次开始至本地结束；本地仍运行则至observed_at，中断未知本地结束为null。")
@@ -51,7 +77,22 @@ class AnalysisAttemptView(RecordView):
     retryable: bool = Field(description="本次是否为允许重试的已知失败；不保证还剩次数或一定再次执行。")
 
 
+class InitialTriageMember(RecordView):
+    alert_id: UUID
+    material_id: UUID | None
+    triage_task_id: UUID | None
+
+
+class InitialDiagnosisWait(RecordView):
+    first_batch: list[InitialTriageMember]
+    deadline_at: datetime = Field(description="登记首次诊断时固定的原截止时间。")
+    ready_at: datetime = Field(description="最早计划放行时间。提前解除等待时更新，仍须核验主体资格。")
+    reason_code: str = Field(description="等待或解除首诊等待的原因，与尝试和重试状态分开。")
+
+
 class AnalysisTaskDetail(RecordView):
+    initial_wait: InitialDiagnosisWait | None = Field(default=None, exclude_if=lambda value: value is None,
+        description="仅记录过首批依据的事件首诊返回，旧任务不补录。")
     task_id: UUID = Field(description="原始受理任务ID；合并任务仍以原ID读取，不暴露内部根任务ID。")
     status_url: str = Field(description="本任务详情的相对HTTP地址。")
     subject_type: RunSubject = Field(description="告警alert、事件incident或案件case。")

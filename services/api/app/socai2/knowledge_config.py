@@ -113,7 +113,19 @@ class Applicability(Config):
     facets: dict[str, Facet] = Field(min_length=1)
 
 
+class Hybrid(Config):
+    weights: dict[Literal["vector", "keyword", "exact_ioc"], float] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def valid_weights(self):
+        import math
+        if "vector" not in self.weights or any(not math.isfinite(w) or w <= 0 for w in self.weights.values()):
+            raise ValueError("knowledge_channel_weight_invalid")
+        return self
+
+
 class Profile(Config):
+    hybrid: Hybrid | None = None
     version: Literal["socai2.case-knowledge.v1"]
     embedding: Embedding
     vector: Vector
@@ -195,6 +207,10 @@ def at(value, path):
 def selectors(context, materials, profile):
     from .knowledge_applicability import material_facets
     found = []
+    extras = {}
+    if profile.hybrid:
+        from .knowledge_channels import selectors_by_member
+        extras = selectors_by_member(context, profile.hybrid.weights)
     for aid, alert in sorted(context.alerts.items()):
         material = materials.get(aid) or {}
         terms, paths = [], []
@@ -225,7 +241,7 @@ def selectors(context, materials, profile):
                 history_filter = {"event_start": (start - timedelta(days=profile.history.lookback_days)).isoformat(),
                     "event_before": start.isoformat()}
             query = purpose.template.replace("{topic}", "\n".join(terms))
-            found.append({"object_key": f"knowledge:{aid}:{name}", "namespace": alert.alert["source_namespace"],
+            found.append({**(extras.get(aid, {}) if name != "historical_case_reference" else {}), "object_key": f"knowledge:{aid}:{name}", "namespace": alert.alert["source_namespace"],
                 "object_type": "knowledge_topic", "value": query, "ioc_type": None, "alert_ids": [aid],
                 "source_paths": list(paths), "purpose": name, "purpose_label": purpose.label,
                 "filters": {"doc_kinds": purpose.doc_kinds, "tag": purpose.tag, **history_filter},
@@ -233,7 +249,7 @@ def selectors(context, materials, profile):
                 "limit": purpose.limit, "score_threshold": purpose.score_threshold, "use": purpose.use})
     merged = {}
     for key in found:
-        signature = json.dumps({k: key[k] for k in ("purpose", "value", "namespace", "filters", "facets")}, sort_keys=True)
+        signature = json.dumps({k: key[k] for k in ("purpose", "value", "namespace", "filters", "facets", "keyword_terms", "ioc_tags") if k in key}, sort_keys=True)
         if signature not in merged:
             merged[signature] = key
         else:

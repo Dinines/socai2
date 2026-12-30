@@ -281,8 +281,8 @@ async def run_checks(engine, record, only=None, *, scenario=None):
             original_artifact.update(id=artifact_id, step_id=step_id)
             await store.db.execute(insert(F).values(**original_artifact))
             base = (await store.db.execute(text("SELECT socai2.baseline_input_freshness(:t,:r)"), {"t": T, "r": rid})).scalar_one()
-            assert base["state"] == "current"
             changed = await store.input_freshness(rid)
+            assert base == changed
             assert changed["state"] == "stale" and "paired_alert_queries_changed" in changed["reasons"]
             # The immutable C1 copy and query artifact stay exact.
             assert (await store.read_context(cid, rid)).model_dump() == context.model_dump()
@@ -291,7 +291,7 @@ async def run_checks(engine, record, only=None, *, scenario=None):
             await nested.rollback()
             assert (await store.input_freshness(rid))["state"] == "current"
         await close(sample)
-        return {**sample, "base_v1_current_but_extension_stale": True,
+        return {**sample, "paired_queries_stale_in_sql_and_service": True,
                 "stale_adoption_blocked": True, "mutation_rolled_back": True, "real_model_calls": 0}
 
     async def followup_scenario(mode):

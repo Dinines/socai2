@@ -24,21 +24,33 @@ def receive(content, prepared, original_id, *, finish_reason="stop", original_co
     scanned = read_units(content, fields=tuple((key,) for key in FIELDS), arrays=())
     retained, values, quality = [], {}, new_review()
     invalid = copy.deepcopy(scanned["invalid_units"])
+    boundary = prepared["case_boundary"]
+    members = set(boundary.get("question_members", {}).get(boundary["question_id"], ()))
     for raw_unit in scanned["units"]:
         key = raw_unit["path"].removeprefix("$.")
         review = new_review()
         try:
             raw = normalized({key: copy.deepcopy(raw_unit["value"])}, review)[key]
-            if key == "answer" and raw is not None and contract.uses_statements(prepared):
-                value = contract.assemble_statements(raw, prepared["source_map"], review)
+            statements = key == "answer" and raw is not None and contract.uses_statements(prepared)
+            if statements:
+                value = contract.StatementAnswer.model_validate(raw)
             else:
                 value = TypeAdapter(contract.Decision.model_fields[key].rebuild_annotation()).validate_python(raw)
-                if key == "answer" and value is not None:
-                    contract.validate_answer(value, prepared["source_map"], citation_review=review)
             if key == "binding_id" and value is not None and value not in prepared["binding_map"]:
                 raise contract.AnalysisRejected("unoffered_query_binding")
             start, end = raw_unit["value_span"]
-            ids = list(dict.fromkeys(value.support_ids + value.counter_ids)) if key == "answer" and value else []
+            parts = value.statements if statements else [value] if key == "answer" and value else []
+            ids = list(dict.fromkeys(sid for part in parts for sid in part.support_ids + part.counter_ids))
+            # Preserve the raw, structurally closed answer even when its proof fails.
+            # Only validated fields enter the decision and subsequent material.
+            rejection = None
+            try:
+                if statements:
+                    value = contract.assemble_statements(raw, prepared["source_map"], review, members=members)
+                elif parts:
+                    contract.validate_answer(value, prepared["source_map"], citation_review=review, members=members)
+            except contract.AnalysisRejected as exc:
+                rejection = exc
             unit = {**raw_unit, "original_artifact_id": str(original_id),
                 "original_content_path": original_content_path,
                 "value_sha256": hashlib.sha256(content[start:end].encode("utf-8")).hexdigest(),
@@ -49,8 +61,10 @@ def receive(content, prepared, original_id, *, finish_reason="stop", original_co
                     and prepared["source_map"][sid]["ref"]["role"] != "execution_receipt"],
                 "structure_state": "valid", "quality_issues": review["issues"]}
             retained.append(Unit.model_validate(unit).model_dump(mode="json"))
-            values[key] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
             merge_review(quality, review)
+            if rejection:
+                raise rejection
+            values[key] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
         except (contract.AnalysisRejected, ValidationError, KeyError, TypeError) as exc:
             invalid.append({"path": raw_unit["path"], "reason_code": str(exc)
                 if isinstance(exc, contract.AnalysisRejected) else "deep_unit_shape_invalid"})
@@ -72,7 +86,7 @@ def receive(content, prepared, original_id, *, finish_reason="stop", original_co
             "reasons": list(dict.fromkeys(reasons))},
         "delivery": {"state": "complete" if complete else "partial" if retained else "none",
             "reasons": [] if complete else ["deep_decision_incomplete_or_invalid"]},
-        "use": {"material_paths": [u["path"] for u in retained],
+        "use": {"material_paths": [u["path"] for u in retained if u["path"][2:] in values],
             "dispatch_paths": [u["path"] for u in retained] if decision and decision.action == "query" else [],
             "conclusion_available": False, "adoption_eligible": False, "comparison_eligible": False,
             "reasons": ["Deep_final_conclusion_and_adoption_not_applicable"]}}

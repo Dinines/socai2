@@ -89,9 +89,10 @@ def candidates(context, context_id, enrichment, materials=None):
     for batch in zip_longest(*groups):
         yield from (candidate for candidate in batch if candidate is not None)
     for aid, alert in sorted(context.alerts.items()):
-        if alert.feedback:
+        if alert.feedback and f"$.alerts.{aid}.feedback" in context.citation_roles:
             yield item(f"$.alerts.{aid}.feedback", alert.feedback, member=aid, required=True)
-        if alert.triage and alert.triage_usable is not False:
+        if (alert.triage and alert.triage_usable is not False
+                and f"$.alerts.{aid}.triage" in context.citation_roles):
             yield item(f"$.alerts.{aid}.triage", alert.triage,
                 {k: alert.triage.get(k) for k in ("verdict", "rationale", "confidence", "score_state", "assessed_at")},
                 member=aid, limitations=alert.limitations, required=True)
@@ -153,7 +154,8 @@ def candidates(context, context_id, enrichment, materials=None):
             record = dict(row["record"])
             triage, feedback = record.pop("triage", None), record.pop("feedback", None)
             if row.get("purpose") == "historical_case_reference":
-                record.pop("content", None)
+                from .evidence_qualification import history_projection
+                record = history_projection(record)
             candidate = item(path, row, {**row, "record": record}, identity=artifact_id, role=roles[path])
             if payload.get("tool_name") == "knowledge":
                 from .knowledge_model_input import input_exclusion
@@ -162,7 +164,7 @@ def candidates(context, context_id, enrichment, materials=None):
                     continue
             yield candidate
             for name, value in (("triage", triage), ("feedback", feedback)):
-                if value:
+                if value and path + ".record." + name in roles:
                     sub = path + ".record." + name
                     yield item(sub, value, identity=artifact_id, role=roles[sub])
 

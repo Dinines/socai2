@@ -67,6 +67,8 @@ class BaselineGraph(ModelSteps):
                 "state": "failed" if reason else "completed", "delivery_state": "none" if reason else "partial",
                 "captured_at": now.isoformat(), **detail}
             summary_id = await self.save(store, run, step, summary, "source_snapshot", refs)
+            from . import case_attack_store as chains
+            await chains.optional(store, chains.draft, run, step, context_id, context, bases, summary_id, summary)
             await store.db.execute(update(S).where(*store.where(S, S.c.id == step)).values(
                 state=summary["state"], ended_at=await store.now(), output_artifact_id=summary_id,
                 **({"error": error(reason, now)} if reason else {})))

@@ -1,0 +1,368 @@
+{
+  "schema_version": "socai2.response-advice.v1",
+  "subjects": [
+    "alert",
+    "incident",
+    "case"
+  ],
+  "actions": {
+    "verify_activity": {
+      "label": "核实具体行为",
+      "category": "investigation",
+      "intent": "verify",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation"
+      ],
+      "required_facts": [
+        "question"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "inspect_asset": {
+      "label": "排查受影响资产",
+      "category": "investigation",
+      "intent": "verify",
+      "target_types": [
+        "asset",
+        "endpoint"
+      ],
+      "required_facts": [
+        "scope"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "collect_evidence": {
+      "label": "补充取证",
+      "category": "investigation",
+      "intent": "verify",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation",
+        "asset",
+        "endpoint",
+        "process",
+        "file",
+        "ip",
+        "domain",
+        "url",
+        "network_flow",
+        "account",
+        "vulnerability",
+        "configuration"
+      ],
+      "required_facts": [
+        "missing_material",
+        "time_window"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "scan_endpoint": {
+      "label": "扫描终端",
+      "category": "investigation",
+      "intent": "verify",
+      "target_types": [
+        "endpoint"
+      ],
+      "required_facts": [
+        "endpoint",
+        "scope"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "isolate_endpoint": {
+      "label": "隔离终端",
+      "category": "endpoint",
+      "intent": "contain",
+      "target_types": [
+        "endpoint"
+      ],
+      "required_facts": [
+        "endpoint",
+        "scope",
+        "business_dependency"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "terminate_process": {
+      "label": "终止进程",
+      "category": "endpoint",
+      "intent": "contain",
+      "target_types": [
+        "process"
+      ],
+      "required_facts": [
+        "endpoint",
+        "process_instance"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "quarantine_file": {
+      "label": "隔离文件",
+      "category": "endpoint",
+      "intent": "contain",
+      "target_types": [
+        "file"
+      ],
+      "required_facts": [
+        "endpoint"
+      ],
+      "one_of_facts": [
+        "path",
+        "sha256"
+      ],
+      "requires_confirmed_observation": true
+    },
+    "block_indicator": {
+      "label": "封禁指标",
+      "category": "network",
+      "intent": "contain",
+      "target_types": [
+        "ip",
+        "domain",
+        "url"
+      ],
+      "required_facts": [
+        "indicator_value",
+        "scope"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "restrict_network_access": {
+      "label": "限制网络访问",
+      "category": "network",
+      "intent": "contain",
+      "target_types": [
+        "network_flow"
+      ],
+      "required_facts": [
+        "source",
+        "destination",
+        "service",
+        "direction"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "lock_account": {
+      "label": "锁定账号",
+      "category": "identity",
+      "intent": "contain",
+      "target_types": [
+        "account"
+      ],
+      "required_facts": [
+        "directory",
+        "account"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "disable_account": {
+      "label": "停用账号",
+      "category": "identity",
+      "intent": "contain",
+      "target_types": [
+        "account"
+      ],
+      "required_facts": [
+        "directory",
+        "account",
+        "business_dependency"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "reset_credentials": {
+      "label": "重置凭据",
+      "category": "identity",
+      "intent": "remediate",
+      "target_types": [
+        "account"
+      ],
+      "required_facts": [
+        "directory",
+        "account",
+        "credential_kind"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "revoke_session": {
+      "label": "撤销会话",
+      "category": "identity",
+      "intent": "contain",
+      "target_types": [
+        "account"
+      ],
+      "required_facts": [
+        "directory",
+        "account",
+        "session_scope"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "require_mfa": {
+      "label": "要求多因素验证",
+      "category": "identity",
+      "intent": "remediate",
+      "target_types": [
+        "account"
+      ],
+      "required_facts": [
+        "directory",
+        "account",
+        "scope"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "remediate_vulnerability": {
+      "label": "修复漏洞",
+      "category": "remediation",
+      "intent": "remediate",
+      "target_types": [
+        "vulnerability"
+      ],
+      "required_facts": [
+        "asset",
+        "vulnerability"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "remediate_configuration": {
+      "label": "修正配置",
+      "category": "remediation",
+      "intent": "remediate",
+      "target_types": [
+        "configuration"
+      ],
+      "required_facts": [
+        "resource",
+        "setting"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": true
+    },
+    "notify_owner": {
+      "label": "通知责任方",
+      "category": "coordination",
+      "intent": "coordinate",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation",
+        "asset",
+        "endpoint",
+        "process",
+        "file",
+        "ip",
+        "domain",
+        "url",
+        "network_flow",
+        "account",
+        "vulnerability",
+        "configuration"
+      ],
+      "required_facts": [
+        "owner_role"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "create_ticket": {
+      "label": "建议派单",
+      "category": "coordination",
+      "intent": "coordinate",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation",
+        "asset",
+        "endpoint",
+        "process",
+        "file",
+        "ip",
+        "domain",
+        "url",
+        "network_flow",
+        "account",
+        "vulnerability",
+        "configuration"
+      ],
+      "required_facts": [
+        "scope",
+        "acceptance_criteria"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "monitor_activity": {
+      "label": "持续观察",
+      "category": "observation",
+      "intent": "monitor",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation",
+        "asset",
+        "endpoint",
+        "process",
+        "file",
+        "ip",
+        "domain",
+        "url",
+        "network_flow",
+        "account",
+        "vulnerability",
+        "configuration"
+      ],
+      "required_facts": [
+        "signal"
+      ],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    },
+    "no_intervention": {
+      "label": "暂不干预",
+      "category": "observation",
+      "intent": "no_intervention",
+      "target_types": [
+        "alert",
+        "incident",
+        "case",
+        "observation",
+        "asset",
+        "endpoint",
+        "process",
+        "file",
+        "ip",
+        "domain",
+        "url",
+        "network_flow",
+        "account",
+        "vulnerability",
+        "configuration"
+      ],
+      "required_facts": [],
+      "one_of_facts": [],
+      "requires_confirmed_observation": false
+    }
+  }
+}

@@ -1,8 +1,7 @@
 """Copy explicitly selected, authenticated production subjects into the V1 investigation schema.
 
-Runs inside the r3 processing image after the caller's authorization. Production
-Fusion already committed the canonical alert and incident. Preserve their IDs
-and first delivery instead of performing a second round of fusion.
+Authenticate the original notification and source receipt. Its alert identity
+is stable. Only the native writer can select the investigation incident.
 """
 import argparse
 import asyncio
@@ -51,10 +50,19 @@ def source_delivery(row, tenant, subject, by_incident):
     return fused, snapshot
 
 
-async def sync_subject(conn, sink, tenant, subject, by_incident, *, source_prefetch, expected_incident=None):
+async def sync_subject(conn, sink, tenant, subject, by_incident, *, source_prefetch, expected_incident=None,
+                       incident_scopes=None):
     from app.services.alert_sink import PersistOutcome
     from app.services.socai2_projection import snapshot_id
 
+    # A native selection retains event following, even when an old upstream
+    # event happens to have the same ID. Never union the two populations.
+    if by_incident and expected_incident is None and await conn.fetchval(
+            "SELECT EXISTS(SELECT FROM socai2.incidents WHERE tenant_id=$1 AND id=$2)", tenant, subject):
+        if incident_scopes is not None:
+            incident_scopes[str(subject)] = {"kind": "native"}
+        return 0
+    selected = []
     found = False
     projected = 0
     async for row in conn.cursor(SOURCE, tenant, subject, by_incident, prefetch=source_prefetch):
@@ -63,22 +71,32 @@ async def sync_subject(conn, sink, tenant, subject, by_incident, *, source_prefe
         if expected_incident is not None and fused.incident_id != expected_incident:
             raise IngressError("notification_incident_mismatch", subject)
         previous = await conn.fetchval("""
-            SELECT content_json->>'sha256' FROM socai2.artifacts
-            WHERE tenant_id=$1 AND alert_id=$2 AND id=$3""", tenant, fused.id, snapshot_id(fused.id))
+            SELECT coalesce(d.report->>'input_snapshot_sha256', f.content_json->>'sha256')
+            FROM socai2.artifacts f
+            LEFT JOIN socai2.membership_decisions d
+              ON d.tenant_id=f.tenant_id AND d.alert_id=f.alert_id AND d.artifact_id=f.id
+            WHERE f.tenant_id=$1 AND f.alert_id=$2 AND f.id=$3""", tenant, fused.id, snapshot_id(fused.id))
         if previous is not None and previous != snapshot["sha256"]:
             raise IngressError("source_identity_mismatch", fused.id)
-        # The native sink's transaction body also checks identity conflicts,
-        # verifies connector tenancy, and deduplicates immutable material.
+        # Never compare the upstream digest to a freshly assigned native
+        # incident. Pre-142 deliveries used the upstream snapshot verbatim.
         outcome = await sink._write(conn, fused, fused.alert, snapshot)
+        if outcome not in (PersistOutcome.INSERTED, PersistOutcome.DUPLICATE):
+            raise IngressError("ingress_unavailable")
         projected += int(outcome is PersistOutcome.INSERTED)
+        if by_incident:
+            selected.append(str(fused.id))
     if not found:
-        if expected_incident is not None:
+        if by_incident or expected_incident is not None:
             raise IngressError("source_subject_absent", subject)
         # The native V1 writer may already own a subject without a public row.
-        table = "incidents" if by_incident else "alerts"
-        if not await conn.fetchval(f"SELECT EXISTS(SELECT FROM socai2.{table} WHERE tenant_id=$1 AND id=$2)",
+        if not await conn.fetchval("SELECT EXISTS(SELECT FROM socai2.alerts WHERE tenant_id=$1 AND id=$2)",
                                    tenant, subject):
             raise IngressError("source_subject_absent", subject)
+    if by_incident and incident_scopes is not None:
+        # Scope is the authenticated upstream selection, never all members
+        # of whatever native incidents the writer happened to choose.
+        incident_scopes[str(subject)] = {"kind": "upstream", "alert_ids": list(dict.fromkeys(selected))}
     return projected
 
 
@@ -119,15 +137,18 @@ async def project(tenant, alerts, incidents, *, config, expected_incident=None):
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext('socai2 production snapshot ingest'),hashtext($1))",
                                str(tenant))
             projected = 0
+            incident_scopes = {}
             sink = Socai2AlertSink(dsn, analysis_policy=load_policy(config["analysis_policy_file"]))
             for by_incident, ids in ((False, alerts), (True, incidents)):
                 for subject in sorted(set(ids)):
                     projected += await sync_subject(conn, sink, tenant, subject, by_incident,
-                        source_prefetch=config["source_prefetch"], expected_incident=expected_incident)
+                        source_prefetch=config["source_prefetch"], expected_incident=expected_incident,
+                        incident_scopes=incident_scopes)
     finally:
         await conn.close()
     return {"status": "ready", "source": os.environ["SOCAI2_SERVICE_DATABASE_NAME"], "alert_ids_requested": len(set(alerts)),
-            "incident_ids_requested": len(set(incidents)), "projected": projected}
+            "incident_ids_requested": len(set(incidents)), "projected": projected,
+            "tenant_id": str(tenant), "incident_scopes": incident_scopes}
 
 
 def main():

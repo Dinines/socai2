@@ -86,6 +86,7 @@ class AnswerOutput(Contract):
 
 
 class QuestionReview(Contract):
+    knowledge_refs: list[Text] = Field(default_factory=list, exclude_if=lambda v: not v)
     question: str
     question_id: UUID
     version: Version
@@ -144,6 +145,7 @@ class CandidateFeedbackSource(Contract):
 
 
 class CandidatePreview(Contract):
+    knowledge_refs: list[Text] = Field(default_factory=list, exclude=True)
     source: CandidateSource
     question_id: UUID
     version: Version

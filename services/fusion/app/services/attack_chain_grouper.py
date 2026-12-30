@@ -118,8 +118,41 @@ class AttackChainGrouper:
         return f"chain:members:{chain_id}"
 
     async def assign(self, alert: Any) -> ChainAssignment | None:
-        """Form or extend the attack chain for ``alert``. Returns the
-        assignment, or ``None`` when the alert has no entity or Redis is down."""
+        """Legacy path writes the assignment immediately."""
+        assignment = await self.preview(alert)
+        if assignment is not None:
+            try:
+                await self.commit(alert, assignment.chain_id)
+            except Exception as exc:  # noqa: BLE001 -- optional chain cache failure cannot reject an alert
+                logger.warning("attack_chain.assign_failed", error=str(exc))
+                return None
+        return assignment
+
+    @staticmethod
+    def _member(alert):
+        stage_ord = _stage_ordinal(list(getattr(alert, "mitre_tactics", []) or []))
+        return ChainMember(
+            alert_id=str(getattr(alert, "id", "")),
+            title=str(getattr(alert, "title", ""))[:200],
+            severity=str(getattr(getattr(alert, "severity", None), "value", getattr(alert, "severity", ""))),
+            stage_ordinal=stage_ord,
+            stage=_stage_name(stage_ord),
+            ts=time.time(),
+        )
+
+    async def commit(self, alert: Any, chain_id: str) -> None:
+        # Re-read members so a slow database commit cannot restore an old list.
+        members = await self._load_members(chain_id)
+        member = self._member(alert)
+        if any(m.alert_id == member.alert_id for m in members):
+            return
+        await self._save_members(chain_id, [*members, member][-_MAX_MEMBERS:])
+        for etype, eid in _entities(alert):
+            key = self._chain_key(str(alert.tenant_id), etype, eid)
+            await self._redis.set(key, chain_id, ex=self._window)
+
+    async def preview(self, alert: Any) -> ChainAssignment | None:
+        """Read-only enrichment for a possible first receipt."""
         entities = _entities(alert)
         if not entities:
             return None
@@ -140,26 +173,11 @@ class AttackChainGrouper:
             if chain_id is None:
                 chain_id = str(uuid.uuid4())
 
-            # Point every entity of this alert at the chain (rolling TTL) so a
-            # later alert on any of them joins the same chain.
-            for etype, eid in entities:
-                await self._redis.set(self._chain_key(tenant_id, etype, eid), chain_id, ex=self._window)
-
-            stage_ord = _stage_ordinal(list(getattr(alert, "mitre_tactics", []) or []))
-            member = ChainMember(
-                alert_id=str(getattr(alert, "id", "")),
-                title=str(getattr(alert, "title", ""))[:200],
-                severity=str(getattr(getattr(alert, "severity", None), "value", getattr(alert, "severity", ""))),
-                stage_ordinal=stage_ord,
-                stage=_stage_name(stage_ord),
-                ts=time.time(),
-            )
-
+            member = self._member(alert)
             members = await self._load_members(chain_id)
             prior_ids = [m.alert_id for m in members]
             members.append(member)
             members = members[-_MAX_MEMBERS:]
-            await self._save_members(chain_id, members)
 
             # Position = kill-chain-ordered rank of this alert among members.
             ordered = sorted(members, key=lambda m: (m.stage_ordinal, m.ts))

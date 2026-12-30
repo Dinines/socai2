@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from investigation_http.adapters.identity import BusinessContext, business_context
 from investigation_http.analysis_task_contracts import (
+    AnalysisStatus,
     AnalysisTaskDetail,
     AnalysisTaskPage,
 )
@@ -25,6 +26,15 @@ router = APIRouter(responses={
 
 def subject_routes(kind, label):
     scoped = APIRouter(prefix=f"/socai2/{kind}s/{{subject_id}}/analysis-tasks", tags=[f"socai2-{kind}s"])
+
+    @router.get(f"/socai2/{kind}s/{{subject_id}}/analysis-status", response_model=AnalysisStatus,
+                tags=[f"socai2-{kind}s"], summary=f"读取{label}本次分析状态和程序说明",
+                responses={404: {"model": RecordError, "description": "subject_not_found / run_not_found"}})
+    async def analysis_status(request: Request, subject_id: UUID, user: Context, service: Service,
+                              run_id: UUID | None = None):
+        """默认读取最近分析，包括未产生轮次的任务。指定轮次只看该次执行，主体当前结果另列。"""
+        check_query(request, {"run_id"})
+        return await invoke_record(service.status(user.tenant_id, kind, subject_id, run_id=run_id))
 
     @scoped.get("", response_model=AnalysisTaskPage, summary=f"读取{label}分析任务列表")
     async def task_list(request: Request, subject_id: UUID, user: Context, service: Service,

@@ -1,0 +1,2783 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "风险等级与分级依据",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/socai2/risk-levels": {
+      "get": {
+        "tags": [
+          "socai2-risk-levels"
+        ],
+        "summary": "按风险等级筛选及排序",
+        "description": "省略 sort_by 按等级排序，待评估置末。ids 为逗号分隔的主体 UUID。",
+        "operationId": "list_levels_api_v1_socai2_risk_levels_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "alert",
+                "incident"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1849
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort Order"
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort By"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "handling_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Handling Status"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "assignment_state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assignment State"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset"
+            }
+          },
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
+            "name": "time_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time From"
+            }
+          },
+          {
+            "name": "time_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time To"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "主体或版本不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "等级或筛选已变化，请刷新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 List Levels Api V1 Socai2 Risk Levels Get"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "查询不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/socai2/risk-levels/{kind}/{subject_id}": {
+      "get": {
+        "tags": [
+          "socai2-risk-levels"
+        ],
+        "summary": "读取风险等级与分级依据",
+        "operationId": "detail_level_api_v1_socai2_risk_levels__kind___subject_id__get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "alert",
+                "incident"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Subject Id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "主体或版本不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "等级或筛选已变化，请刷新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordValidationError"
+                    }
+                  ],
+                  "title": "Response 422 Detail Level Api V1 Socai2 Risk Levels  Kind   Subject Id  Get"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "查询不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AlertFacts": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_namespace": {
+            "type": "string",
+            "title": "Source Namespace"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "assignment_state": {
+            "$ref": "#/components/schemas/AssignmentState"
+          },
+          "owner_source_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Source Value"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "priority_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Value"
+          },
+          "priority_state": {
+            "$ref": "#/components/schemas/ScoreState"
+          },
+          "priority_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Source"
+          },
+          "priority_basis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Basis"
+          },
+          "business_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Business Updated At"
+          },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
+          "row_version": {
+            "type": "integer",
+            "title": "Row Version"
+          },
+          "source_alert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Alert Id"
+          },
+          "vendor_alert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Alert Id"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "connector_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Type"
+          },
+          "original_vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Vendor"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Raw"
+          },
+          "event_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Time"
+          },
+          "event_time_source": {
+            "$ref": "#/components/schemas/TimeSource"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "ingested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ingested At"
+          },
+          "source_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Source Updated At"
+          },
+          "handling_status": {
+            "$ref": "#/components/schemas/AlertStatus"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Disposition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By"
+          },
+          "latest_material_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Material Id"
+          },
+          "latest_triage_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Triage Id"
+          },
+          "latest_feedback_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Feedback Id"
+          },
+          "latest_explanation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Explanation Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source_namespace",
+          "title",
+          "description",
+          "owner_id",
+          "assignment_state",
+          "owner_source_value",
+          "assigned_at",
+          "tags",
+          "priority_value",
+          "priority_state",
+          "priority_source",
+          "priority_basis",
+          "business_updated_at",
+          "reopened_at",
+          "row_version",
+          "source_alert_id",
+          "vendor_alert_id",
+          "connector_id",
+          "connector_type",
+          "original_vendor",
+          "category",
+          "severity",
+          "severity_raw",
+          "event_time",
+          "event_time_source",
+          "first_seen_at",
+          "last_seen_at",
+          "ingested_at",
+          "source_updated_at",
+          "handling_status",
+          "disposition",
+          "closed_at",
+          "closed_by",
+          "latest_material_id",
+          "latest_triage_id",
+          "latest_feedback_id",
+          "latest_explanation_id"
+        ],
+        "title": "AlertFacts"
+      },
+      "AlertStatus": {
+        "type": "string",
+        "enum": [
+          "new",
+          "in_progress",
+          "completed",
+          "unknown"
+        ],
+        "title": "AlertStatus"
+      },
+      "AssignmentState": {
+        "type": "string",
+        "enum": [
+          "unassigned",
+          "assigned",
+          "unresolved"
+        ],
+        "title": "AssignmentState"
+      },
+      "BaselineCounts": {
+        "properties": {
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "running",
+          "unknown"
+        ],
+        "title": "BaselineCounts"
+      },
+      "CaseReceiving": {
+        "properties": {
+          "active_case_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Case Id"
+          },
+          "can_receive_automatically": {
+            "type": "boolean",
+            "title": "Can Receive Automatically"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_target",
+                  "closed",
+                  "auto_window_expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "active_case_id",
+          "can_receive_automatically",
+          "reason_code"
+        ],
+        "title": "CaseReceiving"
+      },
+      "DerivedFields": {
+        "properties": {
+          "severity_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Group"
+          },
+          "false_positive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Positive"
+          },
+          "member_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Count"
+          },
+          "first_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Activity At"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "unknown_event_time_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Event Time Count"
+          },
+          "unknown_severity_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Severity Count"
+          },
+          "severity_auto": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual_override",
+                  "member_max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Source"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "tactics": {
+            "items": {
+              "$ref": "#/components/schemas/TacticCount"
+            },
+            "type": "array",
+            "title": "Tactics"
+          },
+          "tactic_counting_note": {
+            "type": "string",
+            "title": "Tactic Counting Note"
+          },
+          "object_count": {
+            "type": "integer",
+            "title": "Object Count"
+          },
+          "baseline_execution_counts": {
+            "$ref": "#/components/schemas/BaselineCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "severity_group",
+          "tactics",
+          "tactic_counting_note",
+          "object_count",
+          "baseline_execution_counts"
+        ],
+        "title": "DerivedFields"
+      },
+      "Disposition": {
+        "type": "string",
+        "enum": [
+          "true_positive",
+          "false_positive",
+          "benign",
+          "needs_review"
+        ],
+        "title": "Disposition"
+      },
+      "IncidentDerivedFields": {
+        "properties": {
+          "severity_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Group"
+          },
+          "false_positive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Positive"
+          },
+          "member_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Count"
+          },
+          "first_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Activity At"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "unknown_event_time_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Event Time Count"
+          },
+          "unknown_severity_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Severity Count"
+          },
+          "severity_auto": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual_override",
+                  "member_max",
+                  "model",
+                  "initial_policy",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Source"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "tactics": {
+            "items": {
+              "$ref": "#/components/schemas/TacticCount"
+            },
+            "type": "array",
+            "title": "Tactics"
+          },
+          "tactic_counting_note": {
+            "type": "string",
+            "title": "Tactic Counting Note"
+          },
+          "object_count": {
+            "type": "integer",
+            "title": "Object Count"
+          },
+          "baseline_execution_counts": {
+            "$ref": "#/components/schemas/BaselineCounts"
+          },
+          "active_member_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Member Count",
+            "description": "当前事件全部成员中处理状态为 new 或 in_progress 的告警数；未提供为 null。"
+          },
+          "unknown_status_member_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Status Member Count",
+            "description": "当前事件全部成员中处理状态为 unknown 的告警数；未提供为 null。"
+          },
+          "detection_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detection Sources",
+            "description": "全部当前成员的 connector_type（为 null 时取 source_namespace），去重并稳定排序；无成员为 []，未提供为 null。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "severity_group",
+          "tactics",
+          "tactic_counting_note",
+          "object_count",
+          "baseline_execution_counts"
+        ],
+        "title": "IncidentDerivedFields"
+      },
+      "IncidentFacts": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_namespace": {
+            "type": "string",
+            "title": "Source Namespace"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "assignment_state": {
+            "$ref": "#/components/schemas/AssignmentState"
+          },
+          "owner_source_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Source Value"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "priority_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Value"
+          },
+          "priority_state": {
+            "$ref": "#/components/schemas/ScoreState"
+          },
+          "priority_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Source"
+          },
+          "priority_basis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Basis"
+          },
+          "business_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Business Updated At"
+          },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
+          "row_version": {
+            "type": "integer",
+            "title": "Row Version"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectRisk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已保存的当前等级、初值、每轮意见链接及系统优先级；旧记录为null，不由GET补算，意见不等于已生效。"
+          },
+          "source_incident_id": {
+            "type": "string",
+            "title": "Source Incident Id"
+          },
+          "handling_status": {
+            "$ref": "#/components/schemas/WorkStatus"
+          },
+          "severity_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Override Reason"
+          },
+          "severity_override_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Override At"
+          },
+          "severity_override_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Override By"
+          },
+          "resolution_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Note"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "latest_diagnosis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Diagnosis Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source_namespace",
+          "title",
+          "description",
+          "owner_id",
+          "assignment_state",
+          "owner_source_value",
+          "assigned_at",
+          "tags",
+          "priority_value",
+          "priority_state",
+          "priority_source",
+          "priority_basis",
+          "business_updated_at",
+          "reopened_at",
+          "row_version",
+          "source_incident_id",
+          "handling_status",
+          "severity_override",
+          "severity_override_reason",
+          "severity_override_at",
+          "severity_override_by",
+          "resolution_note",
+          "resolved_at",
+          "resolved_by",
+          "created_at",
+          "latest_diagnosis_id"
+        ],
+        "title": "IncidentFacts"
+      },
+      "IncidentSubjectPage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "incidents"
+            ],
+            "title": "Kind"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentSubjectView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          },
+          "overall_stats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Overall Stats"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "filtered_total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Filtered Total",
+            "description": "全部筛选命中数，不受当前页或游标影响；total仍是全租户总数。"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "绑定租户、主体、筛选及排序的下一页游标；null表示末页。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "items",
+          "total",
+          "next_before_id",
+          "overall_stats",
+          "observed_at",
+          "filtered_total",
+          "next_cursor"
+        ],
+        "title": "IncidentSubjectPage"
+      },
+      "IncidentSubjectView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "incidents"
+            ],
+            "title": "Kind"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertFacts"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentFacts"
+              }
+            ],
+            "title": "Facts"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "owner_resolution": {
+            "type": "string",
+            "enum": [
+              "unassigned",
+              "resolved",
+              "unresolved"
+            ],
+            "title": "Owner Resolution"
+          },
+          "derived": {
+            "$ref": "#/components/schemas/IncidentDerivedFields"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage",
+            "description": "最新已发布的分诊评估。attck_mappings 为同一轮已校验映射，无可用映射时为 null。新鲜度及采用资格独立返回。"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "analysis_url": {
+            "type": "string",
+            "title": "Analysis Url"
+          },
+          "section_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Section Urls"
+          },
+          "case_receiving": {
+            "$ref": "#/components/schemas/CaseReceiving"
+          },
+          "business_verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "malicious",
+                  "benign",
+                  "false_positive",
+                  "needs_review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Verdict",
+            "description": "Saved model verdict of facts.latest_diagnosis_id, or null."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "facts",
+          "owner_name",
+          "owner_resolution",
+          "derived",
+          "material",
+          "triage",
+          "feedback",
+          "analysis_url",
+          "section_urls",
+          "case_receiving"
+        ],
+        "title": "IncidentSubjectView"
+      },
+      "RecordError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/RecordErrorDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordError"
+      },
+      "RecordErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "RecordErrorDetail"
+      },
+      "RecordValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "RecordValidationError"
+      },
+      "RiskCurrent": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "member_max",
+              "initial_policy",
+              "manual",
+              "manual_override",
+              "model",
+              "unknown"
+            ],
+            "title": "Source"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "explicit_creation_request",
+              "initial_rule",
+              "legacy_value_preserved",
+              "model_raise",
+              "manual_set",
+              "manual_rule_restore"
+            ],
+            "title": "Reason Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskInitial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opinion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskOpinionLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "level",
+          "source",
+          "updated_at",
+          "actor_id",
+          "reason_code"
+        ],
+        "title": "RiskCurrent"
+      },
+      "RiskDetail": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alert",
+              "incident"
+            ],
+            "title": "Kind"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RiskSummary"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/RiskSummary"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RiskSummary"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/RiskFactor"
+            },
+            "type": "array",
+            "title": "Factors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "subject_id",
+          "current",
+          "selected",
+          "history",
+          "factors"
+        ],
+        "title": "RiskDetail"
+      },
+      "RiskFactor": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "effect": {
+            "type": "string",
+            "title": "Effect"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "role",
+          "effect",
+          "reason",
+          "refs"
+        ],
+        "title": "RiskFactor"
+      },
+      "RiskInitial": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "member_max",
+              "initial_policy"
+            ],
+            "title": "Source"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/RiskMember"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Evaluated At"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "highest_known_member",
+              "source_severity_missing"
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "level",
+          "source",
+          "members",
+          "evaluated_at",
+          "reason_code"
+        ],
+        "title": "RiskInitial"
+      },
+      "RiskMember": {
+        "properties": {
+          "alert_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Alert Id"
+          },
+          "material_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Id"
+          },
+          "material_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Revision"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "alert_id",
+          "material_id",
+          "material_revision",
+          "severity"
+        ],
+        "title": "RiskMember"
+      },
+      "RiskOpinionLink": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "artifact_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Artifact Id"
+          },
+          "application_artifact_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Application Artifact Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "processed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Processed At"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "raised",
+              "lower_not_applied",
+              "unchanged",
+              "execution_unconfirmed",
+              "opinion_missing_or_invalid",
+              "manual_revision_changed",
+              "frozen_scope_changed",
+              "local_scope_only",
+              "scope_unavailable",
+              "input_changed",
+              "newer_round_exists"
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run_id",
+          "artifact_id",
+          "application_artifact_id",
+          "started_at",
+          "processed_at",
+          "level",
+          "reason_code"
+        ],
+        "title": "RiskOpinionLink"
+      },
+      "RiskPage": {
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncidentSubjectPage"
+              },
+              {
+                "$ref": "#/components/schemas/SubjectPage"
+              }
+            ],
+            "title": "Page"
+          },
+          "levels": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RiskSummary"
+            },
+            "type": "object",
+            "title": "Levels"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "levels"
+        ],
+        "title": "RiskPage"
+      },
+      "RiskPolicy": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "socai2.subject-risk-policy.v1",
+            "title": "Schema Version"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Version"
+          },
+          "unknown_initial_severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "priority_by_severity": {
+            "$ref": "#/components/schemas/RiskPriorityMap"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "version",
+          "unknown_initial_severity",
+          "priority_by_severity"
+        ],
+        "title": "RiskPolicy"
+      },
+      "RiskPriorityMap": {
+        "properties": {
+          "info": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Info"
+          },
+          "low": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Low"
+          },
+          "medium": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Medium"
+          },
+          "high": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "High"
+          },
+          "critical": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Critical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "info",
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "RiskPriorityMap"
+      },
+      "RiskPriorityOverride": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Value"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "source",
+          "reason",
+          "actor_id",
+          "updated_at"
+        ],
+        "title": "RiskPriorityOverride"
+      },
+      "RiskSummary": {
+        "properties": {
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Gaps"
+          },
+          "assessed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessed At"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "level",
+          "rule_id",
+          "gaps",
+          "assessed_at",
+          "valid_until"
+        ],
+        "title": "RiskSummary"
+      },
+      "RiskSystemPriority": {
+        "properties": {
+          "value": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Value"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Computed At"
+          },
+          "mapping_version": {
+            "type": "string",
+            "title": "Mapping Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "severity",
+          "computed_at",
+          "mapping_version"
+        ],
+        "title": "RiskSystemPriority"
+      },
+      "ScoreState": {
+        "type": "string",
+        "enum": [
+          "not_provided",
+          "not_computed",
+          "disabled",
+          "failed",
+          "available",
+          "legacy_unverified"
+        ],
+        "title": "ScoreState"
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "info",
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "Severity"
+      },
+      "SubjectPage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "incidents"
+            ],
+            "title": "Kind"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          },
+          "overall_stats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Overall Stats"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "filtered_total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Filtered Total",
+            "description": "全部筛选命中数，不受当前页或游标影响；total仍是全租户总数。"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "绑定租户、主体、筛选及排序的下一页游标；null表示末页。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "items",
+          "total",
+          "next_before_id",
+          "overall_stats",
+          "observed_at",
+          "filtered_total",
+          "next_cursor"
+        ],
+        "title": "SubjectPage"
+      },
+      "SubjectRisk": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "socai2.subject-risk.v1",
+            "title": "Schema Version"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RiskPolicy"
+          },
+          "initial": {
+            "$ref": "#/components/schemas/RiskInitial"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RiskCurrent"
+          },
+          "system_priority": {
+            "$ref": "#/components/schemas/RiskSystemPriority"
+          },
+          "manual_severity_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Manual Severity Revision"
+          },
+          "latest_opinion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskOpinionLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskPriorityOverride"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "policy",
+          "initial",
+          "current",
+          "system_priority",
+          "manual_severity_revision"
+        ],
+        "title": "SubjectRisk"
+      },
+      "SubjectView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "incidents"
+            ],
+            "title": "Kind"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertFacts"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentFacts"
+              }
+            ],
+            "title": "Facts"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "owner_resolution": {
+            "type": "string",
+            "enum": [
+              "unassigned",
+              "resolved",
+              "unresolved"
+            ],
+            "title": "Owner Resolution"
+          },
+          "derived": {
+            "$ref": "#/components/schemas/DerivedFields"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage",
+            "description": "最新已发布的分诊评估。attck_mappings 为同一轮已校验映射，无可用映射时为 null。新鲜度及采用资格独立返回。"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "analysis_url": {
+            "type": "string",
+            "title": "Analysis Url"
+          },
+          "section_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Section Urls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "facts",
+          "owner_name",
+          "owner_resolution",
+          "derived",
+          "material",
+          "triage",
+          "feedback",
+          "analysis_url",
+          "section_urls"
+        ],
+        "title": "SubjectView"
+      },
+      "TacticCount": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "alert_count": {
+            "type": "integer",
+            "title": "Alert Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "alert_count"
+        ],
+        "title": "TacticCount"
+      },
+      "TimeSource": {
+        "type": "string",
+        "enum": [
+          "source",
+          "derived_source",
+          "unknown"
+        ],
+        "title": "TimeSource"
+      },
+      "WorkStatus": {
+        "type": "string",
+        "enum": [
+          "new",
+          "in_progress",
+          "resolved",
+          "unknown"
+        ],
+        "title": "WorkStatus"
+      }
+    }
+  }
+}

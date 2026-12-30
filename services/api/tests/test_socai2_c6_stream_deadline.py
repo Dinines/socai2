@@ -125,3 +125,70 @@ async def test_incomplete_stream_keeps_prefix_and_unknown_usage_without_resend(t
     assert outcome.error_code == "call_timeout" and outcome.outcome == "unknown" and not outcome.retryable
     assert posts == ["POST"] and stream.response_received and stream.text == "a"
     assert stream.finish is None and stream.usage is None and model.usage(stream.result())["total_tokens"] is None
+
+
+@pytest.mark.asyncio
+async def test_standard_case_layout_stall_is_unknown_and_preserves_observations(tmp_path, monkeypatch):
+    import json
+    import tomllib
+
+    from app.socai2.baseline_reasoning import reasoning_body
+
+    values = tomllib.loads(TEMPLATE.read_text())["model"]
+    values.pop("incident_max_structure_whitespace", None)
+    values["schema_profile"] = "standard"
+    options = tomllib.loads((TEMPLATE.parent / "case-siliconflow.example.toml").read_text())["model"]
+    configured = runtime_policy.ModelPolicy.parse({**values, **options})
+    posts = []
+    prefix = '{"items":[' + " " * (configured.case_stream_max_structure_whitespace + 1)
+
+    def dispatch(request):
+        posts.append(json.loads(request.content))
+        data = {"choices": [{"index": 0, "delta": {"content": prefix}}], "usage": {"total_tokens": 19}}
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text="data: " + json.dumps(data) + "\n\n")
+
+    settings = SimpleNamespace(model=configured, c6_stream_timeout_seconds=600)
+    gateway, sample = setup(monkeypatch, settings, dispatch)
+
+    def prepare(stage):
+        return reasoning_body(gateway, stage, sample["messages"], {"json_schema": {"schema": {}}}, stream=stage == "C6")
+
+    assert prepare("Deep")["temperature"] == 0
+    assert prepare("C3")["temperature"] == configured.case_json_temperature
+    assert "frequency_penalty" not in prepare("C3")
+    assert "frequency_penalty" not in prepare("Deep")
+    assert "frequency_penalty" not in reasoning_body(gateway, "C6", sample["messages"], {})
+    body = prepare("C6")
+    assert body["frequency_penalty"] == configured.c6_stream_frequency_penalty
+    stream = CaseChatStream(configured.case_stream_max_structure_whitespace)
+    with pytest.raises(model.ModelCallError) as failure:
+        await gateway.complete_c6_stream(body, 60, stream)
+    outcome = classify_failure(failure.value, stage="execute")
+    assert outcome.outcome == "unknown" and not outcome.retryable
+    assert failure.value.details["exception_type"] == "CaseStreamLayoutStall"
+    assert posts == [body] and posts[0]["temperature"] == configured.case_json_temperature
+    assert stream.text == prefix and stream.usage["total_tokens"] == 19
+    settings.model = runtime_policy.ModelPolicy.parse(values)
+    assert "frequency_penalty" not in prepare("C6")
+    assert prepare("C6")["temperature"] == 0 and settings.model.case_stream_max_structure_whitespace is None
+
+
+@pytest.mark.parametrize("key,value", [
+    ("case_json_temperature", True), ("case_json_temperature", -0.1),
+    ("case_json_temperature", float("nan")), ("case_json_temperature", 1.2),
+    ("case_stream_max_structure_whitespace", 0), ("case_stream_max_structure_whitespace", 1.5),
+    ("case_stream_max_structure_whitespace", False),
+    ("c6_stream_single_sentence", 1), ("c6_stream_single_sentence", "false"),
+    ("c6_stream_frequency_penalty", True), ("c6_stream_frequency_penalty", 0),
+    ("c6_stream_frequency_penalty", 2.1), ("c6_stream_frequency_penalty", float("nan")),
+])
+def test_invalid_case_sampling_is_rejected(key, value):
+    import tomllib
+
+    data = tomllib.loads(TEMPLATE.read_text())["model"]
+    with pytest.raises(ValueError, match="case_sampling_requires_standard"):
+        runtime_policy.ModelPolicy.parse({**data, key: value})
+    data.pop("incident_max_structure_whitespace", None)
+    with pytest.raises(ValueError, match="model_policy_(case_|c6_stream_penalty|c6_stream_sentence)"):
+        runtime_policy.ModelPolicy.parse({**data, "schema_profile": "standard", key: value})

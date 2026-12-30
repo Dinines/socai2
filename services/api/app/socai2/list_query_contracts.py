@@ -60,6 +60,16 @@ class SubjectListQuery(DatedQuery):
 class AlertListQuery(SubjectListQuery):
     handling_status: AlertStatus | None = None
     sort_by: AlertSort | None = None
+    source: str | None = Field(default=None, max_length=512)
+    asset: str | None = Field(default=None, max_length=512)
+    event_type: str | None = Field(default=None, max_length=512)
+
+    @field_validator("source", "asset", "event_type")
+    @classmethod
+    def normalize_filter(cls, value):
+        if value is not None and "\x00" in value:
+            raise ValueError("invalid_alert_filter")
+        return cls.normalize_search(value)
 
 
 class AlertExportQuery(AlertListQuery):

@@ -1,11 +1,21 @@
 """Versioned human feedback on existing tasks/task_revisions; Case -> Task locks."""
 from uuid import UUID, uuid4, uuid5
 
-from app.models import socai2 as m
 from sqlalchemy import func, insert, null, select, update
 
+from app.models import socai2 as m
+
 from .baseline_context import reference
-from .baseline_store import ACT, TGT, A, C, StoreError, digest
+from .baseline_store import (
+    ACT,
+    TGT,
+    A,
+    C,
+    StoreError,
+    digest,
+    is_case_closed,
+    require_open_case,
+)
 from .case_contracts import project
 from .case_service import USERS, CaseService
 from .human_task_contracts import (
@@ -52,7 +62,7 @@ async def _question_sources(store, case_id, ids):
     return sources
 
 
-async def _question_source(store, case_id, case, request, actor, old_task, old):
+async def _question_source(store, case_id, request, actor, old_task, old):
     if old_task:
         tid = old_task["id"]
         source = (await _question_sources(store, case_id, [tid])).get(tid)
@@ -61,8 +71,6 @@ async def _question_source(store, case_id, case, request, actor, old_task, old):
     elif request.origin_question_id is None:
         return None
     else:
-        if case["handling_status"] == "resolved":
-            raise StoreError("resolved_case_memory_read_only")
         question = _question(await read_memory(store, case_id), request.origin_question_id)
         if question.version != request.expected_question_version:
             raise StoreError("memory_version_conflict")
@@ -139,13 +147,22 @@ class HumanTaskService(CaseService):
                 if prior["request_hash"] != intent:
                     raise StoreError("operation_key_conflict")
                 return TaskMutation.model_validate(prior["outcome"])
+            if creating:
+                if request.origin_question_id is not None and is_case_closed(case):
+                    raise StoreError("resolved_case_memory_read_only")
+                require_open_case(case)
             if case["scope_revision"] != request.expected_scope_revision:
                 raise StoreError("case_scope_revision_conflict")
             old_task = None if creating else await self.task(store, case_id, tid, lock=True)
             old = None if creating else await self.revision(store, case_id, tid, old_task["current_revision_id"])
+            if old and (
+                old["state"] not in ("not_started", "in_progress")
+                or (old["state"] == "in_progress" and request.state == "not_started")
+            ):
+                require_open_case(case)
             if old_task and old_task["row_version"] != request.expected_row_version:
                 raise StoreError("task_row_version_conflict")
-            source = await _question_source(store, case_id, case, request, actor, old_task, old)
+            source = await _question_source(store, case_id, request, actor, old_task, old)
             if request.assignee_id is not None and not await store.one(select(USERS.c.id).where(
                     USERS.c.id == request.assignee_id, USERS.c.tenant_id == tenant_id)):
                 raise StoreError("task_assignee_not_in_tenant", 422)
@@ -193,8 +210,9 @@ class HumanTaskService(CaseService):
                 if old_task:
                     await store.db.execute(update(T).where(*store.where(T, T.c.id == tid)).values(
                         current_revision_id=revision_id, updated_at=now, row_version=T.c.row_version+1))
-                await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
-                    business_updated_at=now, row_version=C.c.row_version+1))
+                if not is_case_closed(case):
+                    await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
+                        business_updated_at=now))
                 out = TaskMutation(task=task_view(await self.task(store, case_id, tid),
                     await self.revision(store, case_id, tid, revision_id), source), changed=True)
             target = {"revision_id": str(out.task.current_revision_id), "state": out.task.current.state, "changed": out.changed}

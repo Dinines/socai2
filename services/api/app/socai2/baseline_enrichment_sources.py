@@ -35,8 +35,11 @@ def selectors(context, source):
             typ, value = obj["object_type"], obj["normalized_value"]
             ioc_type = typ
             if typ == "hash":
-                ioc_type = obj.get("attributes", {}).get("algorithm")
-                ioc_type = ioc_type.lower().replace("-", "") if isinstance(ioc_type, str) else None
+                from .exploration_matching import matching_value
+                value, algorithm, reason = matching_value(obj)
+                if reason:
+                    continue
+                ioc_type = algorithm.lower()
             eligible = (source == "history" or
                 source in {"ueba", "graph"} and typ == "user" and bool(obj["namespace"]) or
                 source == "assets" and typ in {"host", "ip"} or
@@ -116,7 +119,9 @@ SELECT jsonb_build_object('object_key',k.object_key,'namespace',k.namespace,
  'record',jsonb_build_object('id',a.id,'name',a.name,'fqdn',a.fqdn,
  'asset_type',a.asset_type,'ip_addresses',a.ip_addresses,'criticality',a.criticality,
  'tags',a.tags,'owner_email',a.owner_email,'os',a.os,'os_version',a.os_version,
- 'first_seen',a.first_seen,'last_seen',a.last_seen,'updated_at',a.updated_at)) AS row
+ 'first_seen',a.first_seen,'last_seen',a.last_seen,'updated_at',a.updated_at,
+ 'source',a.metadata->>'source','external_id',a.metadata->>'external_id','version',a.metadata->>'version',
+ 'valid_from',a.metadata->>'valid_from','valid_to',a.metadata->>'valid_to')) AS row
 FROM keys k JOIN public.assets a ON a.tenant_id=:tenant AND (
  (k.object_type='host' AND (lower(a.name)=lower(k.value) OR lower(a.fqdn)=lower(k.value)))
  OR (k.object_type='ip' AND k.value=ANY(a.ip_addresses)))
@@ -130,13 +135,19 @@ SELECT DISTINCT jsonb_build_object('object_key',k.object_key,'namespace',k.names
  'triage',to_jsonb(t),'feedback',to_jsonb(f))) AS row
 FROM keys k JOIN socai2.alert_objects o ON o.tenant_id=:tenant
  AND o.object_key=k.object_key AND o.namespace=k.namespace
- AND o.object_type=k.object_type AND o.normalized_value=k.value
+ AND o.object_type=k.object_type
+ AND CASE WHEN o.object_type='hash' THEN
+       k.ioc_type IN ('md5','sha1','sha256','sha512')
+       AND lower(replace(replace(o.attributes->>'algorithm','-',''),'_',''))=k.ioc_type
+       AND lower(o.normalized_value)=k.value AND lower(o.raw_value)=k.value
+       AND length(btrim(o.source_path))>0
+     ELSE o.normalized_value=k.value END
 JOIN socai2.alerts a ON a.tenant_id=o.tenant_id AND a.id=o.alert_id
  AND a.latest_material_id=o.material_id
 LEFT JOIN socai2.alert_assessments t ON t.tenant_id=a.tenant_id AND t.alert_id=a.id
- AND t.id=a.latest_triage_id AND t.kind='triage'
+ AND t.assessed_at<=CAST(:as_of AS timestamptz) AND t.id=a.latest_triage_id AND t.kind='triage' AND t.input_material_id=a.latest_material_id
 LEFT JOIN socai2.alert_assessments f ON f.tenant_id=a.tenant_id AND f.alert_id=a.id
- AND f.id=a.latest_feedback_id AND f.kind='human_feedback'
+ AND f.assessed_at<=CAST(:as_of AS timestamptz) AND f.id=a.latest_feedback_id AND f.kind='human_feedback' AND f.input_material_id=a.latest_material_id
 WHERE a.event_time>=CAST(:window_start AS timestamptz) AND a.event_time<=CAST(:window_end AS timestamptz)
  AND NOT (a.id=ANY(CAST(:exclude AS uuid[])))
 ORDER BY row LIMIT :fetch_limit
@@ -177,11 +188,17 @@ async def query(service, tenant_id, source, args):
         if configured():
             from .knowledge_source import query as knowledge_query
             return await knowledge_query(service, tenant_id, args)
+    return await query_postgres(service, tenant_id, source, args)
+
+
+async def query_postgres(service, tenant_id, source, args):
+    """Run a configured SQL channel without routing it through a vector adapter."""
     async with service.transaction(tenant_id, readonly=True) as store:
         observed = await store.now()
         params = {"tenant": tenant_id, "keys": json.dumps(args["parameters"]["selectors"]),
             "fetch_limit": args["limit"] + 1, "observed_at": observed,
             "exclude": args["scope"]["alert_ids"],
+            "as_of": datetime.fromisoformat(args["parameters"]["as_of"]) if "as_of" in args["parameters"] else observed,
             "window_start": datetime.fromisoformat(args["scope"]["window_start"]) if args["scope"]["window_start"] else None,
             "window_end": datetime.fromisoformat(args["scope"]["window_end"]) if args["scope"]["window_end"] else None}
         if source == "knowledge":

@@ -1,0 +1,856 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "核对所见材料和人工反馈的告警判定",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/socai2/alerts/feedback-reviews": {
+      "post": {
+        "tags": [
+          "socai2-page-fields",
+          "socai2-subject-management"
+        ],
+        "summary": "按所见材料和上次人工反馈提交告警判定",
+        "description": "整批核对后保存。仅改派或分诊晚到不阻止提交。同键同请求重放原回执。",
+        "operationId": "feedback_reviews_api_v1_socai2_alerts_feedback_reviews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertFeedbackReviewBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFeedbackReviewReceipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "所选告警不存在"
+          },
+          "409": {
+            "description": "所见材料、原人工反馈或操作键冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertFeedbackReviewError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AlertFacts": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_namespace": {
+            "type": "string",
+            "title": "Source Namespace"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "assignment_state": {
+            "$ref": "#/components/schemas/AssignmentState"
+          },
+          "owner_source_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Source Value"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "priority_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Value"
+          },
+          "priority_state": {
+            "$ref": "#/components/schemas/ScoreState"
+          },
+          "priority_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Source"
+          },
+          "priority_basis": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Basis"
+          },
+          "business_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Business Updated At"
+          },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
+          "row_version": {
+            "type": "integer",
+            "title": "Row Version"
+          },
+          "source_alert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Alert Id"
+          },
+          "vendor_alert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Alert Id"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "connector_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Type"
+          },
+          "original_vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Vendor"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Raw"
+          },
+          "event_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Time"
+          },
+          "event_time_source": {
+            "$ref": "#/components/schemas/TimeSource"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "ingested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ingested At"
+          },
+          "source_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Source Updated At"
+          },
+          "handling_status": {
+            "$ref": "#/components/schemas/AlertStatus"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Disposition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By"
+          },
+          "latest_material_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Material Id"
+          },
+          "latest_triage_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Triage Id"
+          },
+          "latest_feedback_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Feedback Id"
+          },
+          "latest_explanation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Explanation Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source_namespace",
+          "title",
+          "description",
+          "owner_id",
+          "assignment_state",
+          "owner_source_value",
+          "assigned_at",
+          "tags",
+          "priority_value",
+          "priority_state",
+          "priority_source",
+          "priority_basis",
+          "business_updated_at",
+          "reopened_at",
+          "row_version",
+          "source_alert_id",
+          "vendor_alert_id",
+          "connector_id",
+          "connector_type",
+          "original_vendor",
+          "category",
+          "severity",
+          "severity_raw",
+          "event_time",
+          "event_time_source",
+          "first_seen_at",
+          "last_seen_at",
+          "ingested_at",
+          "source_updated_at",
+          "handling_status",
+          "disposition",
+          "closed_at",
+          "closed_by",
+          "latest_material_id",
+          "latest_triage_id",
+          "latest_feedback_id",
+          "latest_explanation_id"
+        ],
+        "title": "AlertFacts"
+      },
+      "AlertFeedbackDifference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "material_changed": {
+            "type": "boolean",
+            "title": "Material Changed"
+          },
+          "feedback_changed": {
+            "type": "boolean",
+            "title": "Feedback Changed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "material_changed",
+          "feedback_changed"
+        ],
+        "title": "AlertFeedbackDifference"
+      },
+      "AlertFeedbackReviewBatch": {
+        "properties": {
+          "operation_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Operation Key",
+            "description": "本次明确操作的幂等键；同内容重试沿用，不同意图换键。"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SelectedFeedbackReview"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Items",
+            "description": "逐警核对所见材料与人工反馈。单条传一项，禁止重复，任一冲突整批拒绝。"
+          },
+          "feedback": {
+            "$ref": "#/components/schemas/FeedbackFields",
+            "description": "应用于全部明确选中告警的人工判定及理由。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_key",
+          "items",
+          "feedback"
+        ],
+        "title": "AlertFeedbackReviewBatch"
+      },
+      "AlertFeedbackReviewError": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "alert_material_version_conflict",
+              "alert_feedback_version_conflict",
+              "operation_key_conflict"
+            ],
+            "title": "Detail"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFeedbackDifference"
+            },
+            "type": "array",
+            "title": "Conflicts",
+            "description": "发生指针变化的告警及差异。操作键冲突不返回此项。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AlertFeedbackReviewError"
+      },
+      "AlertFeedbackReviewReceipt": {
+        "properties": {
+          "operation_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Operation Key",
+            "description": "本次明确操作的幂等键；同内容重试沿用，不同意图换键。"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFeedbackReviewResult"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "按告警 UUID 排序的逐项保存结果及判断引用。"
+          },
+          "changed_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Changed Count",
+            "description": "本批changed=true的对象数；不是任务或模型执行数。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_key",
+          "items",
+          "changed_count"
+        ],
+        "title": "AlertFeedbackReviewReceipt"
+      },
+      "AlertFeedbackReviewResult": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "alerts",
+            "title": "Kind"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/AlertFacts",
+            "description": "保存后的告警快照，重放时保持初次提交结果。"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed",
+            "description": "本次是否产生主体变化；新增人工反馈为true。"
+          },
+          "feedback_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Feedback Id",
+            "description": "本次新建的人工反馈 ID。"
+          },
+          "activity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Activity Id",
+            "description": "本次活动ID；在该主体records/activities中读取。"
+          },
+          "expected_row_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Row Version",
+            "description": "提交时所见行版，允许与锁定时的实际行版不同。"
+          },
+          "input_material_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Material Id",
+            "description": "本次反馈实际绑定的所见材料 ID，无材料时为 null。"
+          },
+          "previous_feedback_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Feedback Id",
+            "description": "所见并经核对的原人工反馈 ID，可为空。"
+          },
+          "previous_triage_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Triage Id",
+            "description": "锁定时的分诊指针，可为空，不代表已采用该分诊。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "facts",
+          "changed",
+          "feedback_id",
+          "activity_id",
+          "expected_row_version",
+          "input_material_id",
+          "previous_feedback_id",
+          "previous_triage_id"
+        ],
+        "title": "AlertFeedbackReviewResult"
+      },
+      "AlertStatus": {
+        "type": "string",
+        "enum": [
+          "new",
+          "in_progress",
+          "completed",
+          "unknown"
+        ],
+        "title": "AlertStatus"
+      },
+      "AssignmentState": {
+        "type": "string",
+        "enum": [
+          "unassigned",
+          "assigned",
+          "unresolved"
+        ],
+        "title": "AssignmentState"
+      },
+      "Disposition": {
+        "type": "string",
+        "enum": [
+          "true_positive",
+          "false_positive",
+          "benign",
+          "needs_review"
+        ],
+        "title": "Disposition"
+      },
+      "FeedbackFields": {
+        "properties": {
+          "disposition": {
+            "$ref": "#/components/schemas/Disposition",
+            "description": "人工判定；false_positive/benign关闭，已关闭改true_positive/needs_review恢复处理中。"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Reason",
+            "description": "人工判断的理由；原文保存，不替换模型分诊。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "disposition",
+          "reason"
+        ],
+        "title": "FeedbackFields"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ScoreState": {
+        "type": "string",
+        "enum": [
+          "not_provided",
+          "not_computed",
+          "disabled",
+          "failed",
+          "available",
+          "legacy_unverified"
+        ],
+        "title": "ScoreState"
+      },
+      "SelectedFeedbackReview": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "用户明确选中的告警或事件ID。"
+          },
+          "expected_row_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Row Version",
+            "description": "兼容保留的告警行版本；旧版本不拒绝，按最新行应用本次明确修改。"
+          },
+          "expected_material_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Material Id",
+            "description": "所见 facts.latest_material_id，无材料时显式传 null。"
+          },
+          "expected_feedback_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Feedback Id",
+            "description": "所见 facts.latest_feedback_id，无人工反馈时显式传 null。"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "expected_row_version",
+          "expected_material_id",
+          "expected_feedback_id"
+        ],
+        "title": "SelectedFeedbackReview"
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "info",
+          "low",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "Severity"
+      },
+      "TimeSource": {
+        "type": "string",
+        "enum": [
+          "source",
+          "derived_source",
+          "unknown"
+        ],
+        "title": "TimeSource"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

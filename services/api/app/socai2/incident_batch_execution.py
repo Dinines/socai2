@@ -47,6 +47,8 @@ def _request(gateway, body, prepared, measurement, plan_id, index, synthesis):
     }
     if synthesis:
         request["batch"]["review"] = prepared["batch_review"]
+        if prepared.get("knowledge_map"):
+            request["knowledge_map"] = prepared["knowledge_map"]
         data = prepared["data"]
         request.update(incident_boundary=prepared["boundary"],
             business_verdict_version=prepared["business_verdict_version"],
@@ -99,6 +101,15 @@ async def _execute(executor, tenant, rid, stage, prepared, plan, plan_id):
     for index in range(1, len(parts) + 2):
         synthesis = index > len(parts)
         if synthesis:
+            plans = prepared.get("knowledge_plans", ())
+            if prepared.get("knowledge_map"):
+                from . import incident_model_boundary, knowledge_context
+
+                async with executor.service.transaction(tenant) as store:
+                    run, _ = await executor.locked(store, rid)
+                    if await executor.refresh_knowledge(store, run, stage, plans):
+                        incident_model_boundary.bind_knowledge(prepared, [
+                            item for entry in plans for item in knowledge_context.selected(entry)])
             item = prepare_synthesis(prepared, plan["context"], checked)
             body = request_body(executor.gateway, item, synthesis=True)
             review = item["prepared"]["batch_review"]
@@ -130,10 +141,15 @@ async def _execute(executor, tenant, rid, stage, prepared, plan, plan_id):
             name = "incident_batch_synthesis" if synthesis else "incident_batch_part"
             step = await executor.step(store, run, "model", stage, name=name)
             request_id = await executor.save(store, run, step, "model_request", request)
+            mapping = request.get("knowledge_map", {})
+            if mapping:
+                from .knowledge_ledger import record_use
+                for alias in mapping:
+                    await record_use(store, run, stage, request_id, alias, "selected")
             await store.db.execute(update(S).where(*store.where(S, S.c.id == step, S.c.run_id == rid)).values(
                 input_artifact_id=request_id, provider=executor.gateway.provider))
         # Commit the original request first. Metering and the gateway never run under a subject lock.
-        reply = await executor.call(tenant, rid, stage, step, request_id, body, index, deadline)
+        reply = await executor.call(tenant, rid, stage, step, request_id, body, index, deadline, mapping)
         if reply is None:
             return
         if not synthesis:
@@ -215,7 +231,7 @@ def _verify_member_review(plan, parts, request, response, original_id):
     if (review["part_digests"] != checked or rows != review["rows"]
             or any(sources[old] != request["source_map"][new] for old, new in mapping.items())):
         raise invalid
-    prepared = {"batch_review": review, "member_aliases": request["batch"]["member_aliases"],
+    prepared = {"knowledge_map": request.get("knowledge_map"), "batch_review": review, "member_aliases": request["batch"]["member_aliases"],
         "source_map": request["source_map"], "business_verdict_version": request["business_verdict_version"],
         "severity_opinion_version": request["severity_opinion_version"],
         "data": {"members": request["member_coverage"], "omissions": request["input_omissions"]}}

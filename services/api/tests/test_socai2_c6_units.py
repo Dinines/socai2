@@ -132,7 +132,14 @@ def test_partial_scope_never_qualifies(mother, change):
     assert not received["use"]["adoption_eligible"]
     result = publish(mother, received)
     assert result.validation_state == "rejected" and result.terminal_state == "failed"
-    assert result.conclusion == raw["conclusion"]["text"]
+    if change == "partial-core":
+        # The narrowed scope still cites an excluded member. Keep the wire
+        # original, never publish it as the rejected report's conclusion.
+        assert result.conclusion is None and result.conclusion_state == "unavailable"
+        assert any(u["path"] == "$.conclusion" and u["reason_code"] in {
+            "source_member_mismatch", "c6_statement_scope_invalid"} for u in received["invalid_units"])
+    else:
+        assert result.conclusion == raw["conclusion"]["text"]
     if change in {"missing-member", "unknown-member"}:
         missing = [m for m in result.members if m.assessment_state == "not_analyzed"]
         assert len(missing) == 1 and missing[0].assessment is None and not missing[0].conclusion_covered

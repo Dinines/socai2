@@ -310,6 +310,25 @@ def markdown(report):
     else:
         lines += ["", "比较范围变化：", "新增成员：" + esc(", ".join(report["comparison"]["added_alert_ids"]) or "无"),
             "移出成员：" + esc(", ".join(report["comparison"]["removed_alert_ids"]) or "无")]
+    if chain := report.get("attack_chain"):
+        lines += ["", "## 攻击链路", "",
+                  f"原版记录 {chain['observations']} 项活动、{chain['signals']} 条告警线索。"]
+        kinds = {"authentication": "认证", "network": "网络", "process": "进程", "activity": "其他"}
+        sources = {"alert_material": "告警材料", "query_row": "调查查询记录"}
+        for row in chain.get("highlights", []):
+            basis = "、".join(sources[key] for key in row["sources"])
+            lines.append(f"- 第 {row['ordinal']} 项 · {esc(row['at'])} · {kinds[row['kind']]}活动"
+                         f"（{basis}，{row['evidence_count']} 条依据）")
+        if chain.get("undated_or_conflicting"):
+            lines.append(f"另有 {chain['undated_or_conflicting']} 项时间不明或字段冲突，未列入时间摘要。")
+        counts = chain.get("relation_counts", {})
+        connections = "、".join(f"{title} {counts[key]} 项" for key, title in
+                               (("same_session", "同一会话"), ("parent_process", "父子进程")) if counts.get(key))
+        if chain["candidates"]:
+            lines.append("待核实的联系有" + (connections or f"{chain['candidates']} 项") + "。")
+        else:
+            lines.append("本轮缺少可核实的跨记录联系。")
+        lines += ["仅凭这些记录无法确认攻击入口、传播路径和影响范围。", "链路原版 " + esc(chain["version_id"])]
     lines += ["", "## 成员覆盖", ""]
     for member in data["members"]:
         lines += ["- " + esc(member["alert_id"]) + "：" + esc(member["assessment_state"]) +

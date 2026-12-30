@@ -15,6 +15,7 @@ from .baseline_model_view import blocked
 from .baseline_store import StoreError
 from .citation_quality import issue, new_review, record_references
 from .closed_json_units import read_units
+from .evidence_qualification import claim_error, claim_members, validate_claim
 from .runtime_policy import DIRECT_SYNTHESIS
 from .stage_delivery import Unit
 from .stage_result_contracts import IncidentOutput
@@ -115,7 +116,7 @@ def references(ids, sources, quality, path, owned=None, *, required=True):
     if owned is not None and (actual != set(owned) or any(not sources[s].get("alert_ids") for s in known)):
         issue(quality, "source_scope_diagnostic", path, declared_members=owned,
               resolved_members={s: sources[s].get("alert_ids", []) for s in known})
-    return [{"source_id": sid, "alert_ids": sources[sid].get("alert_ids", []), "ref": sources[sid]["ref"]}
+    return [{"source_id": sid, "alert_ids": claim_members(sources[sid]), "ref": sources[sid]["ref"]}
             for sid in known]
 
 
@@ -159,6 +160,8 @@ def _direct_unit(unit, members, prepared, quality, by_alias):
             raise StoreError("incident_member_not_read", 422)
         ids = [*value["source_ids"], *unit["value"].get("counterevidence_ids", [])]
         refs = references(ids, sources, quality, path, [owner])
+        validate_claim(ids, sources, [owner])
+        validate_claim(value["source_ids"], sources, [owner], direct=value["state"] == "summarized")
         checks = Checks(citation_review=quality)
         checks.prose(value["assessment"], path + ".assessment", ids, sources,
                      prepared["data"], "incident_answer", owned=[owner])
@@ -186,6 +189,8 @@ def _direct_rejection(exc, metrics, parsed, finish_reason):
 
 def receive(stage, content, prepared, original_artifact_id, *, finish_reason="stop", original_content_path=CONTENT_PATH):
     selected = selection(stage)
+    if prepared.get("knowledge_map"):
+        selected["fields"] = (*selected["fields"], ("knowledge_ids",))
     batch_review = prepared.get("batch_review") if stage == "I" else None
     direct, by_alias, metrics, referenced = None, {}, {}, {}
     if batch_review and batch_review.get("synthesis_protocol") == DIRECT_SYNTHESIS:
@@ -204,6 +209,8 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                 raise ScopeError("synthesis_protocol_invalid")
             body = decode_answer(content)
             parsed = True
+            if prepared.get("knowledge_map"):
+                body.pop("knowledge_ids", None)
             direct = resolve_member_scopes(body, batch_review, prepared["source_map"])
             if "synthesis_prompt_version" in batch_review:
                 from .incident_synthesis_refs import reference_units
@@ -245,9 +252,16 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
     array_indices = {}
     limits = {"recommendations": 5, "findings": 8, "open_questions": 10}
     counts = Counter()
+    ineligible = set()
     for unit in scanned["units"]:
         path, raw = unit["path"], unit["value"]
         key, before = key_of(path), len(quality["issues"])
+        if key == "knowledge_ids" and prepared.get("knowledge_map"):
+            if (not isinstance(raw, list)
+                    or any(not isinstance(alias, str) or alias not in prepared["knowledge_map"] for alias in raw)
+                    or len(raw) != len(set(raw))):
+                invalid.append({"path": path, "reason_code": "knowledge_reference_invalid"})
+            continue
         if stage == "A" and key == alert_attck.FIELD:
             continue
         if template and key in {"members", "member_texts"} and not expanded:
@@ -273,8 +287,14 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                     checked, content, prepared, original_artifact_id, original_content_path)
                 if path in referenced:
                     record["value"] = unit["value"]
+                reason = severity_opinion.raise_rejection(record, sources=sources, chosen=value["source_refs"])
+                if reason:
+                    ineligible.add(path)
+                    issue(review, reason, path, action="exclude_dependent_claim")
+                    record["quality_issues"] = review["issues"]
+                else:
+                    analysis[key] = value
                 retained.append(record)
-                analysis[key] = value
                 for field in ("issues", "references", "processing"):
                     quality[field].extend(review[field])
                 continue
@@ -317,6 +337,17 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                                     declared, resolved, quality["issues"][before:]))
             if key == "member_texts":
                 continue
+            checks.finish()
+            if ids is not None:
+                direct_claim = (key == "members" and value["state"] == "summarized"
+                                or key == "findings" and value["state"] == "inferred")
+                optional = key == "open_questions" or (key == "members" and value["state"] == "not_reviewed")
+                validate_claim(ids, sources, owned, required=not optional)
+                if direct_claim:
+                    # Batch counterevidence is independently bound. Never let
+                    # counterevidence stand in for missing positive support.
+                    support = raw["source_ids"] if key == "findings" and batch_review else ids
+                    validate_claim(support, sources, owned, direct=True)
             if key.startswith("diagnosis."):
                 analysis.setdefault("diagnosis", {})[key.split(".")[1]] = value
             elif key in A_FIELDS:
@@ -341,7 +372,30 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
         expected = set(prepared["member_aliases"])
         if {m["alert_id"] for m in members} != expected:
             missing.append({"path": "$.members", "reason_code": "members_coverage_incomplete"})
+        reviewed = {m["alert_id"] for m in members if m["state"] != "not_reviewed"}
+        unread = {m["alert_id"] for m in members if m["state"] == "not_reviewed"}
+        for i in reversed(range(len(analysis.get("findings", [])))):
+            finding = analysis["findings"][i]
+            if finding["state"] == "inferred" and unread.intersection(finding["alert_ids"]):
+                path = f"$.findings[{array_indices['findings'][i]}]"
+                invalid.append({"path": path, "reason_code": "incident_finding_unreviewed_scope"})
+                analysis["findings"].pop(i)
+                projected["findings"].pop(i)
         diagnosis = analysis.get("diagnosis", {})
+        if set(diagnosis) == set(I_FIELDS):
+            pending = (analysis.get(business_verdict.FIELD) in {None, "needs_review"}
+                       and diagnosis["limitations"] and analysis.get("open_questions")
+                       and all(m["state"] != "summarized" for m in members))
+            reason = claim_error(diagnosis["source_ids"], sources, direct=not pending)
+            if not reason and not pending and {m["alert_id"] for m in members} == expected:
+                used = {a for sid in diagnosis["source_ids"] for a in claim_members(sources[sid])}
+                if not reviewed or not used <= reviewed:
+                    reason = "incident_diagnosis_unreviewed_scope"
+            if reason:
+                invalid.append({"path": "$.diagnosis.source_ids", "reason_code": reason})
+                issue(quality, reason, "$.diagnosis.source_ids", action="exclude_dependent_claim")
+                analysis.pop("diagnosis", None)
+                diagnosis = {}
         if set(diagnosis) == set(I_FIELDS) and {m["alert_id"] for m in members} == expected:
             refs = references(diagnosis["source_ids"], sources, quality, "$.diagnosis.source_ids")
             limits_out = [*diagnosis["limitations"], "incident_diagnosis_not_case_investigation", "structure_scope_sources_checked_not_truth_proven"]
@@ -362,6 +416,21 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
                     for r, index in zip(result.recommendations, array_indices.get("recommendations", []))]})
         except StoreError as exc:
             invalid.append({"path": "$", "reason_code": exc.code})
+    excluded = {unit["path"] for unit in invalid}
+    if result is None:
+        if stage == "A":
+            excluded.update("$." + name for name in A_FIELDS)
+        elif any(path.startswith("$.diagnosis.") for path in excluded):
+            excluded.update("$.diagnosis." + name for name in I_FIELDS)
+            analysis.pop("diagnosis", None)
+        if stage == "A" and invalid:
+            for name in A_FIELDS:
+                analysis.pop(name, None)
+        elif stage == "I" and analysis.get(business_verdict.FIELD) not in {None, "needs_review"}:
+            excluded.add(business_verdict.PATH)
+            analysis.pop(business_verdict.FIELD, None)
+    if stage == "I" and batch_review:
+        retained = [u for u in retained if u["path"] not in excluded]
     complete = not invalid and not any(g["path"] != "$" for g in missing)
     delivery = "complete" if complete and result else "partial" if retained else "none"
     if result is not None and delivery != "complete":
@@ -374,6 +443,7 @@ def receive(stage, content, prepared, original_artifact_id, *, finish_reason="st
         "missing_units": missing, "invalid_units": invalid, "quality": quality, "parse": parse,
         **({"attck_validation": attck_validation} if stage == "A" else {}),
         "delivery": {"state": delivery, "reasons": [] if delivery == "complete" else ["required_units_missing_or_invalid"]},
-        "use": {"material_paths": [u["path"] for u in retained if u["kind"] != "member_texts"], "dispatch_paths": [],
+        "use": {"material_paths": [u["path"] for u in retained if u["kind"] != "member_texts"
+                                     and u["path"] not in excluded | ineligible], "dispatch_paths": [],
             "conclusion_available": result is not None, "adoption_eligible": False, "comparison_eligible": False,
             "reasons": ["case_adoption_and_comparison_not_applicable", *([] if result else ["core_conclusion_or_scope_unavailable"])]}}

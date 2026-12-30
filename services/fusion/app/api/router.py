@@ -12,7 +12,7 @@ from app.security.tenant_scope import (
     require_console_or_service_auth,
     scoped_tenant_or_403,
 )
-from app.services.delivery_recovery import DeliveryHold
+from app.services.delivery_recovery import DeliveryHold, DetectionConflict
 from app.services.dlq_replay import MAX_REPLAY_MESSAGES, ReplayRefused, replay_from_offset
 from app.workers.consumer import FusionWorker
 
@@ -111,6 +111,8 @@ async def process_alert(alert: RawAlert, principal: ScopedPrincipal) -> FusedAle
     scoped_tenant_or_403(principal, alert.tenant_id)
     try:
         return await _worker_ref.process_alert(alert)
+    except DetectionConflict as exc:
+        raise HTTPException(status_code=409, detail="Detection differs from the accepted alert") from exc
     except DeliveryHold as exc:
         raise HTTPException(status_code=503, detail="Fusion delivery unconfirmed; inspect before retrying") from exc
 

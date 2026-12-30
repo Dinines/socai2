@@ -13,15 +13,10 @@ LIMITATION_CODES = {
 }
 LIMITATION_NOTE = "前序模型分析保留原判断；部分限制说明缺失，已记录质量问题，不代表正文已核实。"
 QUALITY_CODES = {
-    "duplicate_source", "source_not_in_model_input", "source_member_mismatch",
-    "member_source_coverage_missing", "unseen_member_marked_analyzed", "answered_question_needs_sources",
-    "same_source_as_support_and_counterevidence", "non_observation_promoted_to_observed",
-    "observed_requires_activity_source", "direct_alert_membership_not_proven",
+    "duplicate_source",
     "duplicate_domain_finding", "unknown_domain_finding", "domain_finding_scope_mismatch",
     "duplicate_conflict_finding", "invalid_conflict_findings", "resolved_conflict_needs_sources",
-    "source_not_in_model_input_or_duplicate", "execution_receipt_is_not_evidence", "supported_answer_needs_sources",
-    "delivery_source_not_visible_or_duplicate", "execution_receipt_not_conclusion_evidence",
-    "delivery_source_coverage_missing", "comparison_needs_selected_baseline_and_current_sources",
+    "comparison_needs_selected_baseline_and_current_sources",
     "recommendation_needs_sources",
 } | LIMITATION_CODES
 

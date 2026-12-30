@@ -9,6 +9,7 @@ from .enums import BusinessVerdict
 
 SCHEMA = "socai2.case-evidence.v1"
 KIND = "case_evidence_index"
+MAX_EVIDENCE_OBJECTS = 50
 Classification = Literal["true_positive", "informational", "false_positive"]
 Text = Annotated[str, Field(min_length=1, max_length=500, pattern=r"\S")]
 
@@ -17,7 +18,6 @@ class CaseDataUpdate(Contract):
     operation_key: UUID
     expected_row_version: int = Field(ge=1)
     classification: Classification | None
-    due_at: AwareDatetime | None
     source: Literal["manual", "import"]
     source_note: Text
 
@@ -51,7 +51,7 @@ class EvidenceEntry(Contract):
     title: Text
     type: Text
     alert_ids: list[UUID] = Field(min_length=1, max_length=200)
-    object_keys: list[EvidenceObject] = Field(max_length=50)
+    object_keys: list[EvidenceObject] = Field(max_length=MAX_EVIDENCE_OBJECTS)
     source_refs: list[SavedReference] = Field(min_length=1, max_length=30)
     verdict: Literal["malicious", "suspicious", "clean", "unknown", "conflicting"]
     verdict_sources: list[SavedReference] = Field(max_length=30)
@@ -141,7 +141,6 @@ class AssessmentPageView(Contract):
 class CasePageData(Contract):
     schema_version: Literal["socai2.case-page-data.v1"] = "socai2.case-page-data.v1"
     classification: Classification | None
-    due_at: AwareDatetime | None
     determination: str | None
     assessment: AssessmentPageView | None
     evidence: EvidenceView

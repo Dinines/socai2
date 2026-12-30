@@ -429,3 +429,19 @@ def test_only_declared_dispatches_can_be_counted(setup):
     usage = meter.finish()
     assert usage.stages == [s.stage for s in journal] == ["embed"]
     assert not usage.model_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault",["unit","reply"])
+async def test_refuse_foreign_bank(setup,monkeypatch,fault):
+    gateway,engine,plan = setup
+    name = "get_memory_unit" if fault=="unit" else "refresh_mental_model"
+    original = getattr(engine,name)
+
+    async def foreign(*args,**kwargs):
+        return {**await original(*args,**kwargs),"bank_id":uuid4().hex}
+
+    monkeypatch.setattr(engine,name,foreign)
+    result=await gateway.refresh(plan)
+    assert result.execution!="returned"
+    assert result.error==("fact_mismatch" if fault=="unit" else "question_mismatch")

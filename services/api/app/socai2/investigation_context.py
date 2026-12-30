@@ -263,6 +263,7 @@ async def read_context(store, case_id, artifact_id) -> PreparedContext:
                 F.c.case_id == case_id,
                 F.c.id == artifact_id,
                 F.c.run_id.is_(None),
+                F.c.step_id.is_(None),
                 F.c.kind == "source_snapshot",
                 F.c.schema_version == SCHEMA,
             )

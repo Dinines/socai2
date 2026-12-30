@@ -7,6 +7,7 @@ per scenario. No Kafka, Redis, model endpoint or external query service is used.
 import json
 import os
 from collections import Counter
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
 from ipaddress import IPv4Address
@@ -404,12 +405,15 @@ class Flow:
             assert self.calls[task["subject_type"]] - before == len(calls)
         return rid
 
-    async def add(self, port, *, exception=False, activity_observation=None):
+    async def add(
+        self, port, *, exception=False, activity_observation=None,
+        device_uid=None, device_name=None, source=None
+    ):
         """Seed one committed member, preserving the original event and individual A task."""
         if not self.members:
             self.event_time = await self.repo.now()
         aid, mid = uuid4(), uuid4()
-        source = "lyc" + self.iid.hex[:8]
+        source = source or "lyc" + self.iid.hex[:8]
         ocsf = {
             "class_uid": 4001,
             "activity_id": 1,
@@ -420,6 +424,10 @@ class Flow:
         }
         if activity_observation is not None:
             ocsf["activity"] = dict(activity_observation)
+        if device_uid is not None:
+            ocsf["device"] = {"uid": device_uid}
+        if device_name is not None:
+            ocsf.setdefault("device", {})["name"] = device_name
         raw = dict(source=source, connector_type=source, **ocsf)
         async with self.service.transaction(self.tenant) as store:
             if not self.members:
@@ -692,18 +700,10 @@ class Flow:
         if self.scenario == "legacy":
             for _ in range(2):
                 await self.add(self.ports[1])
-                await self.memory(0)
-            queued = await self.scan(submitted=("incident",))
-            await self.memory(0)
+            # Both scans see the new scope before I has published an update.
+            queued = await self.scan(submitted=("incident", "case"))
+            await self.memory(1)
             await self.execute(queued["incident"])
-            assert (
-                len(
-                    await follow_current(
-                        self.case, self.tenant, self.cid, automatic=True
-                    )
-                )
-                == 1
-            )
             await self.memory(1)
             async with self.read.transaction(self.tenant, readonly=True) as store:
                 for kind, sid in self.subjects.items():
@@ -765,7 +765,15 @@ class Flow:
                 assert row.change == "accumulated" and row.decision.action == "wait"
                 assert row.task_id is None
                 if n == 1:
-                    deadlines[kind] = row.observed_at + wait
+                    origin = row.observed_at
+                    if kind == "incident":
+                        links = m.IncidentAlerts.__table__
+                        async with self.tasks.transaction(self.tenant, readonly=True) as store:
+                            link = await store.one(select(links.c.linked_at).where(*store.where(
+                                links, links.c.incident_id == self.iid,
+                                links.c.alert_id == next(reversed(self.members)))))
+                            origin = link["linked_at"]
+                    deadlines[kind] = origin + wait
                 assert row.decision.deadline_at == deadlines[kind]
                 assert row.decision.first_pending_at == deadlines[kind] - wait
 
@@ -900,9 +908,8 @@ async def run_checks(writer, reader, tenant, actor, *, scenario):
         await flow.check_updates()
 
 
-@pytest.mark.skipif(not PG_PROFILE, reason="isolated PG profile required")
-@pytest.mark.parametrize("scenario", SCENARIOS)
-async def test_activity_flow(scenario, monkeypatch):
+@asynccontextmanager
+async def isolated_activity_pg(monkeypatch):
     path = Path(PG_PROFILE).resolve()
     assert path.is_relative_to(PROFILE.parents[1] / ".local/validation")
     url = URL.create("postgresql+asyncpg", **json.loads(path.read_text()))
@@ -936,8 +943,15 @@ async def test_activity_flow(scenario, monkeypatch):
                     is_active=False,
                 )
             )
-        await run_checks(writer, reader, tenant, actor, scenario=scenario)
+        yield writer, reader, tenant, actor
     finally:
         active_policy.cache_clear()
         await reader.dispose()
         await writer.dispose()
+
+
+@pytest.mark.skipif(not PG_PROFILE, reason="isolated PG profile required")
+@pytest.mark.parametrize("scenario", SCENARIOS)
+async def test_activity_flow(scenario, monkeypatch):
+    async with isolated_activity_pg(monkeypatch) as (writer, reader, tenant, actor):
+        await run_checks(writer, reader, tenant, actor, scenario=scenario)

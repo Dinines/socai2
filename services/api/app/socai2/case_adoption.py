@@ -96,17 +96,41 @@ async def preview(store, case, result_id):
         reasons.append("result_not_whole_case_baseline")
     if run["state"] != "completed":
         reasons.append("result_run_not_completed")
+    if result["input_artifact_id"] != run["input_artifact_id"]:
+        reasons.append("result_input_not_current")
     from .case_reader import CaseReader
-    if (result["validation_state"] != "accepted" or result["conclusion_origin"] != "model"
-            or result["conclusion_state"] == "unavailable" or not (result["conclusion"] or "").strip()
-            or (run["kind"] == "baseline" and not await CaseReader(store).signed_conclusion(run, result))):
+    from .proactive_execution import VERSION, confirmed_conclusion
+    eligible = (result["validation_state"] == "accepted" and result["conclusion_origin"] == "model"
+                and result["conclusion_state"] != "unavailable" and bool((result["conclusion"] or "").strip()))
+    log_basis = False
+    if eligible and run["kind"] == "baseline":
+        if not actual and run["executor_version"] == VERSION:
+            # Match automatic adoption: no alert coverage is invented for a log-only case.
+            log_basis = eligible = await confirmed_conclusion(store, run, result, logs_only=True)
+        else:
+            eligible = await CaseReader(store).signed_conclusion(run, result)
+    if not eligible:
         reasons.append("result_conclusion_not_eligible")
-    if run["scope_revision"] != case["scope_revision"] or promised != actual:
+    from .case_preparation import scope_matches
+    if (run["scope_revision"] != case["scope_revision"] or promised != actual
+            or (run["kind"] == "baseline" and not await scope_matches(store, run))):
         reasons.append("result_scope_not_current")
-    if not actual or delivered != actual or covered != actual:
+    if (not actual and not log_basis) or delivered != actual or covered != actual:
         reasons.append("result_member_coverage_incomplete")
+    if run["executor_version"] == VERSION:
+        from .proactive_execution import _active_observations
+
+        context = await store.read_context(cid, run["id"])
+        snapshot = context.update_context["confirmed_plan"]
+        fresh, _ = await _active_observations(store, snapshot)
+        if len(fresh) != len(snapshot["alerts"]):
+            reasons.append("result_input_not_current")
+        if any(snapshot["sources"].get(key) in ("partial", "failed", "unavailable")
+               for key in ("alerts", "logs")):
+            reasons.append("result_input_not_current")
     if freshness["state"] != "current":
         reasons.append("result_input_not_current")
+    reasons = list(dict.fromkeys(reasons))
     value = ResultAdoptionPreview(case_id=cid, case_row_version=case["row_version"],
         scope_revision=case["scope_revision"], handling_status=case["handling_status"],
         review_token="0" * 64, current_assessment=current, candidate=await project_comparison(store, ResultView, result),
@@ -183,10 +207,12 @@ async def assess(service, tenant_id, case_id, request: HumanAssessmentRequest, a
         await store.event(
             case_id, request.operation_key, actor.snapshot(), HUMAN_ACTION,
             {"request_hash": intent, "outcome": receipt.model_dump(mode="json")},
-            [("case_id", case_id, {"current_assessment_id": str(previous)},
+            [("case_id", case_id, {"current_assessment_id": str(previous) if previous is not None else None},
               {"current_assessment_id": str(aid)})],
             activity_reason=request.reason,
         )
+        if service.on_case_adopted:
+            await service.on_case_adopted(store, case_id, aid)
         return receipt
 
 
@@ -201,6 +227,10 @@ async def adopt(service, tenant_id, case_id, result_id, request, actor):
             if prior["request_hash"] != intent:
                 raise StoreError("operation_key_conflict")
             return ResultAdoptionReceipt.model_validate(prior["outcome"])
+        source = await store.one(select(RES.c.source_run_id).where(*store.where(
+            RES, RES.c.case_id == case_id, RES.c.id == result_id, RES.c.kind == "baseline")))
+        if source:
+            await store.lock_basis(source["source_run_id"])
         checked = await preview(store, case, result_id)
         if checked.review_token != request.expected_review_token:
             raise StoreError("result_adoption_preview_changed")
@@ -234,6 +264,8 @@ async def adopt(service, tenant_id, case_id, result_id, request, actor):
             [("case_id", case_id, {"current_assessment_id": str(case["current_assessment_id"])
                 if case["current_assessment_id"] else None}, {"current_assessment_id": str(aid)}),
              ("result_id", result_id, None, {"adopted_assessment_id": str(aid)})])
+        if service.on_case_adopted:
+            await service.on_case_adopted(store, case_id, aid)
         return out
 
 

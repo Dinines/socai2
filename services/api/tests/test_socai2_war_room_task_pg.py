@@ -1,10 +1,13 @@
 """Delegate from a real question without treating task feedback as a confirmed answer."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
+import test_socai2_activity_flow_pg as activity
 from app.socai2.baseline_store import digest
 from app.socai2.human_task_contracts import TaskCreate, TaskMutation
 from investigation_http.main import app
@@ -65,7 +68,7 @@ async def _ordinary_task(flow, client, url, core):
     return task
 
 
-async def _check_and_confirm(flow, client, base, qid):
+async def _check_and_confirm(flow, client, base, qid, completed_task):
     url = f"{base}/questions/{qid}"
     receipt = await _post(
         client,
@@ -75,11 +78,55 @@ async def _check_and_confirm(flow, client, base, qid):
             "expected_version": 1,
         },
     )
-    rid = await flow.execute(UUID(receipt["task_id"]))
+    sent_refs = []
+
+    class FeedbackGateway(activity.Gateway):
+        async def complete(self, wire, timeout):
+            response = await super().complete(wire, timeout)
+            schema = wire.get("response_format", {}).get("json_schema", {})
+            if schema.get("name") != "investigation_answers":
+                return response
+            questions = json.loads(wire["messages"][1]["content"])["questions"]
+            by_question = {q["ref"]: q.get("task_feedback", []) for q in questions}
+            message = response["choices"][0]["message"]
+            body = json.loads(message["content"])
+            for answer in body["answers"]:
+                statements = by_question[answer["question"]]
+                if not statements:
+                    continue
+                checks = {}
+                for statement in statements:
+                    assert statement["body"] == completed_task["current"]["result_text"]
+                    ref = statement["ref"]
+                    sent_refs.append(ref)
+                    checks[ref] = {
+                        "decision": "pending",
+                        "reason": "委托反馈仍需核对原始观察。",
+                        "impact": "保留本题待核状态，未将反馈视作已确认事实。",
+                    }
+                answer["feedback_checks"] = checks
+            message["content"] = json.dumps(body)
+            return response
+
+    task_id = UUID(receipt["task_id"])
+    with patch.object(activity, "Gateway", FeedbackGateway):
+        rid = await flow.execute(task_id)
+    (ref,) = sent_refs
+    saved = await flow.read.read_investigation_task_memory(
+        flow.tenant, flow.cid, task_id, rid
+    )
+    (review,) = saved.questions
+    assert review.question_id == UUID(qid) and review.version == 1
+    assert [check.ref for check in review.feedback_checks] == [ref]
     current = await _action(client, base, qid)
     assert current["investigation"]["state"] == "checked"
     (choice,) = current["candidates"]
     assert choice["run_id"] == str(rid)
+    (check,) = choice["feedback_checks"]
+    assert check["task_id"] == completed_task["id"]
+    assert check["task_revision_id"] == completed_task["current_revision_id"]
+    assert check["revision"] == completed_task["current"]["revision"]
+    assert check["decision"] == "pending"
     await _post(
         client,
         url + "/confirm",
@@ -115,9 +162,12 @@ async def test_task_feedback_stays_tied_to_the_delegated_version(monkeypatch, tm
         ordinary = await _ordinary_task(flow, client, url, core)
         qid = question["question_id"]
         origin = {"origin_question_id": qid, "expected_question_version": 1}
-        request = (
-            core | origin | {"operation_key": str(uuid4()), "assignee_id": str(other)}
-        )
+        due = datetime.now(UTC) + timedelta(days=1)
+        request = core | origin | {
+            "operation_key": str(uuid4()),
+            "assignee_id": str(other),
+            "due_at": due.isoformat(),
+        }
         for delta, status in (
             ({"origin_question_id": None}, 422),
             ({"expected_question_version": True}, 422),
@@ -146,9 +196,16 @@ async def test_task_feedback_stays_tied_to_the_delegated_version(monkeypatch, tm
         assigned = core | {
             "assignee_id": str(flow.actor.user_id),
             "operation_key": str(uuid4()),
+            "due_at": (due + timedelta(days=1)).isoformat(),
         }
         another = (await _post(client, url, assigned | origin))["task"]
         assert another["id"] != tid and another["origin_question_id"] == qid
+        for item, command in ((task, request), (another, assigned)):
+            assert item["origin_question_version"] == 1
+            assert item["current"]["assignee_id"] == command["assignee_id"]
+            assert datetime.fromisoformat(item["current"]["due_at"]) == datetime.fromisoformat(
+                command["due_at"]
+            )
         edit = assigned | {
             "operation_key": str(uuid4()),
             "expected_row_version": task["row_version"],
@@ -162,6 +219,7 @@ async def test_task_feedback_stays_tied_to_the_delegated_version(monkeypatch, tm
             and updated["origin_question_version"] == 1
         )
         assert updated["current"]["assignee_id"] == str(flow.actor.user_id)
+        assert await _get(client, url + "/" + another["id"]) == another
         feedback = edit | {
             "operation_key": str(uuid4()),
             "expected_row_version": updated["row_version"],
@@ -211,7 +269,7 @@ async def test_task_feedback_stays_tied_to_the_delegated_version(monkeypatch, tm
         async with flow.read.transaction(flow.tenant, readonly=True) as store:
             after = await store.case(flow.cid, lock=False)
             assert after["current_assessment_id"] == case["current_assessment_id"]
-        await _check_and_confirm(flow, client, base, qid)
+        await _check_and_confirm(flow, client, base, qid, latest)
         assert (await _get(client, linked))["origin_question_version"] == 1
         assert await _post(client, url, request) == created
         stale = request | {

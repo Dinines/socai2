@@ -120,11 +120,13 @@ async def setup_candidate(store, monkeypatch):
     pointer = AsyncMock(return_value=True)
     monkeypatch.setattr(candidates, "current_materials_match", pointer)
     monkeypatch.setattr(memory, "current_materials_match", pointer)
-    monkeypatch.setattr(memory, "read_memory", AsyncMock(return_value=state))
+    monkeypatch.setattr(memory, "read_memory", AsyncMock(side_effect=lambda *a,**kw:state.model_copy(deep=True)))
+    monkeypatch.setattr(memory, "append_event", AsyncMock())
+    store.tenant_id = uuid4()
     monkeypatch.setattr(memory, "find_revisions", AsyncMock(return_value=[]))
     store.case = AsyncMock(return_value=case)
     store.receipt = AsyncMock(return_value=None)
-    store.event = AsyncMock()
+    store.event = AsyncMock(return_value=uuid4())
     store.save_input_artifact = AsyncMock()
     store.now = AsyncMock(return_value=datetime.now(UTC))
     actor = SimpleNamespace(user_id=uuid4(), snapshot=dict)
@@ -181,6 +183,7 @@ async def test_confirmation_after_assignment_and_other_question_is_idempotent(
 ):
     await run.submit(run.question())
     job = await setup_candidate(run, monkeypatch)
+    run.members = AsyncMock(return_value=set(run.state.questions[0].origin.scope.alert_ids))
     await run.submit(
         AssignQuestion(
             operation_key=uuid4(),
@@ -319,3 +322,48 @@ async def test_no_implicit_or_conflicting_member_finding(linked, monkeypatch, fa
     with pytest.raises(StoreError, match=expected):
         await job.submit(job.request.model_copy(update={"checks": decisions}))
     linked.save_input_artifact.assert_not_awaited()
+
+
+@pytest.mark.parametrize("fault, reason", [
+    ("label", "memory_observation_required"),
+    ("opposite", "memory_observation_required"),
+    ("counter_missing", "memory_observation_required"),
+    ("duplicate_check", "memory_candidate_invalid"),
+    ("duplicate_field", "memory_candidate_invalid"),
+    ("missing_field", "memory_candidate_invalid"),
+    ("missing_gap", "memory_candidate_followup_required"),
+    ("missing_action", "memory_candidate_followup_required"),
+])
+async def test_confirm_requires_unique_directional_observation_or_followup(run, monkeypatch, fault, reason):
+    from app.socai2.investigation_confirmation import confirmation_command
+
+    await run.submit(run.question())
+    job = await setup_candidate(run, monkeypatch)
+    question = run.state.questions[0]
+    preview = job.view.model_copy(deep=True)
+    answer = preview.answer
+    assert answer.verdict == "supported" and preview.fields and answer.checks
+    if fault == "label":
+        preview.fields[:] = [f.model_copy(update={"field": f.field.model_copy(update={"role": "source_label"})})
+                             for f in preview.fields]
+    elif fault == "opposite":
+        answer.checks[:] = [c.model_copy(update={"direction": "counter"}) for c in answer.checks]
+    elif fault == "counter_missing":
+        preview = preview.model_copy(update={"answer": answer.model_copy(update={"verdict": "refuted"})})
+    elif fault == "duplicate_check":
+        answer.checks.append(answer.checks[0])
+    elif fault == "duplicate_field":
+        preview.fields.append(preview.fields[0])
+    elif fault == "missing_field":
+        preview.fields.pop()
+    else:
+        pending = answer.model_copy(update={"verdict": "unresolved",
+            "gaps": [] if fault == "missing_gap" else [uuid4().hex],
+            "next_step": None if fault == "missing_action" else uuid4().hex})
+        preview = preview.model_copy(update={"answer": pending})
+    with pytest.raises(StoreError, match=reason):
+        confirmation_command(question, job.request, preview)
+    run.save_input_artifact.assert_not_awaited()
+    # The unchanged, independently bound preview is still usable.
+    command, _ = confirmation_command(question, job.request, job.view)
+    assert command.verdict == "supported" and command.support

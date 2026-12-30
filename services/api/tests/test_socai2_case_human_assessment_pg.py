@@ -45,6 +45,12 @@ def test_human_assessment_contract():
             "reason",
         }
     )
+    for model, key in (("HumanAssessmentRequest", "expected_assessment_id"),
+                       ("HumanAssessmentReceipt", "previous_assessment_id")):
+        assert key in schemas[model]["required"]
+        assert schemas[model]["properties"][key]["anyOf"] == [
+            {"type": "string", "format": "uuid"}, {"type": "null"}
+        ]
     for model in ("AdoptedAssessment", "AssessmentPageView"):
         assert {"previous_assessment_id", "human_verdict", "business_verdict"} <= set(schemas[model]["properties"])
 

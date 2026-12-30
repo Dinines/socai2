@@ -19,18 +19,25 @@ from app.core.kafka_security import kafka_client_kwargs
 from app.models.alert import FusedAlert, FusionDecision, RawAlert
 from app.services.ai_asset_recorder import AiAssetRecorder
 from app.services.alert_sink import AlertSink, PersistOutcome
-from app.services.detection_engine import DetectionEngine
 from app.services.delivery_recovery import (
-    DeliveryHold, DeliveryRecovery, legacy_event_candidate, make_snapshot, matches_legacy_event, restore_snapshot,
+    DeliveryHold,
+    DeliveryRecovery,
+    DetectionConflict,
+    legacy_event_candidate,
+    make_snapshot,
+    matches_legacy_event,
+    restore_snapshot,
 )
+from app.services.detection_engine import DetectionEngine
 from app.services.dlq import DeadLetter, DeadLetterQueue, LoggingDLQ, safe_record
 from app.services.event_schema import canonical_source_event_id, validate_event
-from app.services.received_fields import nested
 from app.services.fusion_engine import FusionEngine
 from app.services.lake_writer import LakeWriter
 from app.services.promoter import promote_normalized_event
+from app.services.received_fields import nested
 from app.services.scale_hint import compute as compute_scale_hint
 from app.services.sessions import DERIVED_IDLE_SECONDS, SessionRef, SessionStore
+from app.services.socai2_sink import Socai2AlertSink
 from app.services.tenant_overlay import OverlayCache
 from app.services.ueba_signal import UebaSignalCache
 from app.services.windowed_detection import WindowedDetectionEngine
@@ -40,6 +47,7 @@ logger = structlog.get_logger()
 
 _METRICS = {
     "processed": 0,
+    "detection_conflicts": 0,
     "duplicates": 0,
     "correlated": 0,
     "new_incidents": 0,
@@ -444,10 +452,8 @@ class FusionWorker:
             # and category, and is dispositioned on its own: collapsing them
             # would mean picking one rule's verdict to stand for the others,
             # and an analyst who closes "suspicious PowerShell" has not
-            # thereby closed "LSASS access". `Correlator.correlate` already
-            # groups them into one incident on
-            # {tenant}:{entity}:{tactic} for the console, which is where the
-            # N-into-1 view belongs.
+            # thereby closed "LSASS access". The selected store owns membership. Native
+            # storage must not fold these IDs through the legacy Redis key.
             if self._detector is not None:
                 for hit in await self._detector.evaluate_async(payload, overlay, self._first_seen, self._baselines):
                     det_alert = self._detector.build_alert(payload, hit)
@@ -496,7 +502,12 @@ class FusionWorker:
         # raw event. Only the normalized-event topic supplies an extra event
         # reference; vendor alerts already carry their explicit source_event_ids.
         source_event_id = validation.source_event_id if topic == settings.kafka_topic_raw_events else None
-        await self.process_alert(alert, source_event_id=source_event_id, session=session)
+        try:
+            await self.process_alert(alert, source_event_id=source_event_id, session=session)
+        except DetectionConflict:
+            # Only the rejection was committed. Advance the Kafka offset
+            # without sending the original alert as an acceptance of this one.
+            return
 
     async def process_alert(
         self, alert: RawAlert, *, source_event_id: str | None = None, session: SessionRef | None = None,
@@ -538,8 +549,11 @@ class FusionWorker:
         # PG is authoritative even when Redis has expired or contains a
         # different candidate. Never reconstruct an old row from current
         # raw/enrichment data and call it the first result.
+        native = isinstance(self._sink, Socai2AlertSink)
+        if not native and "platform_detection" in alert.field_metadata:
+            raise DeliveryHold("platform detection requires the native receipt transaction")
         previous = await self._sink.lookup_delivery(alert)
-        if not previous.exists and alert.identity_version == "event-v1":
+        if not native and not previous.exists and alert.identity_version == "event-v1":
             legacy = legacy_event_candidate(alert)
             old = await self._sink.lookup_delivery(legacy)
             if old.snapshot is not None:
@@ -551,6 +565,9 @@ class FusionWorker:
                 raise DeliveryHold("fusion existing row has no provable first-result snapshot")
             fused = restore_snapshot(previous.snapshot, alert)
             fresh_result = False
+        elif native:
+            # No pre-commit Redis dedup, recovery snapshot, group or incident.
+            fused = await self._engine.process_unassigned(alert)
         else:
             dedup = getattr(self._engine, "_dedup", None)
             redis = getattr(dedup, "_redis", None)
@@ -583,16 +600,16 @@ class FusionWorker:
             # NX policy preserve exact evidence for a warm missing-row retry.
             fused = await recovery.remember(fused)
 
-        if fused.fusion_decision == FusionDecision.DUPLICATE:
-            _METRICS["duplicates"] += 1
-        elif fused.fusion_decision == FusionDecision.CORRELATED:
-            _METRICS["correlated"] += 1
-        else:
-            _METRICS["new_incidents"] += 1
-
-        result = await self._sink.persist(fused, replay=alert, delivery_snapshot=make_snapshot(fused))
+        result = await self._sink.persist(
+            fused, replay=alert, delivery_snapshot=None if native else make_snapshot(fused)
+        )
+        if result.outcome is PersistOutcome.CONFLICT:
+            _METRICS["detection_conflicts"] += 1
+            raise DetectionConflict("platform detection conflicts with the first receipt")
         if result.outcome is PersistOutcome.INSERTED:
             _METRICS["persisted"] += 1
+            if native:
+                await self._engine.after_commit(fused)
         elif result.outcome is PersistOutcome.UNAVAILABLE:
             _METRICS["persist_unavailable"] += 1
         elif result.outcome is PersistOutcome.FAILED:
@@ -607,6 +624,13 @@ class FusionWorker:
         if confirmed.snapshot is None:
             raise DeliveryHold("fusion PostgreSQL row has no provable first-result snapshot")
         fused = restore_snapshot(confirmed.snapshot, alert)
+
+        if result.outcome is PersistOutcome.DUPLICATE:
+            _METRICS["duplicates"] += 1
+        elif fused.fusion_decision == FusionDecision.CORRELATED:
+            _METRICS["correlated"] += 1
+        else:
+            _METRICS["new_incidents"] += 1
 
         # Publish fused alert (even duplicates, so downstream can track),
         # carrying the durable row id + persistence outcome (issue #568).

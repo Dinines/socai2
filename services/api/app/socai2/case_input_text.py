@@ -116,6 +116,8 @@ def material_entries(aid, material, config, omissions, candidate=None):
                 projected = project(projected, kind, candidate, omissions, origin)
                 if projected is None:
                     continue
+                if path == "$.source_scope":
+                    material_projected = not same_json_value(projected, original)
             if projected == {} and path == "$.detection":
                 continue
             result.append({"ref": reference("alert_material", material["id"], raw_field_role(path), path),
@@ -149,9 +151,15 @@ def prepare(sample, config, business):
     config["presentation"]["labels"].update(local["labels"])
     config["hierarchy"]["program_facts"].extend(local["hierarchy"]["program_facts"])
     context, cid = sample["context"], sample["context_id"]
+    from .evidence_qualification import assessment_matches
+
+    def usable_triage(row):
+        return (row.get("triage_usable") is True and row.get("triage_freshness") == "current"
+                and assessment_matches(row.get("triage"), row["alert"], row.get("material")))
+
     paired = copy.deepcopy(sample["query_source"])
     paired["members"] = [{"alert": row["alert"], "triage": row["triage"]} for row in context["alerts"].values()]
-    paired["triage_validation"] = {aid: {"usable": row.get("triage_usable") is True and row.get("triage_freshness") == "current",
+    paired["triage_validation"] = {aid: {"usable": usable_triage(row),
         "triage_id": row["triage"]["id"], "source_run_id": row["triage"]["source_run_id"]}
         for aid, row in context["alerts"].items() if row.get("triage")}
     verified_queries = receipts(paired)
@@ -227,7 +235,7 @@ def prepare(sample, config, business):
             notices.append(aliases[aid] + "：完整原材料不可用。")
         path = f"$.alerts.{aid}.alert"
         add(path, row["alert"], [aid], "source_label", "alert", select(row["alert"], rules["alert"], omissions, path))
-        if row.get("triage") and row.get("triage_usable") is True and row.get("triage_freshness") == "current":
+        if usable_triage(row):
             path = f"$.alerts.{aid}.triage"
             add(path, row["triage"], [aid], "prior_analysis", "triage", select(row["triage"], rules["triage"], omissions, path))
         else:
@@ -252,7 +260,7 @@ def prepare(sample, config, business):
 
     for aid, row in verified_queries:
         for ref, original, projected, owners in query_items(aid, row, cfg):
-            scope = query_scope(row["content_json"], ref["source_path"], owners, aliases)
+            scope = query_scope(row["content_json"], ref["source_path"], owners, context["alerts"])
             entries.append({"ref": ref, **scope, "value": projected,
                             "query_record_identity": query_record_identity(row["content_json"], ref["source_path"]),
                             "original_value": original, "block": "query"})

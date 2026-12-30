@@ -5,6 +5,7 @@ from collections import defaultdict
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy import text as sql_text
 
 from .baseline_contracts import Scope
 from .baseline_model_view import blocked
@@ -327,8 +328,30 @@ async def verify_question_additions(
         query = select(T.c.id, T.c.current_revision_id).where(
             *store.where(T, T.c.case_id == context.case_id, T.c.id.in_(selected))
         )
-        if dict((await store.db.execute(query)).all()) != selected:
+        current = dict((await store.db.execute(query)).all())
+        if current.keys() != selected.keys():
             raise StoreError("memory_candidate_stale")
+        for tid, old_id in selected.items():
+            if current[tid]==old_id:
+                continue
+            # Preserve the original revision link. Only continuous, identical
+            # attestations survive an assignee/title edit. A -> B -> A is stale.
+            same = await store.db.execute(sql_text("""
+                SELECT a.revision<b.revision AND socai2.task_feedback_signature(to_jsonb(a)) IS NOT NULL
+                    AND NOT EXISTS (
+                    SELECT FROM socai2.task_revisions r
+                    WHERE r.tenant_id=a.tenant_id AND r.case_id=a.case_id AND r.task_id=a.task_id
+                    AND r.revision>a.revision AND r.revision<=b.revision
+                    AND socai2.task_feedback_signature(to_jsonb(r)) IS DISTINCT FROM
+                        socai2.task_feedback_signature(to_jsonb(a)))
+                FROM socai2.task_revisions a JOIN socai2.task_revisions b
+                  ON b.tenant_id=a.tenant_id AND b.task_id=a.task_id AND b.case_id=a.case_id
+                WHERE a.tenant_id=:tenant AND a.case_id=:cid AND a.task_id=:tid
+                    AND a.id=:old AND b.id=:current
+            """), {"tenant":store.tenant_id,"cid":context.case_id,"tid":tid,
+                   "old":old_id,"current":current[tid]})
+            if same.scalar_one_or_none() is not True:
+                raise StoreError("memory_candidate_stale")
     return sources, direct
 
 

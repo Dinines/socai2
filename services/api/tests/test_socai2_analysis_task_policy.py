@@ -45,3 +45,19 @@ def test_missing_profile_does_not_select_another_environment(monkeypatch):
     monkeypatch.setenv("SOCAI2_ANALYSIS_TASKS_CONFIG_FILE", "relative.json")
     with pytest.raises(StoreError):
         AnalysisTaskPolicy.load()
+
+
+def test_first_diagnosis_wait_is_bounded_and_explicit():
+    profile = json.loads((ROOT / "deploy/local-investigation/analysis-tasks.json").read_text())
+    assert AnalysisTaskPolicy(**profile).incident_initial_wait_seconds == 0
+    profile.update(incident_initial_wait_seconds=30)
+    policy = AnalysisTaskPolicy(**profile)
+    policy.validate_incident_deadline(31, 60)
+    with pytest.raises(ValueError):
+        policy.validate_incident_deadline(60, 30)
+    for invalid in (True, -1, 1.5, profile["incident_check_interval_seconds"], profile["automatic_window_seconds"]):
+        with pytest.raises(ValueError):
+            AnalysisTaskPolicy(**{**profile, "incident_initial_wait_seconds": invalid})
+    for invalid in ("high", ["unknown"], ["critical", "critical"], None):
+        with pytest.raises(ValueError):
+            AnalysisTaskPolicy(**{**profile, "incident_initial_urgent_severities": invalid})

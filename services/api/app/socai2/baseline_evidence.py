@@ -153,7 +153,9 @@ class BaselineEvidence:
             from .baseline_capacity import remaining_seconds, reservation_for
             reservation = await reservation_for(store, run, steps)
             remaining = remaining_seconds(limits, now, reservation)
-            reason = tools.binding_unavailable_reason(binding, gateway)
+            from .case_preparation import scope_matches
+            reason = (tools.binding_unavailable_reason(binding, gateway)
+                      if await scope_matches(store, run) else "case_scope_changed")
             binding_unavailable = reason is not None
             if reason is None:
                 Scope.model_validate(binding["scope"])

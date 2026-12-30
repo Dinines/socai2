@@ -168,6 +168,9 @@ def _snapshot(context, plan, step):
             history["reference"][key]
             for key in ("document_id", "content_sha256", "source")
         ]
+        identity.extend([history["reference"].get("binding"),
+                         *(context.history.get(k) for k in ("tenant_id","case_id","source_mode",
+                                                           "profile_sha256","manifest_sha256"))])
         card["alerts"] = sorted(owners[ref] for ref in card["alerts"])
         key = ("history", digest([identity, card]))
         if key in aliases:

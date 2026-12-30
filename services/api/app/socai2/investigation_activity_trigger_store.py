@@ -2,13 +2,12 @@
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, select, text, update
 
 from .analysis_dispatch_store import ACTIVITY_TRIGGER_SCHEMA, frozen_activity_id
 from .analysis_task_store import A, S, T
 from .baseline_context import reference
 from .baseline_store import F, StoreError, digest, encoded
-from .investigation_activity import compare_activity
 from .investigation_activity_store import read_activity, save_activity
 from .investigation_activity_trigger import (
     Decision,
@@ -116,24 +115,61 @@ async def read_trigger_activity(store, record: TriggerRecord):
     return snapshot
 
 
+async def _incident_origins(store, identity, snapshot, previous):
+    """Join only the current link and exact version, even before inbox catch-up."""
+    added = snapshot["members"].keys() - previous["members"].keys()
+    if not added:
+        return {}
+    rows = (await store.db.execute(text("""
+        WITH changes AS (
+          SELECT e.after_ref->>'membership_id' AS link,e.after_ref->>'alert_id' AS aid,
+                 e.after_ref->>'material_id' AS mid,min(e.occurred_at) AS changed
+          FROM socai2.change_targets x JOIN socai2.change_events e USING(tenant_id,change_id)
+          WHERE x.tenant_id=:t AND x.subject_type='incident' AND x.subject_id=:sid
+            AND e.change_kind='member_added' AND x.impact<>'record_only'
+          GROUP BY 1,2,3
+        )
+        SELECT l.alert_id,l.id,a.latest_material_id,coalesce(c.changed,l.linked_at) AS first_at
+        FROM socai2.incident_alerts l JOIN socai2.alerts a ON a.tenant_id=l.tenant_id AND a.id=l.alert_id
+        LEFT JOIN changes c ON c.link=l.id::text AND c.aid=l.alert_id::text AND c.mid=a.latest_material_id::text
+        WHERE l.tenant_id=:t AND l.incident_id=:sid AND l.alert_id=ANY(CAST(:added AS uuid[]))
+    """), {"t": store.tenant_id, "sid": identity, "added": [UUID(aid) for aid in added]})).all()
+    origins = {str(r.alert_id): (str(r.id), r.first_at) for r in rows
+               if snapshot["members"][str(r.alert_id)]["material_id"] ==
+               (str(r.latest_material_id) if r.latest_material_id else None)}
+    if origins.keys() != added:
+        raise StoreError("incident_priority_scope_changed")
+    return origins
+
+
 async def plan_trigger(
     store, snapshot, state, *, now, phase, signals, input_digest, blocked=None, capacity_changed=False,
-    task_id=None, attempt_id=None, run_id=None,
+    task_id=None, attempt_id=None, run_id=None, completed_comparison=None, running_basis=None,
 ) -> TriggerRecord:
     """Plan under the same subject lock as admission. Save the decision with its actual task."""
     subject, identity = snapshot["subject_type"], UUID(snapshot["subject_id"])
     if state and (state["subject_type"] != subject or state["subject_id"] != identity):
         raise StoreError("activity_subject_mismatch")
     activity_id = await save_activity(store, snapshot, now=now)
-    basis = await read_progress(store, state)
+    # While busy, measure additions against the actual freeze, even on the
+    # first Run. This provisional comparison never advances committed progress.
+    basis = running_basis or await read_progress(store, state)
     previous = await read_trigger_activity(store, basis) if basis else None
     # An execution check may have opened a wait after the original signal
     # disappeared. Read that decision too, not just the most recent scan.
     last = await read_trigger(store, subject, identity, phase=("scan", "prepare"))
+    origins = (await _incident_origins(store, identity, snapshot, previous)
+               if subject == "incident" and previous is not None else None)
     change, decision, pending = evaluate_activity(
         snapshot, signals, previous=previous, basis=basis, last=last,
-        now=now, blocked=blocked, capacity_changed=capacity_changed,
+        now=now, blocked=blocked, capacity_changed=capacity_changed, origins=origins,
     )
+    # The directory cannot vouch for a damaged input or a changed selection.
+    # A real accumulation deadline, pending task or stop still takes precedence.
+    if (completed_comparison and completed_comparison.state != "same"
+            and decision.reason == "no_changes" and not blocked):
+        reason = "input_unverifiable" if completed_comparison.state == "unverifiable" else "selection_changed"
+        decision = Decision(action="submit", reason=reason)
     return TriggerRecord(
         subject_type=subject, subject_id=identity, phase=phase, observed_at=now,
         activity_id=activity_id, fingerprint=snapshot["fingerprint"],
@@ -148,6 +184,10 @@ async def _blocked(store, state, material):
     """A stopped attempt guards its own activity and business inputs only."""
     if not state["automatic_stop_reason"] or material.capacity_changed:
         return None
+    if material.stopped_comparison:
+        # The verified projection already accounts for selected A/H and
+        # material versions. A directory-only change cannot lift this stop.
+        return None if material.stopped_comparison.state == "changed" else "automatic_attempts_stopped"
     stopped = await read_progress(store, state, stopped=True)
     if stopped is None and state["stopped_task_id"]:
         stopped = await read_trigger(store, state["subject_type"], state["subject_id"],
@@ -165,27 +205,34 @@ async def _blocked(store, state, material):
 
 async def _keep_deadline(store, state, record):
     due = record.decision.deadline_at
-    if due and due > record.observed_at and state["next_check_at"] and due < state["next_check_at"]:
+    if due and due > record.observed_at and (
+            state["next_check_at"] is None or due < state["next_check_at"]):
         await store.db.execute(update(S).where(*store.where(
             S, S.c.subject_type == record.subject_type, S.c.subject_id == record.subject_id,
-            S.c.next_check_at > due,
+            S.c.next_check_at.is_(None) | (S.c.next_check_at > due),
         )).values(next_check_at=due))
 
 
 async def scan_activity(store, state, material, *, now, operation_key, case_register=None) -> bool:
     """Caller already holds the subject lock and checked its automatic window."""
     subject, identity = state["subject_type"], state["subject_id"]
-    active = await store.one(select(T.c.id).where(*store.where(
+    active = await store.one(select(T.c.id, T.c.state).where(*store.where(
         T, T.c.subject_type == subject, T.c.subject_id == identity,
         T.c.kind == ("case_investigation" if subject == "case" else "incident_diagnosis"),
         T.c.state.in_(("accepted", "waiting", "running")), T.c.intent.in_(("initial", "check", "rerun")),
-    )).limit(1))
+    )).order_by((T.c.state == "running").desc()).limit(1))
+    running = None
+    if active and active["state"] == "running" and state["last_attempt_id"]:
+        running = await read_trigger(store, subject, identity, attempt_id=state["last_attempt_id"])
+        if running and running.task_id != active["id"]:
+            raise StoreError("activity_attempt_scope_mismatch")
     blocked = "task_pending" if active else await _blocked(store, state, material)
     if operation_key is None:
         blocked = "automatic_attempts_stopped"
     record = await plan_trigger(
         store, material.activity.snapshot, state, now=now, phase="scan", signals=material.activity.signals,
-        input_digest=material.digest, blocked=blocked, capacity_changed=material.capacity_changed,
+        input_digest=material.digest, blocked=blocked, capacity_changed=material.capacity_changed, running_basis=running,
+        completed_comparison=material.completed_comparison,
     )
     submitted = False
     if record.decision.action == "submit":
@@ -214,6 +261,7 @@ async def prepare_activity(store, task, attempt_id, state, material):
         store, material.activity.snapshot, state, now=await store.now(), phase="prepare",
         signals=material.activity.signals, input_digest=material.digest, blocked=blocked,
         capacity_changed=material.capacity_changed, task_id=task["id"], attempt_id=attempt_id,
+        completed_comparison=material.completed_comparison,
     )
     if not periodic:
         record = record.model_copy(update={"decision": Decision(action="submit", reason=task["intent"])})
@@ -236,27 +284,19 @@ async def freeze_trigger(store, attempt, run_id, input_digest):
     await save_trigger(store, record.model_copy(update={"phase": "freeze", "run_id": run_id}))
 
 
-async def preserve_pending_deadline(store, attempt, *, ended_at):
-    """After the normal reschedule, retain only deadlines outside the frozen attempt."""
+async def postflight_check_at(store, attempt, ended_at):
+    """Wake a scan-only change as well as an inbox change. Keep ordinary timers."""
     subject, identity = attempt["subject_type"], attempt["subject_id"]
-    frozen = await read_trigger(store, subject, identity, attempt_id=attempt["id"])
-    if not frozen:
-        return
     last = await read_trigger(store, subject, identity, phase="scan")
-    if not last or not last.pending_members or last.activity_id == frozen.activity_id:
-        return
-    basis = await read_trigger_activity(store, frozen)
-    received = await read_trigger_activity(store, last)
-    if received["sequence"] <= basis["sequence"]:
-        return
-    change = compare_activity(basis, received)
-    if change["kind"] != "accumulated":
-        return
-    deadlines = [last.pending_members[aid].deadline_at for aid in change["added"]
-                 if aid in last.pending_members]
-    if deadlines:
-        due = max(ended_at, min(deadlines))
-        await store.db.execute(update(S).where(*store.where(
-            S, S.c.subject_type == subject, S.c.subject_id == identity,
-            S.c.last_completed_attempt_id == attempt["id"], S.c.next_check_at > due,
-        )).values(next_check_at=due))
+    if not last or last.basis_attempt_id != attempt["id"] or last.decision.reason != "task_pending":
+        return None
+    frozen = await read_trigger(store, subject, identity, attempt_id=attempt["id"])
+    if not frozen or frozen.run_id != attempt["run_id"]:
+        return None
+    if last.change == "material" or business_change(subject, frozen.signals, last.signals):
+        return ended_at
+    if last.change == "accumulated" and last.decision.deadline_at:
+        return max(ended_at, last.decision.deadline_at)
+    if last.input_digest != frozen.input_digest:
+        return ended_at
+    return None

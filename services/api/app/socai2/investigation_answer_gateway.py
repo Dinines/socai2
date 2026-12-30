@@ -90,7 +90,7 @@ def _prior_steps(parent: MemoryAnalysisRecord | None):
     return [{"kind": "model", "state": "completed", "usage": reported}]
 
 
-def prepare_answer_wire(gateway, messages, schema, output_tokens):
+def prepare_answer_wire(gateway, messages, schema, output_tokens, *, schema_name="investigation_answers"):
     """Use the exact same protocol for a new request and verification of a saved one."""
     return prepare_request(
         gateway,
@@ -102,7 +102,7 @@ def prepare_answer_wire(gateway, messages, schema, output_tokens):
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "investigation_answers",
+                    "name": schema_name,
                     "strict": True,
                     "schema": schema,
                 },
@@ -123,6 +123,7 @@ async def prepare_call(
     limits=None,
     used=(),
     reservation=None,
+    schema_name="investigation_answers",
 ):
     """A task analysis inherits the original limits and all already charged steps."""
     policy = active_policy()
@@ -173,7 +174,7 @@ async def prepare_call(
         ):
             raise StoreError(INPUT_CONTRACT_REJECTED, 422)
         wire = prepare_answer_wire(
-            gateway, messages, schema, model.output_tokens["Deep"]
+            gateway, messages, schema, model.output_tokens["Deep"], schema_name=schema_name
         )
         size = len(encoded(wire))
         if size > model.max_prepared_bytes:
@@ -202,6 +203,8 @@ async def prepare_call(
             "deadline_at": limits.deadline_at.isoformat(),
             "timeout_seconds": policy.single_model_timeout_seconds,
         }
+        if "knowledge_refs" in schema.get("$defs", {}).get("QuestionAnswer", {}).get("properties", {}):
+            request["cite_history"] = True
         if _credential_in(gateway, encoded(request).decode("utf-8")):
             raise StoreError(INPUT_CONTRACT_REJECTED, 422)
         return gateway, request
@@ -306,7 +309,7 @@ def _returned(gateway, payload, request):
         result["error"] = "model_usage_unknown_or_inconsistent"
     elif (
         recorded["total_tokens"] > request["measurement"]["reserved_total_tokens"]
-        or recorded["output_tokens"] > request["wire"]["max_tokens"]
+        or recorded["output_tokens"] > request["wire"].get("max_tokens", request["wire"].get("max_output_tokens"))
     ):
         result["error"] = "provider_usage_exceeds_reservation"
     else:
@@ -334,5 +337,8 @@ async def execute_call(gateway, request, remaining_seconds):
             INPUT_CONTRACT_REJECTED,
         ):
             return _receipt(execution, "model_execution_error")
-        return _receipt(execution, failure.error_code)
+        receipt = _receipt(execution, failure.error_code)
+        if model_dispatch_fact(exc) is True:
+            receipt["request_dispatched"] = True
+        return receipt
     return _returned(gateway, payload, request)

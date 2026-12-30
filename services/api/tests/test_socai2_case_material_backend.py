@@ -174,3 +174,67 @@ def test_profile_rejects_ambiguous_paths_and_unconfigured_reference_protection(p
     monkeypatch.setattr(Path, "read_bytes", lambda file: encoded(config) if file == path else read(file))
     with pytest.raises(ValueError, match="case_material_backend_paths_invalid"):
         runtime_policy.load_case_profile({"profile": path.name})
+
+
+@pytest.mark.parametrize(("business", "coverage"), [(False, False), (False, True), (True, True)])
+def test_scope_routing_is_not_evidence_even_via_frozen_material(profile, business, coverage):
+    from app.socai2.baseline_contracts import Question
+    from app.socai2.baseline_store import digest
+
+    aid, original = material()
+    original["raw_json"] = None
+    original["ocsf_json"] = {"activity": {"source": uuid4().hex}}
+    routing = {key: uuid4().hex for key in (
+        "source", "source_namespace", "source_identity_key", "tenant_id", "connector_type", "connector_id")}
+    routing.update(source="lyc_" + routing["source"], connector_type="lyc_" + routing["connector_type"])
+    extension = {"extension": {"source": uuid4().hex, "count": 0, "enabled": False, "items": []}} if business else {}
+    # The second projection removes coverage metadata even for explicitly referenced parents.
+    original["source_scope"] = {**routing, **extension}
+    if coverage:
+        original["source_scope"].update(kind="original", complete=True)
+    before = encoded(original)
+    raw = context(profile, aid, original).model_dump(mode="json")
+    task_id, statement = str(uuid4()), uuid4().hex
+    refs = [reference("alert_material", original["id"], "source_label", path)
+            for path in ("$.source_scope", "$.source_scope.source")]
+    raw["tasks"][task_id] = {"task_id": task_id, "usable_feedback": True, "limitations": [],
+        "revision": {"result_text": statement, "result_scope": raw["scope"], "result_source_refs": refs}}
+    raw["citation_roles"][f"$.tasks.{task_id}.revision"] = "human_statement"
+    frozen = Context.model_validate(raw)
+    question = Question(id="detection_facts", text="核对已有观察。", scope=frozen.scope,
+                        evidence_requirements=[], state="open", answer=None, evidence_refs=[], limitations=[])
+    frozen = frozen.model_copy(update={"questions": [question]})
+    base = json.loads(encoded(case_model_boundary.build(frozen, uuid4(), [], [], {aid: original})))
+    deep = case_followup_input.build("Deep", frozen, base, {}, question_id=question.id)
+    final = case_followup_input.build("C6", frozen, base, {})
+    for view in (base, deep, final):
+        assert view["ready"]
+        prompt = "\n".join(m["content"] for m in view["messages"])
+        assert all(value not in prompt for value in routing.values())
+        if view is not deep:
+            assert statement in prompt
+        assert original["ocsf_json"]["activity"]["source"] in prompt
+        if business:
+            assert extension["extension"]["source"] in prompt
+        refs = [s for s in view["source_map"].values() if s["ref"]["source_path"] == "$.source_scope"]
+        assert len(refs) == int(business)
+        assert all(s["alert_ids"] == [aid] and s["ref"]["role"] == "source_label" for s in refs)
+        hidden = {o["path"]: o["value_sha256"] for o in view["omissions"]
+                  if o.get("material_id") == original["id"] and o["reason"] == "platform_material_metadata"}
+        assert all(hidden["$.source_scope." + key] == digest(value) for key, value in routing.items())
+    if business:
+        row, = [r for r in base["input_ledger"]["records"] if r["ref"]["source_path"] == "$.source_scope"]
+        assert encoded(row["value"]) == encoded(extension)
+        assert row["original_value"] == original["source_scope"]
+    identity = str(uuid4())
+    fields = [{"source_path": path, "value": value, "transform": "identity", "conflict": False}
+              for path, value in [("$.source_scope", original["source_scope"]),
+                                  ("$.source_scope.source", routing["source"]),
+                                  ("$.ocsf_json.activity.source", original["ocsf_json"]["activity"]["source"])]]
+    payload = {"type": "materials", "members": {aid: {"material_id": original["id"], "fields": fields}}}
+    registry = case_followup_input.Sources(frozen, base,
+        {identity: {"content_json": payload, "schema_version": case_followup_input.EVIDENCE_SCHEMA}}, {})
+    for i in range(3):
+        ref = reference("artifact", identity, "observation", f"$.members.{aid}.fields.{i}")
+        assert (registry.resolve({"ref": ref, "alert_ids": [aid]}) is None) == (i < 2)
+    assert encoded(original) == before

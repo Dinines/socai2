@@ -1,5 +1,9 @@
 # 调查重构 · 从业务入口到函数调用
 
+2026-12-29 · [R1–R6 实施合同与首步验收](alert-investigation-implementation-20261229.md) · [告警、事件、调查与人工交班](../../../../docs/design/alert-incident-case-collaboration-20261229.md) · [案件空间现有操作清单](../../../../docs/integration/case-workspace-actions.md)。本次只落设计，任务以[现有变更](../tasks.md#告警到持续调查重构-r1r6)为准。
+
+2026-12-29 · [告警到持续调查的整体方案](../../../../docs/design/alert-investigation-refactor-20261229.md) · [内部接口替换、对外兼容和分步验收](alert-investigation-refactor-20261229.md)。两份均为设计评审稿，尚未切换现行行为。
+
 2026-12-12 · [三层业务流程](../alert-investigation-overview-20261212.md) · [调用方与请求合同](ports.md) · [全部函数索引](functions.md) · [共享数据结构](shared.pyi) · [需求到接口审计](design-audit.md) · [开源选型](open-source.md) · [三路同题接入验证](open-source-trial.md) · [首版需求和实施顺序](implementation-plan.md) · [案件记忆逐项定义](memory-contract.md) · [案件历史流程](02-history.md#案件历史如何进入更新和使用) · [冻结目录](first-read.md) · [案内记忆的保存与恢复](question-storage.md) · [在办事件跟随](incident-inflow.md) · [跨轮人工复核](recheck.md) · [换版核对](material-revision.md) · [替代版复核](replacement.md) · [题级记忆取材](memory-context.md) · [整案逐题作答](memory-answers.md) · [退回题定向补核](memory-followup.md) · [Hindsight 固定题刷新](hindsight-refresh.md) · [人工复核证据方向](direction-review.md) · [同题跨批综合](batch-analysis.md) · [按题增量续查](incremental-analysis.md) · [逐题确认](confirm-candidate.md) · [综合压缩与回溯](summary-compression.md) · [War Room 同案协作](war-room.md) · [首屏交接和依赖](war-room-handover.md) · [产品页到数据库](war-room-product.md) · [阶段报告草稿](stage-report.md) · [证据与来源](report-evidence.md) · [关键实体](report-entities.md) · [调查图谱的场景与输入输出](investigation-graph.md) · [4177 记忆查阅](4177-memory-view.md) · [调查进度图](../alert-investigation-progress.svg) · [记忆进度图](../investigation-memory-progress.svg)
 
 **怎样查一个需求。** 例如“把事件升级为调查”，从 [人工升级入口](03-incidents.md#L54) 找到 `promote_incident`，查看 [PromoteIncident 和 Promotion](incidents.pyi#L178) 的每个字段，再沿 `ensure_opening → append_delta → apply_delta` 查看什么时候产生调查编号、首版材料和待核问题。已经在办时走 `route_case`，无需再次调用升级入口。

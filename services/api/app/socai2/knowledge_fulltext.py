@@ -36,7 +36,10 @@ def rules():
 
 
 async def qualify(store, tenant, case_id, run_id, context, rows, selectors):
-    policy, _ = rules()
+    from . import knowledge_lifecycle as lifecycle
+
+    policy, fingerprint = rules()
+    current = await lifecycle.documents(store.db,tenant,[UUID(str(row["record_id"])) for row in rows])
     by_key = {(key["object_key"], key["namespace"]): key for key in selectors}
     questions = business_question_scopes(context.questions)
     matched_keys = {}
@@ -46,6 +49,15 @@ async def qualify(store, tenant, case_id, run_id, context, rows, selectors):
         doc = row["record"]
         row.update(content_sha256=content_hash({**doc, "tenant_id": str(tenant)}),
                    query_alert_ids=key["alert_ids"], query_source_paths=key["source_paths"])
+        original = current.get(str(row["record_id"]))
+        if issue := lifecycle.unavailable(original,tenant,context.captured_at):
+            row["input_exclusion"] = issue
+            continue
+        if (str(original["id"])!=str(doc["id"]) or content_hash(original)!=row["content_sha256"]
+                or doc["doc_kind"] not in policy.document_kinds):
+            row["input_exclusion"] = "knowledge_document_mismatch"
+            continue
+        row["binding"] = lifecycle.binding(original,fingerprint,"investigation_guidance",context.captured_at)
         if policy.guidance_tag not in (doc["tags"] or []):
             row["input_exclusion"] = "knowledge_fulltext_guidance_not_declared"
             continue

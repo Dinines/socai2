@@ -10,7 +10,13 @@ from sqlalchemy import update
 
 from .baseline_store import C, StoreError, digest
 from .case_data import OCSF_OBSERVATION_PATHS, Lookup, pointer, save_index
-from .case_data_contracts import KIND, SCHEMA, EvidenceIndex
+from .case_data_contracts import (
+    KIND,
+    MAX_EVIDENCE_OBJECTS,
+    SCHEMA,
+    EvidenceIndex,
+    EvidenceObject,
+)
 
 
 def saved_ref(kind, identity, path, role):
@@ -18,7 +24,27 @@ def saved_ref(kind, identity, path, role):
         "source_path": path, "row_keys": [], "role": role}
 
 
-def material_entry(aid, material):
+def material_objects(aid, material, objects, omissions):
+    """Record occurrence on this exact frozen material, independent of verdicts."""
+    mid = str(material["id"])
+    owner = (str(material["tenant_id"]), str(material["alert_id"]), mid)
+    keys = set()
+    for row in objects:
+        if owner[1] != aid or tuple(str(row.get(k)) for k in ("tenant_id", "alert_id", "material_id")) != owner:
+            omissions.append("object_outside_frozen_material")
+            continue
+        try:
+            ref = EvidenceObject(material_id=mid, object_key=row.get("object_key"))
+        except ValidationError:
+            omissions.append("invalid_frozen_object_key")
+            continue
+        keys.add(ref.object_key)
+    if len(keys) > MAX_EVIDENCE_OBJECTS:
+        omissions.append("evidence_object_limit")
+    return [{"material_id": mid, "object_key": key} for key in sorted(keys)[:MAX_EVIDENCE_OBJECTS]]
+
+
+def material_entry(aid, material, objects, omissions):
     if material["material_state"] != "complete":
         return None
     root = ["ocsf_json"]
@@ -37,13 +63,16 @@ def material_entry(aid, material):
     if not refs:
         return None
     return {"evidence_id": "material:" + str(material["id"]), "title": "告警原始材料 · " + aid,
-        "type": "alert_material", "alert_ids": [aid], "object_keys": [], "source_refs": refs,
+        "type": "alert_material", "alert_ids": [aid], "source_refs": refs,
+        "object_keys": material_objects(aid, material, objects, omissions),
         "verdict": "unknown", "verdict_sources": [], "threat": None, "remediation": None, "state": "active"}
 
 
 async def publish_directory(store, run, context, step_id):
     """Inside C6's locked publication transaction, before adopting its result."""
     cas = await store.case(run["case_id"])
+    if cas["handling_status"] == "resolved":
+        return {"state": "skipped", "reason": "case_reopen_required", "artifact_id": None}
     current = cas["current_evidence_artifact_id"]
     if (cas["scope_revision"] != context.case["scope_revision"]
             or str(current) != str(context.case.get("current_evidence_artifact_id"))):
@@ -63,7 +92,8 @@ async def publish_directory(store, run, context, step_id):
         if curated:
             return {"state": "skipped", "reason": "existing_curated_evidence_directory",
                 "artifact_id": str(current)}
-    fresh = await store.input_freshness(run["id"])
+    await store.lock_basis(run["id"])
+    fresh = await store.write_freshness(run["id"])
     if fresh["state"] != "current":
         return {"state": "skipped", "reason": "stale_input", "artifact_id": None}
     entries, omissions = [], []
@@ -74,7 +104,7 @@ async def publish_directory(store, run, context, step_id):
         material = await store.read_material(run["case_id"], run["id"], UUID(item.material["id"]))
         if material["material_state"] != "complete":
             omissions.append("frozen_material_not_complete")
-        entry = material_entry(aid, material)
+        entry = material_entry(aid, material, item.objects, omissions)
         if entry:
             entries.append(entry)
     revisions = {str(t.revision["id"]): t.revision for t in context.tasks.values() if t.usable_feedback}

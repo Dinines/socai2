@@ -176,9 +176,7 @@ async def test_readers_count_each_opening_and_check_attempt_once(application, wo
         state = await application.service.read_investigation_memory(
             store.tenant_id, store.case_id
         )
-        await prepared.memory._save_change(
-            store, uuid4(), prepared.prepare_inflow(state, item)
-        )
+        await prepared.save_inflow(store, state, item)
     second = await execution.execute(application, worker)
     assert second.decision.binding.selection == "pending" and second.calls
     await check_delivery(application, worker, second)

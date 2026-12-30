@@ -6,7 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app.socai2 import alert_attck, alert_model_boundary, alert_output_adapter, runtime_policy
+from app.socai2 import (
+    alert_attck,
+    alert_model_boundary,
+    alert_output_adapter,
+    runtime_policy,
+)
 from app.socai2.baseline_model_view import blocked
 from app.socai2.baseline_store import StoreError
 from app.socai2.model_protocol import DEEPSEEK_PROTOCOL, prepare_request
@@ -55,18 +60,23 @@ def test_attck_wire_schema_uses_only_behavior_sources(provider, profile, has_beh
     assert not validator.is_valid(review)
     for alias in (*roles, "unknown"):
         mapping = {"tactic_id": "TA0001", "technique_id": None, "evidence_ids": [alias]}
-        assert validator.is_valid({**review, "attck_mappings": [mapping]}) == (alias in {"observed", "human"})
+        assert validator.is_valid({**review, "attck_mappings": [mapping]}) == (alias == "observed")
     mapping = {"tactic_id": "TA0001", "technique_id": None, "evidence_ids": []}
     assert not validator.is_valid({**review, "attck_mappings": [mapping]})
     assert not validator.is_valid({**review, "attck_mappings": [{**mapping, "evidence_ids": ["observed"] * 31}]})
     decisive = {**review, "verdict": "benign", "attck_mappings": []}
     assert not validator.is_valid(decisive)
+    assert not validator.is_valid({**decisive, "evidence_ids": ["human"]})
     assert validator.is_valid({**decisive, "evidence_ids": ["observed"]}) == has_behavior
 
 
 @pytest.mark.parametrize("stage", ["A", "I"])
 def test_material_ownership_reaches_model_messages_and_citation_values(sample, stage):
-    from app.socai2 import incident_model_boundary, incident_output_adapter, material_json
+    from app.socai2 import (
+        incident_model_boundary,
+        incident_output_adapter,
+        material_json,
+    )
     from app.socai2.baseline_store import digest
     from test_socai2_incident_model_boundary import frozen_sample
 
@@ -248,6 +258,19 @@ def test_history_selection_keeps_business_judgments_and_human_text_without_envel
     assert any(row['reason'] == 'history_catalog_only' for row in prepared['omissions'])
     retained = next(sid for sid, entry in prepared['source_map'].items() if entry['ref']['role'] == 'prior_analysis')
     body = answer(prepared)
+    from uuid import uuid4
+
+    from app.socai2 import ai_stage_delivery
+
+    assert prepared["fact_refs"]
+    for role in ("prior_analysis", "human_statement"):
+        sid = next(s for s, src in prepared["source_map"].items() if src["ref"]["role"] == role)
+        wire = json.dumps({**body, "verdict": "benign", "evidence_ids": [sid]})
+        received = ai_stage_delivery.receive("A", wire, prepared, uuid4())
+        assert received["result"] is None and not received["use"]["conclusion_available"]
+        assert "$.verdict" not in received["use"]["material_paths"]
+        assert any(item["reason_code"] == "alert_answer_requires_direct_source"
+                   for item in received["invalid_units"])
     body['evidence_ids'].append(retained)
     result = alert_output_adapter.parse(json.dumps(body), prepared)
     assert any(ref.source_path.endswith('.record.triage') for ref in result.source_refs)
@@ -264,3 +287,19 @@ def test_structured_text_selects_unique_fields_without_dropping_zero_false_or_em
     assert prepared['selected_values'][sid] == {'additional_allowed': False, 'additional_permissions': []}
     assert '"additional_allowed":false' in prepared['user'] and '"additional_permissions":[]' in prepared['user']
     assert any(row['reason'] == 'serialized_material_business_fields' for row in prepared['omissions'])
+
+
+def test_activity_paths_and_array_hashes_survive_publication(sample):
+    from app.socai2.stage_results import validate_refs
+
+    material = sample[0]["members"][0]["material"]
+    material["ocsf_json"].update(traffic={"bytes": 0, "packets_out": 1}, start_time=1, end_time=2,
+        hash_sha256="a" * 64, file={"hashes": [{"algorithm": "SHA-256", "value": "a" * 64}]})
+    request = build(sample)
+    paths = {entry["ref"]["source_path"] for entry in request["source_map"].values()
+             if entry["ref"]["role"] == "observation"}
+    assert {"$.ocsf_json." + key for key in ("traffic.bytes", "traffic.packets_out", "start_time",
+            "end_time", "hash_sha256", "file.hashes.0.value")} <= paths
+    result = alert_output_adapter.parse(json.dumps(answer(request)), request)
+    payload = result.model_dump(mode="json")
+    validate_refs(payload, sample[0], sample[1])

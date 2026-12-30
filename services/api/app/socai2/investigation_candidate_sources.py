@@ -66,7 +66,9 @@ async def _single(store, case_id, identity, question_id):
         and claim["scope_revision"] == context.scope_revision
         and claim["material_digest"] == pointers
     )
-    messages, mapping, schema = prepare_questions(context)
+    messages, mapping, schema = prepare_questions(
+        context, cite_history=record.request.get("cite_history", False)
+    )
     _require(encoded(mapping) == encoded(record.mapping))
     _require(verified_exchange(record.request, record.response, messages, schema))
     questions, issues = review_answers(record.response["content"], context, mapping)

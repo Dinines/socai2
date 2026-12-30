@@ -4,8 +4,14 @@ import unittest
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+from app.socai2.baseline_evidence_index import material_entry
 from app.socai2.baseline_store import StoreError, digest
-from app.socai2.case_data import evidence_view, export_page_data, source_binding, validate_sources
+from app.socai2.case_data import (
+    evidence_view,
+    export_page_data,
+    source_binding,
+    validate_sources,
+)
 from app.socai2.case_data_contracts import EvidenceIndex
 from pydantic import ValidationError
 
@@ -51,7 +57,7 @@ class PageDataHTTPTest(unittest.IsolatedAsyncioTestCase):
         principal=CurrentUser(UUID(int=3),TEN,'admin','synthetic@example.test',scopes=['cases:read'])
         service=AsyncMock()
         service.read_page_data.return_value={'schema_version': 'socai2.case-page-data.v1','classification': None,
-            'due_at': None,'determination': None,'assessment': None,'evidence': {'artifact_id': None,'state': 'not_recorded',
+            'determination': None,'assessment': None,'evidence': {'artifact_id': None,'state': 'not_recorded',
             'evidence_count': None,'threat_count': None,'covered_alert_ids': [],'uncovered_alert_ids': [],
             'excluded_evidence_ids': [],'limitations': [],'entries': [],'index': None}}
         service.update_page_data.return_value={'case_id': CASE,'row_version': 2,'changed': True,'current_evidence_artifact_id': None}
@@ -59,10 +65,11 @@ class PageDataHTTPTest(unittest.IsolatedAsyncioTestCase):
         app.dependency_overrides[api.get_service]=lambda:service
         path=f'/api/v1/socai2/cases/{CASE}/page-data'
         body={'operation_key': str(UUID(int=99)),'expected_row_version': 1,'classification': 'informational',
-            'due_at': '2026-11-12T17:00:00+08:00','source': 'manual','source_note': 'contract test'}
+            'source': 'manual','source_note': 'contract test'}
         async with AsyncClient(transport=ASGITransport(app=app),base_url='http://synthetic.local') as client:
             response=await client.get(path)
             self.assertEqual(response.status_code,200)
+            self.assertNotIn('due_at', response.json())
             self.assertIsNone(response.json()['evidence']['evidence_count'])
             service.read_page_data.assert_awaited_once_with(TEN,CASE)
             self.assertEqual((await client.patch(path,json=body)).status_code,403)
@@ -71,7 +78,10 @@ class PageDataHTTPTest(unittest.IsolatedAsyncioTestCase):
             args,kwargs=service.update_page_data.await_args
             self.assertEqual(args[:2],(TEN,CASE));self.assertEqual(kwargs['actor'].user_id,principal.user_id)
             self.assertEqual((await client.patch(path,json=dict(body,classification='unknown'))).status_code,422)
-            self.assertEqual((await client.patch(path,json=dict(body,due_at='2026-11-12T17:00:00'))).status_code,422)
+            for value in (None, '2026-11-12T17:00:00+08:00'):
+                self.assertEqual((await client.patch(path,json=dict(body,due_at=value))).status_code,422)
+            service.update_page_data.assert_awaited_once()
+            self.assertEqual((await client.patch(path,json=dict(body,classification=None))).status_code,200)
             principal.scopes=['cases:read']
             publish={'operation_key': str(UUID(int=98)),'expected_row_version': 1,'expected_current_artifact_id': None,
                 'index': {'schema_version': 'socai2.case-evidence.v1','scope_revision': 1,'alert_ids': [],
@@ -104,6 +114,36 @@ def fixture():
 
 
 class PageDataTest(unittest.IsolatedAsyncioTestCase):
+    async def test_automatic_directory_uses_frozen_objects_once_without_copying_a_verdict(self):
+        aid, mid = AIDS[0], UUID(int=100)
+        material = dict(self.rows[("alert_material", mid)], material_state="complete")
+        ref = {"tenant_id": str(TEN), "alert_id": str(aid), "material_id": str(mid), "object_key": "process:1"}
+        wrong = [dict(ref, **{key: str(UUID(int=999))}, object_key=key)
+                 for key in ("tenant_id", "alert_id", "material_id")]
+        omissions = []
+        entry = material_entry(str(aid), material, [ref, *wrong, ref], omissions)
+        self.assertEqual(entry["object_keys"], [{"material_id": str(mid), "object_key": "process:1"}])
+        self.assertEqual(set(omissions), {"object_outside_frozen_material"})
+        self.assertEqual((entry["verdict"], entry["threat"]), ("unknown", None))
+        index = EvidenceIndex.model_validate(dict(self.payload, entries=[entry]))
+        await validate_sources(index, TEN, CASE, self.lookup, {(str(mid), "process:1"): aid})
+        with self.assertRaises(StoreError):
+            await validate_sources(index, TEN, CASE, self.lookup, {(str(mid), "process:1"): AIDS[1]})
+
+    def test_objects_do_not_create_evidence_and_overflow_preserves_the_material(self):
+        aid, mid = AIDS[0], UUID(int=100)
+        material = dict(self.rows[("alert_material", mid)], material_state="complete")
+        refs = [{"tenant_id": TEN, "alert_id": aid, "material_id": mid, "object_key": f"host:{i:02d}"}
+                for i in range(50, -1, -1)]
+        omissions = []
+        self.assertIsNone(material_entry(str(aid), dict(material, raw_json={}), refs, omissions))
+        self.assertEqual(material_entry(str(aid), material, [], omissions)["object_keys"], [])
+        self.assertFalse(omissions)
+        entry = material_entry(str(aid), material, refs + [dict(refs[0], object_key=" ")], omissions)
+        self.assertEqual([x["object_key"] for x in entry["object_keys"]], [f"host:{i:02d}" for i in range(50)])
+        self.assertEqual(set(omissions), {"invalid_frozen_object_key", "evidence_object_limit"})
+        self.assertEqual(len(EvidenceIndex.model_validate(dict(self.payload, entries=[entry])).entries), 1)
+
     def setUp(self):
         self.rows,self.payload,self.cas=fixture()
         async def lookup(kind,identity):return self.rows.get((kind,identity))

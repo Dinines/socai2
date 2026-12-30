@@ -6,7 +6,9 @@
 
 ## What Changes
 
-- [21 的事件综合 V5 发布](investigation_interfaces/implementation-plan.md#事件综合-v5-修订-3-部署到-21)明确按专用策略启用本协议，分别验收已部署分批路径和 Kafka 单案的正常调查路径。
+- 2026-12-29 已按[告警、事件和持续调查重构](investigation_interfaces/alert-investigation-implementation-20261229.md)启动分会话实施和验收。先处理事件入选材料和案件依赖，再分步接入归属、触发、知识和[人工交接](../../../docs/design/alert-incident-case-collaboration-20261229.md)。系统自动跟进，关键决定由人确认。内部统一比较及接续，旧执行只读。每步核历史引用、在办操作和页面合同。对外沿用现行接口，确有缺口再增量提供。处置执行和第二套协作工作台不在范围内。
+
+- 2026-12-28 [案件工作台、攻击链复核与三层响应建议](investigation_interfaces/case-workspace-and-advice.md)。页面入口已在本地整合。按负责人最新要求，先定[统一响应动作及合同](../../../docs/integration/response-advice.md)，直接采用新规范。告警分诊、事件最终诊断发布后以及案件判断采用后，分别启动独立建议会话。仅提供建议，不触发处置。攻击链复核单独按计划推进。
 
 - [事件综合继承与局部保留](design.md#事件综合-v5-继承与局部保留)在新 V5 计划中减少重复录入。保留判断原文、逐项证据与方向。关系拆题导致事件拒收时，仅保留经单独核验的过程材料供回查，正式采用门槛不变。
 
@@ -155,3 +157,5 @@
 [本机常驻站](investigation_interfaces/product-alignment.md)将产品前端和真实平台接入现有本机调查服务。临时合成预览不承担正式登录或日常使用。
 
 [War Room 正式产品链路](investigation_interfaces/war-room-product.md)经现有平台代理和原生只读入口读取同案记忆。本次[本机产品联验](investigation_interfaces/war-room-product.md#4188-整案进展与同题对照)只补原题区间对照与历史回看，连同整案首屏定向部署到 4188 Web。
+
+[01–57 评审后的六步修订](investigation_interfaces/flow-close-01-06.md)补齐同版再次调查、主动取证、逐题人工采纳与跨流程运营统计。本次交付包含同名 SpiritHub 工作树和本机站点，响应只读建议合同保持原状。

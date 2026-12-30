@@ -145,3 +145,27 @@ def test_prefix_cannot_borrow_eligibility_or_change_source_roles(sample):
     request["source_map"][direct]["ref"]["role"] = "source_label"
     with pytest.raises(AnalysisRejected, match="c6_statement_needs_support"):
         delivery.verify_signed_statements(receipt, originals, context, report)
+
+
+@pytest.mark.parametrize("direction", ["support_ids", "counter_ids"])
+@pytest.mark.parametrize("owner", ["other", "shared"])
+@pytest.mark.parametrize("conclusion", [False, True])
+def test_single_occurrence_keeps_scope_on_both_sides(sample, direction, owner, conclusion):
+    request, context, _ = build(sample)
+    first, other = list(context.alerts)[:2]
+    aliases = request["case_boundary"]["member_aliases"]
+    qid = context.questions[0].id
+    request["case_boundary"]["question_members"][qid] = [first]
+    sources = request["source_map"]
+    direct = next(s for s, r in sources.items() if r["alert_ids"] == [first] and r["ref"]["role"] == "observation")
+    external = uuid4().hex
+    sources[external] = {"ref": {**sources[direct]["ref"], "role": "human_statement"},
+                         "alert_ids": [other] if owner == "other" else [first],
+                         "original_scope": {"alert_ids": [other] if owner == "other" else [first, other]}}
+    statement = dict(generation.supported(request), support_ids=[direct], counter_ids=[])
+    statement[direction].append(external)
+    raw = {"state": "supported" if conclusion else "answered", "statements": [statement],
+           "limitations": [], **({"alert_ids": [aliases[first]]} if conclusion else {"id": qid})}
+    with pytest.raises(AnalysisRejected, match="c6_statement_scope_invalid"):
+        output.restore_statement_unit(raw, request, "$.conclusion" if conclusion else "$.analysis.questions[0]",
+                                      new_review(), conclusion=conclusion)

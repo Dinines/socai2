@@ -9,45 +9,26 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from .incident_inputs import BATCH_STAGE, SELECTION_VERSION, frozen_priority_sql
-from .stage_inputs import VERSION, incident_source_sql
+from .incident_inputs import SELECTION_VERSION
+from .stage_inputs import VERSION, batch_run_sql, selected_freshness_sql
 
 MATERIAL_VERSION = "socai2.case-incident-material.v1"
 
 
-def _selected_versions(body):
-    # Compare the I selection, including selected members outside this Case.
-    # Guard older/malformed snapshots before expanding the stored member array.
-    return f"""(SELECT jsonb_agg(jsonb_build_array(
-        member->'alert'->'id', member->'alert'->'latest_material_id',
-        member->'material'->'id', member->'material'->'revision')
-        ORDER BY member->'alert'->>'id')
-      FROM jsonb_array_elements(CASE WHEN jsonb_typeof({body}->'members')='array'
-        THEN {body}->'members' END) member)"""
-
-
-def source_sql(*, check_material_versions=False):
-    # Only manual reads may use the historical selection limit. The automatic
-    # path binds the I executor's current policy and compares the resulting inputs.
-    current = incident_source_sql(selection_limit="""COALESCE(CAST(:incident_limit AS bigint),
-        CASE WHEN f.content_json->'input_selection'->>'limit' ~ '^[1-9][0-9]{0,17}$'
-             THEN CAST(f.content_json->'input_selection'->>'limit' AS bigint) ELSE 0 END)""",
-        priority_sql=frozen_priority_sql("f.content_json"))
-    # SOURCE_SQL has its own `incidents i`; using i.id there would select every
-    # tenant incident. Bind the outer task's subject through a distinct alias.
-    current = current.replace(":kind", "'incident_diagnosis'").replace(":id", "case_material_task.subject_id").replace(":version", "'" + VERSION + "'")
-    # A material replacement can leave both triage and feedback absent. Verify
-    # versions for a synthesis even when an older Case policy is reading it.
-    versions = f'{_selected_versions("f.content_json")}={_selected_versions("live.body")}'
-    if not check_material_versions:
-        versions = f"(ip.name IS DISTINCT FROM '{BATCH_STAGE}' OR {versions})"
-    matches = f"""(WITH live(body) AS MATERIALIZED ({current})
-        SELECT f.content_json->'change_view'=live.body->'change_view' AND {versions}
-        FROM live)"""
+def source_sql():
+    # Check every selected I member before intersecting with this Case. The
+    # automatic caller supplies its policy limit; manual reads replay the original.
+    batch = batch_run_sql("r")
+    matches = selected_freshness_sql("f.content_json", "case_material_task.subject_id", batch, limit=":incident_limit")
     # Select only one immutable answer; never merge units from different Runs.
     return f"""(SELECT jsonb_build_object('task',to_jsonb(case_material_task),'attempt',to_jsonb(a),
       'run',to_jsonb(r),'input',to_jsonb(f),'receipt',to_jsonb(d),
-      'diagnosis',to_jsonb(j),
+      'diagnosis',to_jsonb(j), 'batch',{batch},
+      'link_generations',(SELECT jsonb_object_agg(m#>>'{{alert,id}}',
+            socai2.basis_generation(r.tenant_id,'link',(m#>>'{{membership,id}}')::uuid))
+         FROM jsonb_array_elements(f.content_json->'members') m),
+      'selected_basis',(SELECT jsonb_object_agg(aid,socai2.baseline_member_basis(r.tenant_id,aid::uuid))
+        FROM jsonb_array_elements_text(f.content_json#>'{{input_selection,selected_alert_ids}}') selected(aid)),
       'stage_step',to_jsonb(ip),'model_step',to_jsonb(im),'response',to_jsonb(reply),
       'has_call',CASE WHEN d.content_json->'execution'->>'kind'='program' THEN
         EXISTS (SELECT 1 FROM socai2.run_steps ms WHERE ms.tenant_id=r.tenant_id AND ms.run_id=r.id AND ms.kind='model')
@@ -78,6 +59,7 @@ def source_sql(*, check_material_versions=False):
       WHERE a.tenant_id=:tenant AND a.subject_type='incident' AND a.subject_id=i.id
         AND a.kind='incident_diagnosis' AND a.local_state='ended' AND a.local_ended_at IS NOT NULL
         AND case_material_task.state IN ('completed','failed') AND case_material_task.ended_at IS NOT NULL
+        AND (case_material_task.observed_input_digest IS NULL OR case_material_task.observed_input_digest=a.input_digest)
         AND case_material_task.next_retry_at IS NULL
         AND r.state IN ('completed','failed','unknown')
         AND NOT EXISTS (SELECT 1 FROM socai2.analysis_attempts newer
@@ -87,9 +69,12 @@ def source_sql(*, check_material_versions=False):
             AND active.kind='incident_diagnosis' AND (active.state='running' OR
               (active.state='waiting' AND active.started_at IS NOT NULL AND active.next_retry_at IS NOT NULL)))
         AND f.content_json->>'selection_version'='{SELECTION_VERSION}'
-        AND (ip.name IS DISTINCT FROM '{BATCH_STAGE}' OR
+        AND (r.state<>'completed' OR j.id=i.latest_diagnosis_id)
+        AND (NOT {batch} OR
              (r.state='completed' AND j.state='completed' AND j.id=i.latest_diagnosis_id))
-        AND {matches}
+        AND f.schema_version='{VERSION}' AND f.material_state='complete' AND f.blob_ref IS NULL
+        AND (j.id IS NULL OR (j.input_artifact_id=f.id AND j.source_fingerprint=f.sha256))
+        AND {matches}='current'
       ORDER BY CASE
         WHEN d.content_json->'use'->>'conclusion_available'='true'
           AND r.state='completed' AND j.state='completed' AND j.input_artifact_id=f.id AND j.source_fingerprint=f.sha256
@@ -101,6 +86,20 @@ def source_sql(*, check_material_versions=False):
             AND (u->>'kind' IN ('findings','open_questions') OR
               (u->>'kind'='members' AND u->'value'->>'state' IN ('summarized','unresolved')))) THEN 1
         ELSE 0 END DESC,a.local_ended_at DESC,a.id DESC,d.id DESC LIMIT 1)"""
+
+
+async def check_priority(store, candidate):
+    """Exclude a superseded priority selection without substituting another Run."""
+    if candidate and "selection_priority" in candidate["input"]["content_json"]:
+        from uuid import UUID
+
+        from .incident_priority import priority_freshness
+
+        status = await priority_freshness(store, UUID(candidate["input"]["incident_id"]),
+            UUID(candidate["attempt"]["id"]), candidate["input"]["content_json"])
+        if status != "current":
+            return None
+    return candidate
 
 
 def checked_artifact(row, tenant, incident, run):
@@ -201,7 +200,8 @@ def project(receipt, analysis, source, input_id, source_map, *, member_index=Non
             value = copy.deepcopy(analysis['diagnosis'][name])
             if name == 'source_ids':
                 continue
-            owners = selected if receipt['use']['conclusion_available'] else []
+            owners = [m["alert_id"] for m in analysis.get("members", [])
+                      if m["state"] != "not_reviewed"] if receipt['use']['conclusion_available'] else []
             kind = 'incident'
         elif path == business_verdict.PATH:
             owners = [member['alert_id'] for member in analysis.get('members', [])

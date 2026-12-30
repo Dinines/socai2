@@ -7,7 +7,8 @@ from pydantic import Field, ValidationError
 from .baseline_analysis_contract import AnalysisRejected, Refs, Text
 from .baseline_contracts import Contract
 from .case_citation_quality import normalized, reject_or_record
-from .citation_quality import record_references
+from .citation_quality import issue, record_references
+from .evidence_qualification import is_direct
 
 SCHEMA = "socai2.baseline-deep.v2"
 READ_SCHEMAS = {"socai2.baseline-deep.v1", SCHEMA}
@@ -52,31 +53,48 @@ def uses_statements(prepared):
     return prepared.get("case_boundary", {}).get("deep_answer_format") == STATEMENT_FORMAT
 
 
-def validate_evidence(item, source_map, path, supported, citation_review):
+def validate_evidence(item, source_map, path, supported, citation_review, members=None):
+    def reject(code, location):
+        if citation_review is not None:
+            issue(citation_review, code, location, action="exclude_dependent_claim" if supported else "review_unresolved")
+            if not supported:
+                return
+        raise AnalysisRejected(code)
+
     for field, ids in (("support_ids", item.support_ids), ("counter_ids", item.counter_ids)):
         location = path + "." + field
         record_references(citation_review, ids, source_map, location, required=field == "support_ids" and supported)
         if len(ids) != len(set(ids)) or not set(ids) <= set(source_map):
-            reject_or_record(citation_review, "source_not_in_model_input_or_duplicate", location)
+            reject("source_not_in_model_input_or_duplicate", location)
+        if members:
+            for sid in ids:
+                if sid not in source_map:
+                    continue
+                source = source_map[sid]
+                original = set((source.get("original_scope") or {}).get("alert_ids", ()))
+                if not set(source["alert_ids"]) <= members or not original <= members:
+                    reject("source_member_mismatch", location)
         if any(source_map[s]["ref"]["role"] == "execution_receipt" for s in ids if s in source_map):
-            reject_or_record(citation_review, "execution_receipt_is_not_evidence", location)
+            reject("execution_receipt_is_not_evidence", location)
     if set(item.support_ids) & set(item.counter_ids):
-        reject_or_record(citation_review, "same_source_as_support_and_counterevidence", path)
+        reject("same_source_as_support_and_counterevidence", path)
     if supported and not item.support_ids:
-        reject_or_record(citation_review, "supported_answer_needs_sources", path)
+        reject("supported_answer_needs_sources", path)
+    if supported and not any(is_direct(source_map[sid]) for sid in item.support_ids):
+        reject("supported_answer_needs_observation", path)
 
 
-def validate_answer(answer, source_map, *, citation_review=None):
+def validate_answer(answer, source_map, *, citation_review=None, members=None):
     """An answer can be retained independently of an incomplete control decision."""
-    validate_evidence(answer, source_map, "$.answer", answer.state == "supported", citation_review)
+    validate_evidence(answer, source_map, "$.answer", answer.state == "supported", citation_review, members)
     if answer.state == "unresolved" and not answer.limitations:
         reject_or_record(citation_review, "unresolved_answer_needs_limitations", "$.answer")
 
 
-def assemble_statements(raw, source_map, review):
+def assemble_statements(raw, source_map, review, *, members=None):
     answer = StatementAnswer.model_validate(raw)
     for index, statement in enumerate(answer.statements):
-        validate_evidence(statement, source_map, f"$.answer.statements[{index}]", answer.state == "supported", review)
+        validate_evidence(statement, source_map, f"$.answer.statements[{index}]", answer.state == "supported", review, members)
     if answer.state == "unresolved" and not answer.limitations:
         reject_or_record(review, "unresolved_answer_needs_limitations", "$.answer")
     return Answer(state=answer.state, text="\n".join(s.text for s in answer.statements),
@@ -98,7 +116,7 @@ def validate_control(value, bindings, question_id):
     return value
 
 
-def parse(content, source_map, bindings, question_id, *, citation_review=None, statements=False):
+def parse(content, source_map, bindings, question_id, *, citation_review=None, statements=False, members=None):
     def pairs(items):
         result = {}
         for k, v in items:
@@ -113,7 +131,7 @@ def parse(content, source_map, bindings, question_id, *, citation_review=None, s
     try:
         raw = normalized(json.loads(content, object_pairs_hook=pairs, parse_constant=invalid_number), citation_review)
         if statements and isinstance(raw, dict) and raw.get("answer") is not None:
-            raw["answer"] = assemble_statements(raw["answer"], source_map, citation_review)
+            raw["answer"] = assemble_statements(raw["answer"], source_map, citation_review, members=members)
         value = Decision.model_validate(raw)
     except (ValueError, TypeError, ValidationError) as exc:
         if isinstance(exc, AnalysisRejected):
@@ -121,7 +139,7 @@ def parse(content, source_map, bindings, question_id, *, citation_review=None, s
         raise AnalysisRejected("deep_shape_invalid") from None
     validate_control(value, bindings, question_id)
     if value.answer is not None and not statements:
-        validate_answer(value.answer, source_map, citation_review=citation_review)
+        validate_answer(value.answer, source_map, citation_review=citation_review, members=members)
     return value
 
 

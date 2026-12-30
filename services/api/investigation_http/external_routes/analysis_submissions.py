@@ -10,9 +10,11 @@ from investigation_http.analysis_submission_contracts import (
     AnalysisTaskReceipt,
     CaseInvestigationSubmitRequest,
 )
-from investigation_http.dependencies import analysis_submission_service
-from investigation_http.errors import check_query, invoke_record
-from investigation_http.ports import AnalysisSubmissions
+from investigation_http.change_contracts import IncidentInvestigationReceipt
+from investigation_http.contracts import IncidentInvestigationRequest
+from investigation_http.dependencies import analysis_submission_service, case_service
+from investigation_http.errors import actor, check_query, invoke_record
+from investigation_http.ports import AnalysisSubmissions, CaseOperations
 from investigation_http.run_record_contracts import RecordError, RecordValidationError
 
 Context = Annotated[BusinessContext, Depends(business_context)]
@@ -25,6 +27,16 @@ RESPONSES = {
 }
 case_router = APIRouter(prefix="/socai2", responses=RESPONSES)
 incident_router = APIRouter(prefix="/socai2", responses=RESPONSES)
+
+
+@incident_router.post("/incidents/{incident_id}/investigation-cases", response_model=IncidentInvestigationReceipt,
+                      status_code=201, tags=["socai2-incidents"], summary="从单事件发起调查案件")
+async def create_incident_investigation(request: Request, incident_id: UUID, body: IncidentInvestigationRequest,
+                                        user: Context, service: Annotated[CaseOperations, Depends(case_service)]):
+    """指定目标须整事件由单案承接。重放沿用原回执，登记进度读案件 update-status。"""
+    check_query(request, set())
+    return await invoke_record(service.create_incident_investigation(
+        user.tenant_id, incident_id, body, actor=actor(user)))
 
 
 @case_router.post("/cases/{case_id}/investigations", response_model=AnalysisTaskReceipt,

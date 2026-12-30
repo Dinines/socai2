@@ -5,12 +5,13 @@ from collections.abc import Callable
 from uuid import UUID, uuid5
 
 from pydantic import ValidationError
-from sqlalchemy import BigInteger, and_, func, literal, select
+from sqlalchemy import and_, select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.models.socai2 import AlertMaterials
 
 from .baseline_context import reference
-from .baseline_store import CA, A, F, StoreError, digest, encoded
+from .baseline_store import ACT, CA, A, F, StoreError, digest, encoded
 from .case_allocation_contracts import CaseAllocationReceipt
 from .case_service import USERS
 from .investigation_catalog import build_catalog
@@ -27,9 +28,12 @@ from .investigation_memory import (
 )
 from .investigation_memory_contracts import (
     AnswerVersion,
+    Assignment,
     AssignQuestion,
+    CaseMembership,
     CaseMemory,
     ConfirmCandidate,
+    FeedbackDependency,
     IncidentInflow,
     IncomingMember,
     MaterialRevision,
@@ -39,11 +43,18 @@ from .investigation_memory_contracts import (
     QuestionOpened,
     ReviewDirections,
 )
+from .investigation_memory_events import (
+    ACTION,
+    INVALID,
+    SCHEMA,
+    append_event,
+    checked_record,
+    entries,
+    event_record,
+    source_identity,
+)
 from .investigation_recheck import material_digest
 from .investigation_revision import find_revisions
-
-SCHEMA = "socai2.investigation-memory.v1"
-ACTION = "investigation_memory_appended"
 
 
 def _decode(row) -> MemoryChange:
@@ -80,39 +91,54 @@ async def read_memory(
     ):
         raise StoreError("invalid_memory_sequence", 422)
     state = CaseMemory(case_id=case_id)
-    # JSONB numeric ordering, not timestamp or lexical order (10 follows 9).
-    position = F.c.content_json["payload"]["sequence"]
-    query = (
-        select(
-            F.c.content_json,
-            F.c.sha256,
-            F.c.size_bytes,
-            F.c.material_state,
-            F.c.created_by,
-            F.c.captured_at,
-        )
-        .where(
-            *store.where(
-                F,
-                F.c.case_id == case_id,
-                F.c.run_id.is_(None),
-                F.c.kind == "source_snapshot",
-                F.c.schema_version == SCHEMA,
-            )
-        )
-        .order_by(position)
-    )
-    if sequence is not None:
-        # Include duplicate positions at the requested boundary so validation
-        # rejects a fork instead of silently choosing one of the two changes.
-        query = query.where(
-            position <= func.to_jsonb(literal(sequence, type_=BigInteger))
-        )
-    rows = await store.db.stream(query)
+    await _replay(store, state, sequence, on_change)
+    return state
+
+
+async def _replay(store, state, sequence=None, on_change=None, *, progress=None):
+    case_id = state.case_id
+    rows = await entries(store, case_id, sequence)
     scopes, contexts = {}, {}
+    head, pending = None, []
+    first_assignment = None
     async for row in rows.mappings():
+        if progress is not None:
+            progress["sequence"] = state.sequence + 1
+        head = row["last_sequence"]
+        if row["version"] != head or not row["id"]:
+            raise StoreError(INVALID)
+        if head is None and progress is None:
+            raise StoreError("memory_migration_required")
         change = _decode(row)
+        # A complete import must include both events of a manual registration.
+        # A historical prefix, or the writer between these two appends, may
+        # legitimately stop at the opening event.
+        if progress is not None:
+            item = change.payload
+            if first_assignment is not None and (
+                not isinstance(item, Assignment)
+                or (row["operation_id"], item.question_id, item.actor_id, item.assignee_id)
+                != first_assignment
+            ):
+                raise StoreError(INVALID)
+            first_assignment = None
+            if isinstance(item, QuestionOpened) and item.operation_key is not None:
+                first_assignment = (
+                    uuid5(item.operation_key, "war-room-first-assignment"),
+                    item.question_id, item.actor_id, item.first_assignee_id,
+                )
         apply_change(state, change)
+        record = checked_record(store, state, change, row, _sources(change.payload))
+        if head is None:
+            if row["event"] is not None:
+                raise StoreError(INVALID)
+            await _verify_legacy_sources(store, change)
+            pending.append((change, record))
+        elif (
+            row["event"] != record or row["event_time"] != change.payload.recorded_at
+            or head < state.sequence
+        ):
+            raise StoreError(INVALID)
         if isinstance(change.payload, QuestionOpened) and change.payload.source_kind != "catalog":
             from .investigation_first_check import BOUND
 
@@ -126,9 +152,87 @@ async def read_memory(
             await restore_manual_scope(store, state, qid, receipt, contexts)
         if on_change is not None:
             on_change(state, change)
+    if progress is not None:
+        progress["sequence"] = state.sequence + 1
+        if first_assignment is not None:
+            raise StoreError(INVALID)
+    if head is not None and state.sequence != min(sequence or head, head):
+        raise StoreError(INVALID)
+    if sequence is None and scopes:
+        raise StoreError(INVALID)
     if sequence is not None and state.sequence != sequence:
         raise StoreError("memory_sequence_not_found", 404)
-    return state
+    # No partial visibility, even to the rest of the importing transaction.
+    for change, record in pending:
+        progress["sequence"] = change.payload.sequence
+        await append_event(store, state, change, record)
+    return "migrated" if pending else "verified"
+
+
+async def _verify_legacy_sources(store, change):
+    """Verify ownership of old immutable references without requiring current pointers."""
+    item = change.payload
+    artifacts = {UUID(ref["id"]) for ref in _sources(item) if ref["type"] == "artifact"}
+    if artifacts:
+        found = await store.db.execute(select(F.c.id).where(*store.where(
+            F, F.c.case_id == change.case_id, F.c.id.in_(artifacts)
+        )))
+        if set(found.scalars()) != artifacts:
+            raise StoreError(INVALID)
+    if isinstance(item, QuestionOpened) and item.run_id is not None:
+        from .investigation_memory import _source
+
+        _, _, original = await _source(
+            store, change.case_id, item.run_id, item.context_artifact_id, item.question_key
+        )
+        if (original.scope, original.source_path, original.text, original.evidence_requirements) != (
+            item.scope, item.source_path, item.text, item.evidence_requirements
+        ):
+            raise StoreError(INVALID)
+    members = []
+    if isinstance(item, AnswerVersion):
+        members = [(r.material_id, r.alert_id, r.revision) for r in answer_fields(item)]
+    if isinstance(item, (IncidentInflow, CaseMembership)):
+        members = [(r.material_id, r.alert_id, r.revision) for r in item.added if r.material_id]
+    if isinstance(item, MaterialRevision):
+        members = [(c.material_id, c.previous.alert_id, c.revision)
+                   for c in item.changes if c.material_id]
+    if members:
+        m = AlertMaterials.__table__
+        found = await store.db.execute(select(m.c.id, m.c.alert_id, m.c.revision).where(
+            *store.where(m, m.c.id.in_([v[0] for v in members]))
+        ))
+        if set(found) != set(members):
+            raise StoreError(INVALID)
+
+
+async def _migrate(store, state, progress):
+    await store.case(state.case_id)
+    result = await _replay(store, state, progress=progress)
+    return {"state": result, "sequence": state.sequence}
+
+
+async def migrate_memory(store, case_id):
+    """Run after 140 with the same writer/tenant transaction as a command."""
+    return await _migrate(store, CaseMemory(case_id=case_id), {})
+
+
+async def migrate_tenant_memory(store):
+    """Report the offending Case and first failing position to the local operator."""
+    ids = select(F.c.case_id).where(*store.where(F, F.c.case_id.is_not(None),
+        F.c.schema_version == SCHEMA)).union(select(ACT.c.subject_case_id).where(
+            *store.where(ACT, ACT.c.action == ACTION))).order_by("case_id")
+    report = {}
+    for cid in (await store.db.execute(ids)).scalars().all():
+        state = CaseMemory(case_id=cid)
+        progress = {"sequence": 1}
+        try:
+            async with store.db.begin_nested():
+                report[cid] = await _migrate(store, state, progress)
+        except (StoreError, IntegrityError, KeyError, ValueError, TypeError) as error:
+            report[cid] = {"state": "rejected", "sequence": progress["sequence"],
+                           "code": getattr(error, "code", None) or INVALID}
+    return report
 
 
 def _sources(item):
@@ -144,7 +248,7 @@ def _sources(item):
             )
             for c in item.changes
         ]
-    if isinstance(item, IncidentInflow):
+    if isinstance(item, (IncidentInflow, CaseMembership)):
         return [
             reference("alert_material", member.material_id, "observation")
             for member in item.added
@@ -185,18 +289,23 @@ def _sources(item):
     return []
 
 
-async def _save_change(store, identity, change: MemoryChange) -> None:
+async def _save_change(store, state, identity, change: MemoryChange, **command) -> None:
+    apply_change(state, change)
+    refs = _sources(change.payload)
+    content = change.model_dump(mode="json")
+    record = event_record(store.tenant_id, state, change, identity, refs, content, **command)
     await store.save_input_artifact(
         change.case_id,
         None,
         identity,
-        change.model_dump(mode="json"),
+        content,
         kind="source_snapshot",
         schema=SCHEMA,
         captured_at=change.payload.recorded_at,
-        refs=_sources(change.payload),
+        refs=refs,
         actor_id=change.payload.actor_id,
     )
+    await append_event(store, state, change, record)
 
 
 async def _incoming_members(store, ids: list[UUID]) -> list[IncomingMember]:
@@ -228,31 +337,57 @@ async def _incoming_members(store, ids: list[UUID]) -> list[IncomingMember]:
     return [IncomingMember.model_validate(row) for row in rows]
 
 
-async def append_incident_inflow(
-    store, receipt: CaseAllocationReceipt, incident_id: UUID, actor
+async def _affected_feedback(store, cid, question_ids, removed):
+    """Keep the actual revision at the time of the delta, never the task body."""
+    from .human_task_service import _question_sources
+
+    rows = (await store.db.execute(text("""
+        SELECT v.task_id,v.id,
+          v.result_scope->>'kind'='whole_case' OR
+          v.result_scope->'alert_ids' ?| CAST(:removed AS text[]) AS affected
+        FROM socai2.tasks t JOIN socai2.task_revisions v
+          ON v.tenant_id=t.tenant_id AND v.case_id=t.case_id AND v.task_id=t.id AND v.id=t.current_revision_id
+        WHERE t.tenant_id=:t AND t.case_id=:cid AND v.state='completed' AND btrim(v.result_text)<>''
+        ORDER BY v.task_id
+    """), {"t": store.tenant_id, "cid": cid, "removed": list(map(str, removed))})).all()
+    targets = await _question_sources(store, cid, [r.task_id for r in rows])
+    result = []
+    for row in rows:
+        origin = targets.get(row.task_id, {})
+        qid = origin.get("origin_question_id")
+        if row.affected or qid in question_ids:
+            result.append(FeedbackDependency(task_id=row.task_id, task_revision_id=row.id,
+                question_id=qid, origin_question_version=origin.get("origin_question_version")))
+    return result
+
+
+async def append_member_changes(
+    store, receipt: CaseAllocationReceipt, incident_id: UUID | None, actor, removals
 ) -> None:
-    """Run inside follow's transaction, with each receiving Case already locked."""
-    for allocation in receipt.allocations:
-        if allocation.created or not allocation.added_alert_ids:
-            continue
-        cid = allocation.case_id
+    """One event per affected Case, including a move's separate source chain."""
+    additions = {a.case_id: a.added_alert_ids for a in receipt.allocations if a.added_alert_ids and not a.created}
+    for cid in sorted(additions.keys() | removals.keys()):
         state = await read_memory(store, cid)
-        if not state.questions:
-            continue
-        source = actor.snapshot()
-        item = IncidentInflow(
-            sequence=state.sequence + 1,
-            actor_id=actor.user_id,
-            service_name=source["service_name"],
-            service_version=source["service_version"],
-            recorded_at=await store.now(),
-            operation_key=receipt.operation_key,
-            incident_id=incident_id,
-            scope_revision=allocation.scope_revision,
-            added=await _incoming_members(store, allocation.added_alert_ids),
-        )
-        identity = uuid5(cid, f"{SCHEMA}:follow:{receipt.operation_key}:{incident_id}")
-        await _save_change(store, identity, prepare_inflow(state, item))
+        removed = removals.get(cid, [])
+        common = {
+            "sequence": state.sequence + 1,
+            "actor_id": actor.user_id,
+            "recorded_at": await store.now(),
+            "operation_key": receipt.operation_key,
+            "scope_revision": (await store.case(cid))["scope_revision"],
+            "added": await _incoming_members(store, additions[cid]) if cid in additions else [],
+            "feedback": [],
+        }
+        if incident_id is not None:
+            source = actor.snapshot()
+            item = IncidentInflow(**common, incident_id=incident_id,
+                service_name=source["service_name"], service_version=source["service_version"])
+        else:
+            item = CaseMembership(**common, removed_alert_ids=removed)
+        change = prepare_inflow(state, item)
+        item.feedback.extend(await _affected_feedback(store, cid, change.affected_question_ids, removed))
+        if state.questions or item.feedback:
+            await _save_change(store, state, source_identity(cid, item), change)
 
 
 async def refresh_revisions(store, case_id, actor) -> None:
@@ -291,7 +426,7 @@ async def refresh_revisions(store, case_id, actor) -> None:
         changes=changes,
     )
     identity = uuid5(case_id, f"{SCHEMA}:material-revision:{item.sequence}")
-    await _save_change(store, identity, prepare_revision(state, item))
+    await _save_change(store, state, identity, prepare_revision(state, item))
 
 
 async def _verify_current_basis(store, case_id, revision, review):
@@ -401,7 +536,9 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
     if prior is not None:
         if prior["request_hash"] != intent:
             raise StoreError("operation_key_conflict")
-        return MemoryReceipt.model_validate(prior["outcome"])
+        saved = MemoryReceipt.model_validate(prior["outcome"])
+        await read_memory(store, case_id, saved.sequence)
+        return saved
     if case["handling_status"] == "resolved":
         raise StoreError("resolved_case_memory_read_only")
     if isinstance(request, AssignQuestion) and request.assignee_id is not None:
@@ -421,6 +558,10 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
             store, case, state, request.source, request.question_id, lock=True
         )
         question = _question(state, request.question_id)
+        if request.knowledge_item_ids:
+            from .knowledge_answer import record_adoption
+
+            await record_adoption(store, case_id, request)
         request, confirmation = confirmation_command(question, request, preview)
     basis = None
     if isinstance(request, ReviewDirections):
@@ -430,6 +571,11 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
     change = await prepare_change(
         store, state, request, actor.user_id, await store.now(), direction_basis=basis
     )
+    # A previously frozen catalog remains readable, but a new question
+    # cannot use a removed member as part of the current scope.
+    if (isinstance(change.payload, QuestionOpened) and change.payload.scope
+            and not set(change.payload.scope.alert_ids) <= await store.members(case_id)):
+        raise StoreError("memory_recheck_scope")
     if confirmation is not None:
         answer = change.payload.model_copy(update={"confirmation": confirmation})
         validate_confirmation(state, question, answer)
@@ -453,6 +599,11 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
         prior_question = next(
             q for q in state.questions if q.question_id == answer.question_id
         )
+        scope = prior_question.origin.scope
+        members = await store.members(case_id)
+        if scope and (not set(scope.alert_ids) <= members
+                      or scope.kind == "whole_case" and set(scope.alert_ids) != members):
+            raise StoreError("memory_recheck_scope")
         if await find_revisions(
             store, [*active_fields(prior_question), *answer_fields(answer)]
         ):
@@ -462,8 +613,7 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
         artifact_id=uuid5(case_id, f"{SCHEMA}:{request.operation_key}"),
         affected_question_ids=change.affected_question_ids,
     )
-    await _save_change(store, receipt.artifact_id, change)
-    await store.event(
+    activity = await store.event(
         case_id,
         request.operation_key,
         actor.snapshot(),
@@ -471,4 +621,6 @@ async def _append(store, case_id, request, actor) -> MemoryReceipt:
         {"request_hash": intent, "outcome": receipt.model_dump(mode="json")},
         [],
     )
+    await _save_change(store, state, receipt.artifact_id, change, operation=request.operation_key,
+                       activity=activity, request_hash=intent)
     return receipt

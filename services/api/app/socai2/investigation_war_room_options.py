@@ -21,6 +21,7 @@ from .investigation_war_room import catalog_key
 from .investigation_war_room_contracts import (
     CandidateEvidence,
     CandidateFeedbackCheck,
+    CandidateKnowledgeRef,
     CandidateOption,
     CatalogAnswer,
     CatalogOption,
@@ -234,6 +235,29 @@ def candidate_option(case_id, preview: CandidatePreview):
     )
 
 
+async def _knowledge_refs(store, case_id, preview: CandidatePreview) -> list[CandidateKnowledgeRef]:
+    from .knowledge_answer import read_answer_basis
+
+    rows = await read_answer_basis(
+        store, case_id, preview.source.analysis_id, preview.question_id, preview.version
+    )
+    refs = []
+    for row in rows:
+        if not row["current"] or "cited" not in row["actions"] or row["alias"] not in preview.knowledge_refs:
+            continue
+        view = row["snapshot"]["view"]
+        refs.append(
+            CandidateKnowledgeRef(
+                item_id=row["item_id"],
+                alias=row["alias"],
+                event_time=view["event_time"],
+                triage=view.get("triage"),
+                feedback=view.get("feedback"),
+            )
+        )
+    return refs
+
+
 async def candidate_choices(store, case, state, question, sources):
     if question.pending_revision_sequences:
         return [], "revision_pending"
@@ -248,7 +272,11 @@ async def candidate_choices(store, case, state, question, sources):
             preview = await current_candidate(
                 store, case, state, source, question.question_id, lock=False
             )
-            choices.append(candidate_option(state.case_id, preview))
+            option = candidate_option(state.case_id, preview)
+            if preview.knowledge_refs and source.kind == "single":
+                refs = await _knowledge_refs(store, state.case_id, preview)
+                option = option.model_copy(update={"knowledge_refs": refs})
+            choices.append(option)
         except StoreError as exc:
             if exc.code in {
                 "memory_candidate_invalid",
@@ -259,6 +287,7 @@ async def candidate_choices(store, case, state, question, sources):
                 unavailable = "no_candidate"
             elif exc.code not in {
                 "memory_candidate_stale",
+                "memory_field_withdrawn",
                 "memory_context_changed",
                 "memory_material_changed",
             }:

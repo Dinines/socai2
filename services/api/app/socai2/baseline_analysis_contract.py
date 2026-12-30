@@ -18,6 +18,7 @@ from .case_citation_quality import accepted, normalized, reject_or_record
 from .case_source_scope import knowledge_context
 from .case_statement_projection import StatementProjection
 from .citation_quality import record_references
+from .evidence_qualification import is_direct
 
 SCHEMA = "socai2.baseline-analysis.v1"
 EXECUTION_SCHEMA = "socai2.baseline-analysis.v3"
@@ -190,8 +191,12 @@ def validate_analysis(analysis, source_map, context, coverage, *, bindings=None,
         for sid in (sid for sid in ids if sid in source_map):
             source = source_map[sid]
             owned = set(source["alert_ids"]) if not source.get("knowledge") else set()
-            if members and not (owned & members) and not knowledge_context(source, members):
-                fail("source_member_mismatch")
+            if members and not knowledge_context(source, members):
+                if not owned.intersection(members) or not owned <= members:
+                    fail("source_member_mismatch")
+                if source["ref"]["role"] in {"human_statement", "observation"} and not set(
+                        (source.get("original_scope") or {}).get("alert_ids", ())) <= members:
+                    fail("source_member_mismatch")
             available.update(owned)
         if require_coverage and members and not members <= available:
             fail("member_source_coverage_missing")
@@ -214,9 +219,14 @@ def validate_analysis(analysis, source_map, context, coverage, *, bindings=None,
         fail("question_coverage_incomplete")
     for index, item in enumerate(analysis.questions):
         path = f"{root_path}.questions.{index}"
-        refs(item.evidence_ids)
+        question = next((q for q in context.questions if q.id == item.id), None)
+        target = set(map(str, question.scope.alert_ids)) if question and getattr(question, "scope", None) else None
+        refs(item.evidence_ids, target)
         if item.state == "answered" and not item.evidence_ids:
             fail("answered_question_needs_sources")
+        if (item.state == "answered" and item.id != "coverage"
+                and not any(is_direct(source_map[s]) for s in item.evidence_ids)):
+            fail("answered_question_needs_observation")
         if item.state != "answered" and not item.limitations:
             fail("question_limitations_required")
     finding_ids = [f.id for f in analysis.findings]
@@ -228,8 +238,12 @@ def validate_analysis(analysis, source_map, context, coverage, *, bindings=None,
         refs(item.counter_ids, members, field="counter_ids")
         if set(item.support_ids) & set(item.counter_ids):
             fail("same_source_as_support_and_counterevidence")
+        observations = [s for s in item.support_ids if s in source_map and is_direct(source_map[s])]
+        if item.state == "inferred":
+            refs(observations, members, True, "support_ids")
+        if item.state == "observed" and any(source_map[s].get("membership_basis") == "query_binding_only" for s in item.support_ids if s in source_map):
+            fail("direct_alert_membership_not_proven")
         if item.state == "observed":
-            observations = [s for s in item.support_ids if s in source_map and source_map[s]["ref"]["role"] == "observation"]
             if any(source_map[s]["ref"]["role"] != "observation" and not time_context(source_map[s]["ref"])
                     for s in item.support_ids if s in source_map):
                 fail("non_observation_promoted_to_observed")
@@ -237,8 +251,6 @@ def validate_analysis(analysis, source_map, context, coverage, *, bindings=None,
             if not observations:
                 fail("observed_requires_activity_source")
             refs(observations, members, True, "support_ids")
-        if item.state == "observed" and any(source_map[s].get("membership_basis") == "query_binding_only" for s in item.support_ids if s in source_map):
-            fail("direct_alert_membership_not_proven")
         if item.state == "unresolved" and not item.limitations:
             fail("finding_limitations_required")
     names = [d.name for d in analysis.domains]

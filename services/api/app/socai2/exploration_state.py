@@ -4,9 +4,9 @@ import os
 from pathlib import Path
 from uuid import UUID, uuid5
 
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 
-from .baseline_store import A, F, StoreError, digest, encoded
+from .baseline_store import A, C, F, StoreError, digest, encoded, require_open_case
 from .case_service import CaseService
 from .exploration import O
 from .exploration_contracts import ExplorationMatch
@@ -107,6 +107,7 @@ class ExplorationStateService(CaseService):
                 if prior["request_hash"] != intent:
                     raise StoreError("operation_key_conflict")
                 return await self.saved(store, case_id, UUID(prior["snapshot_id"]))
+            require_open_case(case)
             latest = await self.saved(store, case_id)
             if request.expected_snapshot_id != (latest.id if latest else None):
                 raise StoreError("exploration_snapshot_changed")
@@ -129,6 +130,8 @@ class ExplorationStateService(CaseService):
                 material_state="complete", source_refs=[], created_by=actor.user_id,
                 retention={"original_size_bytes": size, "retained_size_bytes": size, "truncated": False,
                     "reason": "case_exploration_browsing_state", "omitted_paths": []}))
+            await store.db.execute(update(C).where(*store.where(C, C.c.id == case_id)).values(
+                business_updated_at=now))
             await store.event(case_id, request.operation_key, actor.snapshot(), ACTION,
                 {"request_hash": intent, "snapshot_id": str(out.id)}, [])
             return out

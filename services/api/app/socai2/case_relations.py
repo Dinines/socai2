@@ -21,7 +21,13 @@ async def replay(store, case_id, request, actor, action, model):
     if previous is None:
         return None
     if previous['request_hash'] != intent(request, actor):
-        raise StoreError('operation_key_conflict')
+        # Older proactive openings predate additional_objects. Only an empty list
+        # is equivalent to a missing field in their immutable request hash.
+        if action != 'proactive_case_created' or request.additional_objects:
+            raise StoreError('operation_key_conflict')
+        original = request.model_dump(mode='json', exclude={'additional_objects'})
+        if previous['request_hash'] != digest({'actor': str(actor.user_id), 'request': original}):
+            raise StoreError('operation_key_conflict')
     return model.model_validate(previous['outcome'])
 
 
@@ -130,7 +136,6 @@ async def move(store, case_id, request, actor, policy, task_policy):
 async def _automatic_selection(store, root, case_id, incident_id, task_policy, incident_policy):
     """Recheck the receiver and all incident members under lock, before allocation."""
     from .analysis_incident_executor import IncidentTaskPolicy
-    from .case_incident_material import freeze, source_sql
 
     if not isinstance(incident_policy, IncidentTaskPolicy):
         return None
@@ -138,16 +143,9 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
     event = await store.one(select(I.c.id).where(*store.where(I, I.c.id == incident_id)).with_for_update())
     if event is None:
         return None
-    require_delivery = getattr(incident_policy, "activity", None) is None
     params = {"tenant": store.tenant_id, "root": root, "case": case_id,
               "incident": incident_id, "window": task_policy.automatic_window_seconds}
-    delivery_columns = ""
-    if require_delivery:
-        # Legacy policies require an I receipt from the very same statement snapshot.
-        params["incident_limit"] = incident_policy.max_alerts_per_diagnosis
-        delivery_columns = f""", {source_sql()} AS candidate,
-            ARRAY(SELECT alert_id FROM socai2.case_alerts WHERE tenant_id=:tenant AND case_id=:case) AS owned"""
-    sql = f"""
+    sql = """
     WITH members AS MATERIALIZED (
         SELECT ia.alert_id, a.source_namespace
         FROM socai2.incident_alerts ia
@@ -156,7 +154,7 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
     ), chain AS MATERIALIZED (
         SELECT id FROM socai2.cases WHERE tenant_id=:tenant AND continuation_root_case_id=:root
     )
-    SELECT ARRAY(SELECT alert_id FROM members) AS members{delivery_columns}
+    SELECT ARRAY(SELECT alert_id FROM members) AS members
     FROM socai2.incidents i
     JOIN socai2.case_incidents ci ON ci.tenant_id=i.tenant_id AND ci.incident_id=i.id AND ci.case_id=i.active_case_id
     JOIN socai2.cases c ON c.tenant_id=ci.tenant_id AND c.id=ci.case_id
@@ -173,7 +171,7 @@ async def _automatic_selection(store, root, case_id, incident_id, task_policy, i
           EXCEPT SELECT alert_id FROM socai2.case_alert_exclusions WHERE tenant_id=:tenant AND case_id IN (SELECT id FROM chain)
       )"""
     row = (await store.db.execute(text(sql), params)).mappings().one_or_none()
-    if row is None or (require_delivery and freeze(incident_id, row["candidate"], row["owned"])[0] is None):
+    if row is None:
         return None
     return {incident_id: set(row["members"])}
 

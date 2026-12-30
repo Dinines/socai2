@@ -19,6 +19,7 @@ from .case_finding_schema import constrain_findings, validate_conflicts
 from .case_statement_projection import StatementProjection
 from .citation_quality import VERSION as CITATION_VERSION
 from .citation_quality import record_references
+from .evidence_qualification import is_direct
 from .knowledge_config import business_question_scopes
 from .knowledge_model_input import recorded_citation_scopes
 from .structured_output import response_format
@@ -90,22 +91,39 @@ def final_statement_schema(schema):
         ]}
 
 
+def single_sentence_stream_format(output_format):
+    """Narrow only C6 statement text. The original response parser remains authoritative."""
+    result = copy.deepcopy(output_format)
+    definitions = result["json_schema"]["schema"].get("$defs", {})
+    for key in ("C6Supported", "C6PendingQuestion", "C6PendingConclusion"):
+        if key not in definitions:
+            continue
+        props = definitions[key]["properties"]
+        text = props["text"]
+        if "$ref" in text:
+            text = definitions[text["$ref"].removeprefix("#/$defs/")]
+        # The shared CompactString also covers paragraphs. Keep periods in
+        # addresses, numbers and DNS names. English sentence breaks stay local.
+        props["text"] = {**text, "pattern": r"^[^。！？\r\n]+[。！？… ”’」』]*$"}
+    return result
+
+
 def _check_support(item, sources):
     # Reverse citations and valid siblings can never establish this sentence.
-    if item.state == "supported" and all(sources[sid]["ref"]["role"] == "source_label" for sid in item.support_ids):
+    if item.state == "supported" and not any(is_direct(sources[sid]) for sid in item.support_ids):
         raise analysis.AnalysisRejected("c6_statement_needs_support")
 
 
-def _check_duplicate_scope(raw, prepared, statements, review, conclusion):
-    """Only a signed C6 derivation can account for repeated occurrences."""
+def _check_statement_scope(raw, prepared, statements, review, conclusion, repeated):
+    """Both directions keep their frozen owners even when only support is projected."""
     boundary = prepared["case_boundary"]
-    if (not uses_final_statements(prepared) or boundary.get("stage") != "C6"
+    if repeated and (not uses_final_statements(prepared) or boundary.get("stage") != "C6"
             or not isinstance(review, dict) or review.get("policy") != CITATION_VERSION
             or review.get("state") not in ("not_checked", "checked", "issues_recorded")
             or not all(isinstance(review.get(k), list) for k in ("issues", "processing", "references"))):
         raise analysis.AnalysisRejected("c6_statement_duplicate_source")
     aliases = boundary["member_aliases"]
-    members = set(aliases)
+    members = set(boundary.get("question_members", {}).get(raw.get("id"), aliases))
     if conclusion:
         declared = raw.get("alert_ids")
         if not isinstance(declared, list):
@@ -116,7 +134,9 @@ def _check_duplicate_scope(raw, prepared, statements, review, conclusion):
     sources = prepared["source_map"]
     for item in statements:
         for sid in item.support_ids + item.counter_ids:
-            if not set(sources[sid]["alert_ids"]) <= members:
+            source = sources[sid]
+            original = set((source.get("original_scope") or {}).get("alert_ids", ()))
+            if not set(source["alert_ids"]) <= members or not original <= members:
                 raise analysis.AnalysisRejected("c6_statement_scope_invalid")
         _check_support(item, sources)
 
@@ -160,11 +180,8 @@ def restore_statement_unit(raw, prepared, path, review, *, conclusion=False):
     if pending and raw.get("state") != ("uncertain" if conclusion else "unresolved"):
         raise analysis.AnalysisRejected("c6_pending_statement_requires_pending_parent")
     strict_support = statement_protocol(prepared)
-    if repeated:
-        _check_duplicate_scope(raw, prepared, statements, review, conclusion)
-    elif strict_support:
-        for item in statements:
-            _check_support(item, sources)
+    if repeated or strict_support:
+        _check_statement_scope(raw, prepared, statements, review, conclusion, repeated)
     for index, item in enumerate(statements):
         at = f"{path}.statements[{index}]"
         supported = item.state == "supported"
@@ -244,7 +261,9 @@ def parse_deep(content, prepared, *, citation_review=None):
     qid = prepared["case_boundary"]["question_id"]
     return deep.parse(json.dumps({"question_id": qid, **value}, ensure_ascii=False),
         prepared["source_map"], prepared["binding_map"], qid, citation_review=citation_review,
-        statements=deep.uses_statements(prepared))
+        statements=deep.uses_statements(prepared),
+        members=set(prepared["case_boundary"].get("question_members", {}).get(
+            prepared["case_boundary"]["question_id"], ())))
 
 
 def fixed_comparison(comparison):

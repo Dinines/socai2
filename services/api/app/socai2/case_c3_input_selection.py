@@ -308,7 +308,8 @@ def select_rows(rows, context, config, business, omissions, *, required_refs=())
                 useful |= any(k != "record" and v is not None and v != "" for k, v in value.items())
             if not useful:
                 reason = "history_catalog_only"
-        if reason and not required(row):
+        # A prior reference cannot turn an empty routing envelope into business evidence.
+        if reason and (kind == "source_scope" and reason == "empty_after_c3_selection" or not required(row)):
             omit(row, reason)
             continue
         row["value"] = value

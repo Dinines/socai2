@@ -4,21 +4,22 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from .analysis_alert_executor import AlertTaskExecutor
-from .analysis_dispatch_types import Material, Outcome
-from .analysis_task_store import A, S
+from .analysis_dispatch_store import preparation_skip_reason
+from .analysis_dispatch_types import Material, Outcome, PreparationSkipped
+from .analysis_task_store import AnalysisTaskStore, S, T
 from .baseline_store import StoreError, digest
 from .incident_diagnosis_executor import IncidentDiagnosisExecutor
-from .incident_inputs import MEASURED_CAPACITY_ERRORS
+from .incident_inputs import MEASURED_CAPACITY_ERRORS, checked_view_sql, compare_views
 from .runtime_policy import active_policy, execution_policy
-from .stage_results import F, R, StageResultService, source_input
+from .stage_inputs import valid_original
+from .stage_results import StageResultService, source_input
 
 if TYPE_CHECKING:
     from .investigation_activity import ActivityPolicy
@@ -59,6 +60,81 @@ class IncidentTaskPolicy:
         return cls(**values)
 
 
+def selected_business_view(source, view, profile):
+    """Compare the actual I projection. Preserve the original v1/v2 digest for all existing consumers."""
+    from .incident_model_boundary import project
+    from .program_facts import query_result_text
+
+    if not any(item["triage"] is not None or item["feedback"] is not None for item in view["members"]):
+        return view
+    # Project locally, with no model, fetch or new artifact. The same guard,
+    # pairing checks, history omissions and container rules apply to both sides.
+    _, refs, data, _ = project(source, source["parent"]["id"], profile)
+    tools = {receipt["id"]: receipt["content_json"]["tool_name"]
+             for rows in source.get("triage_queries", {}).values() for receipt in rows}
+    selected = {row["alert_id"]: {**row, "triage": None, "feedback": None} for row in view["members"]}
+    evidence = {}
+    names = profile.config["render"]["query_names"]
+    for item in data["items"]:
+        ref = refs[item["id"]]["ref"]
+        path, value = ref["source_path"] or "", item["value"]
+        for aid in item["alert_ids"]:
+            if path.startswith("$.members.") and path.endswith(".triage"):
+                selected[aid]["triage"] = value
+            elif path.startswith("$.members.") and path.endswith(".feedback"):
+                # A timestamp or an operator identifier alone is not feedback.
+                selected[aid]["feedback"] = {k: value[k] for k in ("verdict", "rationale", "recommendations")
+                                              if k in value and value[k] is not None}
+            elif ref["id"] in tools:
+                if ref["role"] == "execution_receipt":
+                    value = query_result_text(value, names)
+                evidence.setdefault(aid, []).append(digest([tools[ref["id"]], ref["role"], value]))
+    for aid, facts in evidence.items():
+        selected[aid]["triage"] = {"judgment": selected[aid]["triage"], "evidence": sorted(facts)}
+    return {"members": list(selected.values())}
+
+
+async def previous_input(store, state, source, *, stopped=False, current_view=None):
+    """Use only the referenced attempt, never another Run from the same subject."""
+    key = state["stopped_task_id" if stopped else "last_completed_attempt_id"]
+    if not key:
+        return None, None
+    selector = "a.task_id" if stopped else "a.id"
+    sql = f"""WITH attempt AS MATERIALIZED (
+        SELECT a.* FROM socai2.analysis_attempts a
+        WHERE a.tenant_id=:tenant AND a.subject_type='incident' AND a.subject_id=:subject
+          AND a.kind='incident_diagnosis' AND {selector}=:key ORDER BY a.attempt_no DESC LIMIT 1
+      )
+      SELECT f.*, a.input_digest AS attempt_digest, a.outcome AS outcome,
+          {checked_view_sql('f.content_json', 'a.subject_id')} AS verified
+      FROM attempt a JOIN socai2.analysis_tasks t ON t.tenant_id=a.tenant_id AND t.id=a.task_id
+        AND t.kind=a.kind AND t.subject_type=a.subject_type AND t.subject_id=a.subject_id
+        AND (t.observed_input_digest IS NULL OR t.observed_input_digest=a.input_digest)
+      JOIN socai2.runs r ON r.tenant_id=a.tenant_id AND r.id=a.run_id AND r.kind=a.kind
+        AND r.incident_id=a.subject_id AND r.input_artifact_id=a.input_artifact_id
+        AND (r.state=a.outcome OR (a.outcome='unknown' AND r.state IN ('completed','failed') AND r.ended_at IS NOT NULL))
+      JOIN socai2.artifacts f ON f.tenant_id=r.tenant_id AND f.id=r.input_artifact_id AND f.run_id=r.id
+        AND f.incident_id=r.incident_id AND f.kind='input_snapshot'
+      JOIN socai2.incident_diagnoses d ON d.tenant_id=r.tenant_id AND d.incident_id=r.incident_id
+        AND d.source_run_id=r.id AND d.input_artifact_id=f.id AND d.source_fingerprint=f.sha256
+      WHERE (a.local_state='ended' OR (a.local_state='interrupted' AND r.ended_at IS NOT NULL))
+        AND t.state=:terminal"""
+    row = await store.one(text(sql).bindparams(tenant=store.tenant_id, subject=state["subject_id"],
+        key=key, terminal="failed" if stopped else "completed"))
+    verified = profile = None
+    if (row and row["outcome"] in ({"failed", "unknown"} if stopped else {"completed"})
+            and (not stopped or row["attempt_digest"] == state["stopped_input_digest"])
+            and valid_original(row, row["attempt_digest"])):
+        verified = row["verified"]
+        if verified:
+            profile = row["content_json"].get("capacity_profile")
+    if verified:
+        verified = selected_business_view(row["content_json"], verified, active_policy().incident_io)
+    if current_view is None:
+        current_view = selected_business_view(source, source["change_view"], active_policy().incident_io)
+    return compare_views(verified, current_view), profile
+
+
 class IncidentTaskExecutor:
     def __init__(self, service, task_service, policy, *, gateway_factory=None):
         self.service, self.task_service, self.policy = service, task_service, policy
@@ -91,28 +167,66 @@ class IncidentTaskExecutor:
         if not source or not source.get("members"):
             raise StoreError("stage_members_required", 422)
         source["capacity_profile"] = self.capacity_profile()
+        business = selected_business_view(source, source["change_view"], active_policy().incident_io)
+        completed = stopped = None
         changed = False
-        if state and state["automatic_stop_reason"] == "capacity_exceeded" and state["stopped_task_id"]:
-            old = await store.one(select(F.c.content_json).select_from(A.join(R, R.c.id == A.c.run_id)
-                .join(F, F.c.id == R.c.input_artifact_id)).where(*store.where(A,
-                    A.c.task_id == state["stopped_task_id"])).order_by(A.c.attempt_no.desc()).limit(1))
-            changed = bool(old and old["content_json"].get("capacity_profile") != source["capacity_profile"])
+        if state:
+            completed, _ = await previous_input(store, state, source, current_view=business)
+            stopped, profile = await previous_input(store, state, source, stopped=True, current_view=business)
+            changed = (state["automatic_stop_reason"] == "capacity_exceeded" and profile is not None
+                       and profile != source["capacity_profile"])
         if getattr(self.policy, "activity", None) is not None:
-            if priority:
-                bind_priority(source, priority, rows)
-            activity = ActivityInput(snapshot, incident_signals(source["change_view"]))
-        return Material(digest(source["change_view"]), source, changed, activity=activity)
+            bind_priority(source, priority, rows)
+            activity = ActivityInput(snapshot, incident_signals(business))
+        return Material(digest(source["change_view"]), source, changed,
+            state["last_completed_attempt_id"] if completed and completed.state == "same" else None,
+            state["stopped_task_id"] if stopped and stopped.state == "same" else None,
+            activity, completed, stopped)
 
     async def load(self, task):
         async with self.service.transaction(task["tenant_id"], readonly=True) as store:
             return await self.load_in_store(store, task["subject_id"])
+
+    async def freeze_input(self, store, context):
+        """Final check under the incident lock, in the transaction that binds the Run."""
+        task = context.task
+        tasks = AnalysisTaskStore(store.db, store.tenant_id, self.task_service.policy)
+        if await tasks.obsolete_attempt(context.attempt):
+            await tasks.skip_preparation(context.attempt["id"], "membership_changed")
+            return PreparationSkipped("membership_changed")
+        material = await self.load_in_store(tasks, task["subject_id"])
+        state = await tasks.one(select(S).where(*tasks.where(S,
+            S.c.subject_type == "incident", S.c.subject_id == task["subject_id"])))
+        record = None
+        if material.activity:
+            from .investigation_activity_trigger_store import (
+                prepare_activity,
+                save_preparation,
+            )
+
+            record = await prepare_activity(tasks, task, context.attempt["id"], state, material)
+            context.attempt["_activity_trigger"] = record
+        if task["intent"] in {"initial", "check"}:
+            periodic = (task["source"], task["intent"]) == ("periodic", "check")
+            reason = await preparation_skip_reason(tasks, state, material,
+                activity_record=record if periodic else None)
+            if reason:
+                if record and periodic:
+                    await save_preparation(tasks, state, material, record)
+                await tasks.skip_preparation(context.attempt["id"], reason)
+                return PreparationSkipped(reason)
+        await tasks.db.execute(update(T).where(*tasks.where(T, T.c.id == task["id"])).values(
+            observed_input_digest=material.digest))
+        return material.value
 
     async def execute(self, context, material):
         task = context.task
         gateway = self.gateway_factory() if self.gateway_factory else None
         result = await IncidentDiagnosisExecutor(self.service, gateway=gateway).execute(
             task["tenant_id"], task["subject_id"], context.operation_key, requested_by=task["submitted_by"],
-            dispatch_context=context, frozen_source=material.value)
+            dispatch_context=context, frozen_source=material.value, freeze_input=self.freeze_input)
+        if isinstance(result, PreparationSkipped):
+            return result
         if result["state"] == "completed":
             return Outcome("completed")
         reason = result.get("stop_reason") or "incident_execution_failed"
@@ -120,50 +234,29 @@ class IncidentTaskExecutor:
             "capacity_exceeded" if reason in CAPACITY_ERRORS else reason, "incident")
 
     async def check_updates(self, tenant_id, now):
-        """Single claimer, same transaction for check receipt and optional task."""
-        async with self.task_service.transaction(tenant_id, readonly=True) as store:
-            ids = list((await store.db.execute(select(S.c.subject_id).where(*store.where(S,
-                S.c.subject_type == "incident", S.c.next_check_at <= now))
-                .order_by(S.c.next_check_at, S.c.subject_id).limit(self.policy.scan_batch_size))).scalars())
-        counts = {"checked": 0, "submitted": 0}
-        for identity in ids:
-            async with self.task_service.transaction(tenant_id) as store:
-                await store.subject("incident", identity, lock=True)
-                status = await store.automatic_status("incident", identity)
-                if status["next_check_at"] is None or status["next_check_at"] > now:
-                    continue
-                await store.db.execute(update(S).where(*store.where(S, S.c.subject_type == "incident",
-                    S.c.subject_id == identity)).values(next_check_at=now + timedelta(
-                        seconds=self.task_service.policy.incident_check_interval_seconds)))
-                counts["checked"] += 1
-                if status["ineligible_reason"] in {"closed", "expired", "not_registered"}:
-                    continue
-                try:
-                    material = await self.load_in_store(store, identity)
-                except StoreError as exc:
-                    if exc.code == "stage_members_required":
-                        continue
-                    raise
-                state = await store.one(select(S).where(*store.where(S,
-                    S.c.subject_type == "incident", S.c.subject_id == identity)))
-                if getattr(material, "activity", None) is not None:
-                    from .investigation_activity_trigger_store import scan_activity
+        from .change_stream import scan_updates
 
-                    if await scan_activity(store, state, material, now=now, operation_key=uuid4()):
-                        counts["submitted"] += 1
-                    continue
-                completed = await store.one(select(A.c.input_digest).where(*store.where(A,
-                    A.c.id == state["last_completed_attempt_id"]))) if state["last_completed_attempt_id"] else None
-                if completed and completed["input_digest"] == material.digest and not material.capacity_changed:
-                    continue
-                if (state["automatic_stop_reason"] and material.digest == state["stopped_input_digest"]
-                        and not material.capacity_changed):
-                    continue
-                await store.accept(kind="incident_diagnosis", subject_id=identity,
-                    intent="check", source="periodic", operation_key=uuid4(), observed_input_digest=material.digest)
-                counts["submitted"] += 1
+        counts = await scan_updates(self, tenant_id, now, "incident", self.policy.scan_batch_size, _check_incident)
         LOG.info("incident_periodic_check", extra=counts)
         return counts
+
+
+async def _check_incident(executor, store, subject, now):
+    identity = subject["id"]
+    material = await executor.load_in_store(store, identity)
+    state = await store.one(select(S).where(*store.where(S,
+        S.c.subject_type == "incident", S.c.subject_id == identity)))
+    if getattr(material, "activity", None) is not None:
+        from .investigation_activity_trigger_store import scan_activity
+
+        submitted = await scan_activity(store, state, material, now=now, operation_key=uuid4())
+        return submitted, "queued" if submitted else "activity_policy"
+    reason = await preparation_skip_reason(store, state, material)
+    if reason:
+        return False, reason
+    await store.accept(kind="incident_diagnosis", subject_id=identity,
+        intent="check", source="periodic", operation_key=uuid4(), observed_input_digest=material.digest)
+    return True, "queued"
 
 
 def executors(config, task_service):

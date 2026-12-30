@@ -268,7 +268,7 @@ async def run_checks(engine, record, only=None):
         async with service.transaction(T, readonly=True) as store:
             cas = await store.case(f[0], lock=False)
             material = await store.one(select(m.AlertMaterials.__table__).where(m.AlertMaterials.alert_id == f[2]))
-        entry = material_entry(str(f[2]), material)
+        entry = material_entry(str(f[2]), material, [], [])
         entry["state"] = "withdrawn"
         index = EvidenceIndex(schema_version="socai2.case-evidence.v1", scope_revision=cas["scope_revision"],
             alert_ids=[f[2]], supersedes_artifact_id=None, availability_state="available", limitations=[], entries=[entry])

@@ -3,6 +3,7 @@ import asyncio
 from uuid import uuid4, uuid5
 
 from sqlalchemy import func, insert, null, select, update
+from sqlalchemy.exc import DBAPIError
 
 from app.core.operational_logging import log_context
 
@@ -11,8 +12,11 @@ from . import (
     incident_history_compaction,
     incident_model_boundary,
     incident_output_adapter,
+    incident_knowledge,
+    knowledge_context,
+    knowledge_ledger,
 )
-from .analysis_dispatch_types import ExecutionFailure
+from .analysis_dispatch_types import ExecutionFailure, PreparationSkipped, model_dispatch_fact
 from .baseline_analysis import budget_reason
 from .baseline_analysis_model import TenantChatGateway, usage
 from .baseline_context import reference
@@ -129,7 +133,7 @@ class IncidentDiagnosisExecutor:
             from .subject_risk_opinions import apply_saved
             await apply_saved(store, run)
 
-    async def call(self, tenant, rid, stage, model, request_id, body, attempt, deadline):
+    async def call(self, tenant, rid, stage, model, request_id, body, attempt, deadline, mapping=()):
         """Keep the model request durable before dispatch and the original before parsing."""
         try:
             with log_context(run_id=rid, step_id=model, stage="I", operation="model_complete"):
@@ -138,6 +142,11 @@ class IncidentDiagnosisExecutor:
         except (Exception, asyncio.CancelledError) as exc:
             async with self.service.transaction(tenant) as store:
                 run, _ = await self.locked(store, rid)
+                dispatched = model_dispatch_fact(exc)
+                if dispatched is not False:
+                    for alias in mapping:
+                        await knowledge_ledger.record_use(store, run, stage, request_id, alias,
+                                                          "sent" if dispatched else "unknown")
                 await ai_delivery_store.save_call_failure(store, run, stage, model, request_id, VERSION, exc)
             if (isinstance(exc, ExecutionFailure) and exc.code in {INPUT_CONTRACT_REJECTED, DEADLINE_BEFORE_DISPATCH}
                     and exc.not_executed and not exc.temporary):
@@ -153,6 +162,8 @@ class IncidentDiagnosisExecutor:
             original_id = await self.save(store, run, model, "source_snapshot",
                 {"schema_version": VERSION, "artifact_role": "model_original_response",
                  "request_artifact_id": str(request_id), "attempt": attempt, "raw": payload, "usage": recorded})
+            for alias in mapping:
+                await knowledge_ledger.record_use(store, run, stage, request_id, alias, "sent", original_id=original_id)
         return payload, recorded, original_id
 
     async def publish(self, tenant, rid, stage, model, request_id, prepared, attempt, reply, received, *, batch=False):
@@ -188,6 +199,10 @@ class IncidentDiagnosisExecutor:
                 "correction_feedback": None,
                 "incident_boundary_version": prepared["boundary"]["version"],
                 "diagnostic_paths": "canonical_incident_answer"})
+            if result:
+                for location, alias in knowledge_context.citations(received, prepared.get("knowledge_map")).items():
+                    await knowledge_ledger.record_use(store, run, stage, request_id, alias, "cited",
+                                                      original_id=original_id, location=location)
             if result or not batch:
                 await ai_delivery_store.save(store, run, stage, request_id, original_id, received)
             now = await store.now()
@@ -199,6 +214,25 @@ class IncidentDiagnosisExecutor:
                 incident_delivery_state=received["delivery"]["state"])
         else:
             await self.stop(tenant, rid, "failed", rejection)
+
+    async def refresh_knowledge(self, store, run, stage, plans, *, exclude_reason=None):
+        changed = False
+        for plan in plans:
+            before = knowledge_context.selected(plan)
+            if not before:
+                continue
+            if exclude_reason:
+                knowledge_context.exclude(plan, exclude_reason)
+            else:
+                try:
+                    async with store.db.begin_nested():
+                        await knowledge_context.recheck(store, plan)
+                except DBAPIError:
+                    knowledge_context.exclude(plan, "knowledge_recheck_failed")
+            if len(knowledge_context.selected(plan)) < len(before):
+                changed = True
+                await knowledge_ledger.record_plan(store, run, stage, plan)
+        return changed
 
     async def batches(self, tenant, claim, stage, run, prepared, capacity, measurement=None):
         # A split needs at least two parts and one synthesis. Old standalone
@@ -218,10 +252,12 @@ class IncidentDiagnosisExecutor:
         from .incident_batch_execution import execute_batch
         return await execute_batch(self, tenant, claim, stage, prepared, capacity, measurement)
 
-    async def execute(self, tenant, incident_id, operation_key, *, requested_by=None, dispatch_context=None, frozen_source=None):
+    async def execute(self, tenant, incident_id, operation_key, *, requested_by=None, dispatch_context=None, frozen_source=None, freeze_input=None):
         profile = execution_policy("incident_io").incident_io
         claim = await self.service.begin(tenant, "incident_diagnosis", incident_id, operation_key, producer=VERSION, limits=None,
-            requested_by=requested_by, dispatch_context=dispatch_context, frozen_source=frozen_source)
+            requested_by=requested_by, dispatch_context=dispatch_context, frozen_source=frozen_source, freeze_input=freeze_input)
+        if isinstance(claim, PreparationSkipped):
+            return claim
         if not claim["newly_claimed"]:
             return await self.outcome(tenant, claim)
         rid = claim["run_id"]
@@ -233,70 +269,89 @@ class IncidentDiagnosisExecutor:
                         or len(encoded(source)) != frozen["size_bytes"]):
                     raise StoreError("incident_input_snapshot_invalid", 422)
                 stage = await self.step(store, run, "stage")
-            capacity = None
-            try:
-                if "query_receipts_version" not in source:
-                    raise StoreError("incident_boundary_input_required", 422)
-                messages, source_map, data, prepared = incident_model_boundary.build(source,
-                    claim["input_artifact_id"], profile, execution_time=run["started_at"].isoformat())
-            except StoreError as exc:
-                capacity = getattr(exc, "capacity_reason", None)
-                if capacity not in {"incident_message_too_large", "incident_required_input_view_size"}:
-                    await self.stop(tenant, rid, "failed", exc.code)
-                    return await self.outcome(tenant, claim)
-                messages, source_map, data, prepared = exc.projected
+            plans = await incident_knowledge.prepare(self, tenant, run, stage, source)
             if not await self.gateway.configure(self.service, tenant):
                 await self.stop(tenant, rid, "failed", "model_not_configured")
                 return await self.outcome(tenant, claim)
-            if capacity:
-                return await self.batches(tenant, claim, stage, run, prepared, capacity)
-            attempt = 0
-            model_policy = active_policy().model
-            body = single_request(self.gateway, model_policy, messages, prepared)
-            if len(encoded(body)) > draft_limit():
-                return await self.batches(tenant, claim, stage, run, prepared, "incident_required_input_view_size")
-            async with self.service.transaction(tenant) as store:
-                meter_run, _ = await self.locked(store, rid)
-                meter_seconds = (Limits.model_validate(meter_run["limits"]).deadline_at - await store.now()).total_seconds()
-            try:
-                body, prepared, measurement = await measure_single(
-                    self.gateway, body, messages, prepared, source, profile, model_policy, meter_seconds)
-                source_map, data = prepared["source_map"], prepared["data"]
-            except StoreError as exc:
-                await self.stop(tenant, rid, "failed", exc.code)
-                return await self.outcome(tenant, claim)
-            if not measurement["context_fits"] and len(data["members"]) > 1:
-                return await self.batches(tenant, claim, stage, run, prepared,
-                    "model_context_capacity_exceeded", measurement)
-            async with self.service.transaction(tenant) as store:
-                run, _ = await self.locked(store, rid)
-                limits, now = Limits.model_validate(run["limits"]), await store.now()
-                steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == rid)))).mappings().all()
-                reason = budget_reason(steps, limits, len(encoded(body)), now, measurement=measurement)
-                model = await self.step(store, run, "model", stage) if not reason else stage
-                request = {"schema_version": VERSION, "provider": self.gateway.provider, "model": self.gateway.model,
-                    "schema_profile": getattr(self.gateway, "schema_profile", "standard"),
-                    "body": body, "source_map": source_map, "member_coverage": data["members"], "input_omissions": data["omissions"],
-                    "view_limitations": data["view_limitations"],
-                    "input_omission_details": data["omission_details"],
-                    "input_omission_detail_count": data["omission_detail_count"],
-                    "input_omission_details_truncated": data["omission_details_truncated"],
-                    "reserved_token_upper_bound": measurement["reserved_total_tokens"], "token_measurement": measurement,
-                    "correction": None, "preflight_error": reason, "preflight_passed": not bool(reason)}
-                request["incident_boundary"] = prepared["boundary"]
-                request["severity_opinion_version"] = prepared["severity_opinion_version"]
-                request["business_verdict_version"] = prepared["business_verdict_version"]
-                request_id = await self.save(store, run, model, "model_request", request)
-                if reason in MEASURED_CAPACITY_ERRORS:
-                    await ai_delivery_store.save_capacity_rejection(store, run, stage, request_id, reason)
-                else:
-                    await store.db.execute(update(S).where(*store.where(S, S.c.id == model)).values(
-                        input_artifact_id=request_id, provider=self.gateway.provider))
-                deadline = asyncio.get_running_loop().time() + (limits.deadline_at - now).total_seconds()
+            # Rebuild and remeasure only when a previously selected source was removed.
+            while True:
+                knowledge = [item for plan in plans for item in knowledge_context.selected(plan)]
+                capacity = None
+                try:
+                    if "query_receipts_version" not in source:
+                        raise StoreError("incident_boundary_input_required", 422)
+                    messages, source_map, data, prepared = incident_model_boundary.build(source,
+                        claim["input_artifact_id"], profile, execution_time=run["started_at"].isoformat(), knowledge=knowledge)
+                except StoreError as exc:
+                    if knowledge and exc.code == "incident_model_view_unavailable" and not hasattr(exc, "capacity_reason"):
+                        async with self.service.transaction(tenant) as store:
+                            run, _ = await self.locked(store, rid)
+                            await self.refresh_knowledge(store, run, stage, plans, exclude_reason=exc.code)
+                        continue
+                    capacity = getattr(exc, "capacity_reason", None)
+                    if capacity not in {"incident_message_too_large", "incident_required_input_view_size"}:
+                        await self.stop(tenant, rid, "failed", exc.code)
+                        return await self.outcome(tenant, claim)
+                    messages, source_map, data, prepared = exc.projected
+                prepared["knowledge_plans"] = plans
+                if capacity:
+                    return await self.batches(tenant, claim, stage, run, prepared, capacity)
+                attempt = 0
+                model_policy = active_policy().model
+                body = single_request(self.gateway, model_policy, messages, prepared)
+                if len(encoded(body)) > draft_limit():
+                    return await self.batches(tenant, claim, stage, run, prepared, "incident_required_input_view_size")
+                async with self.service.transaction(tenant) as store:
+                    meter_run, _ = await self.locked(store, rid)
+                    meter_seconds = (Limits.model_validate(meter_run["limits"]).deadline_at - await store.now()).total_seconds()
+                try:
+                    body, prepared, measurement = await measure_single(
+                        self.gateway, body, messages, prepared, source, profile, model_policy, meter_seconds)
+                    source_map, data = prepared["source_map"], prepared["data"]
+                except StoreError as exc:
+                    await self.stop(tenant, rid, "failed", exc.code)
+                    return await self.outcome(tenant, claim)
+                if not measurement["context_fits"] and len(data["members"]) > 1:
+                    return await self.batches(tenant, claim, stage, run, prepared,
+                        "model_context_capacity_exceeded", measurement)
+                async with self.service.transaction(tenant) as store:
+                    run, _ = await self.locked(store, rid)
+                    limits, now = Limits.model_validate(run["limits"]), await store.now()
+                    steps = (await store.db.execute(select(S).where(*store.where(S, S.c.run_id == rid)))).mappings().all()
+                    reason = budget_reason(steps, limits, len(encoded(body)), now, measurement=measurement)
+                    if knowledge and await self.refresh_knowledge(store, run, stage, plans):
+                        continue
+                    model = await self.step(store, run, "model", stage) if not reason else stage
+                    request = {"schema_version": VERSION, "provider": self.gateway.provider, "model": self.gateway.model,
+                        "schema_profile": getattr(self.gateway, "schema_profile", "standard"),
+                        "body": body, "source_map": source_map, "member_coverage": data["members"], "input_omissions": data["omissions"],
+                        "view_limitations": data["view_limitations"],
+                        "input_omission_details": data["omission_details"],
+                        "input_omission_detail_count": data["omission_detail_count"],
+                        "input_omission_details_truncated": data["omission_details_truncated"],
+                        "reserved_token_upper_bound": measurement["reserved_total_tokens"], "token_measurement": measurement,
+                        "correction": None, "preflight_error": reason, "preflight_passed": not bool(reason)}
+                    request["incident_boundary"] = prepared["boundary"]
+                    request["severity_opinion_version"] = prepared["severity_opinion_version"]
+                    request["business_verdict_version"] = prepared["business_verdict_version"]
+                    mapping = prepared.get("knowledge_map", {})
+                    if mapping:
+                        request["knowledge_map"] = mapping
+                    request_id = await self.save(store, run, model, "model_request", request)
+                    if not reason:
+                        for alias in mapping:
+                            await knowledge_ledger.record_use(store, run, stage, request_id, alias, "selected")
+                    if reason in MEASURED_CAPACITY_ERRORS:
+                        await ai_delivery_store.save_capacity_rejection(store, run, stage, request_id, reason)
+                    else:
+                        await store.db.execute(update(S).where(*store.where(S, S.c.id == model)).values(
+                            input_artifact_id=request_id, provider=self.gateway.provider))
+                    deadline = asyncio.get_running_loop().time() + (limits.deadline_at - now).total_seconds()
+                break
             if reason:
                 await self.stop(tenant, rid, "failed", reason)
                 return await self.outcome(tenant, claim)
-            reply = await self.call(tenant, rid, stage, model, request_id, body, attempt, deadline)
+            reply = await self.call(tenant, rid, stage, model, request_id, body, attempt, deadline, mapping)
             if reply is None:
                 return await self.outcome(tenant, claim)
             payload, recorded, original_id = reply

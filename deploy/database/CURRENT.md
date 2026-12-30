@@ -1,5 +1,7 @@
 # 当前调查数据库入口
 
+本批本机验证的增量按顺序接在 146 后，使用 `install_reader.py` 的显式 profile。147 `case-membership` 保存案件自动跟随和人工排除，148 `platform-detection` 保存平台派生告警接纳回执与来源引用。149 `clue-index` 新增 `clue_index_coverage`、`clue_index` 和只读视图 `clue_index_entries`，需在新 Fusion 写入方之前安装。150 `asset-findings` 增加登记资产查询、映射及发现引用三表。存在 `public.asset_vulnerabilities` 时授予分析角色只读访问。平台绑定示例见 [asset-platform.example.toml](../aisoc21/asset-platform.example.toml)，仅在指定 `SOCAI2_ASSET_PLATFORM_FILE` 后启用。151 `knowledge-use` 保存检索计划、上下文材料和实际使用记录。152 `risk-levels` 加入 `risk_work`、`risk_versions`、`risk_factors` 和告警变化触发器。消费由调度示例中独立的 `risk_policy` 控制。152b `incident-risk` 接入成员、等级发布和诊断完成触发，启用分级不自动开启升案。153 `joint-candidates` 按事件记录刷新进度与候选对的证据版本。154 `joint-runs` 保存人工联合研判的轮次、参与事件和原始回执。155 `first-assessment` 在保留 137 原件和历史记录的前提下允许首版人工判断没有前版。升级顺序为数据库、调查服务、平台桥与页面。旧环境依序升级后执行 `verify`，新装用 `initialize-current`。详见[本批验收记录](../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。此处不代表 21 已升级。
+
 21 正式 `aisoc.socai2` 已应用 130–136。135 时读回 **35 张表、566 列**，136 更新事件初始化函数和入站列接线。正式湖表沿 005 为 62 列。[135 读回](../../docs/operations/evidence/c173-escalation-release-20261121-04/README.md) · [136 读回](../../docs/operations/evidence/c173-formal-alert-readback-20261123-01/README.md)
 
 [11-16 r4 实际读回](../../docs/operations/evidence/streaming-release-20261116-04/deployment-ready.json)保留当时的发布证据。D1–D4c本轮未改结构、未重跑迁移；历史业务清理使用明确84表清单，Schema及127张未选表内容保持。基线[调查表职责](../../docs/investigation/investigation-table-scope.md)和[机器字典](../../docs/design/socai2-data-contract-current.json)须结合128/129增量阅读，不能拿旧28表450列记载否定当前实库。
@@ -16,6 +18,12 @@
 2026-11-19新增内部`lake_alert_receipts`，全局来源ID对应首次告警、完整材料及冻结湖引用；与既有告警/材料/初诊登记同事务提交。不修改V1原件、告警字段或HTTP合同。该候选批次的数据库状态沿原回执保留，正式库以页首版本为准。
 
 `install_reader.py lake-alert-receipts --profile <显式配置>`复用[lake_alert_receipts.sql](lake_alert_receipts.sql)。需既有128及`analysis`/`analysis_ingress`配置，给入口角色SELECT/INSERT、reader SELECT；回执不可更新/删除，保留租户隔离。新装current入口在配置analysis_ingress时包含同一130，verify按迁移账本增加1表10列，保留未应用130库的旧计数。03隔离批验证新装、重复增量及只读verify；[接收证据](../../docs/operations/evidence/lake-alert-receive-4b-20261119-03/README.md)与[运行配置](../aisoc21/lake-alert-receive-4b/README.md)分别说明实际范围。
+
+## 响应建议增量 138
+
+本地开发分支新装 current 在 137 之后执行[响应建议安装脚本](response_advice.sql)。已有库先核对 137 已安装，再以同一显式 reader 配置执行 `install_reader.py response-advice --profile <选定配置>` 和 `install_reader.py verify --profile <选定配置>`。安装和升级均使用[迁移 138](../../services/api/migrations/138_socai2_response_advice.sql)，复用 `analysis` 的写角色和时限、原有读角色及目标库。无需设置接收角色。
+
+新增 `response_advice_tasks` 和 `response_advice_attempts`，共两表 23 列。任务按租户、主体、判断版本和建议协议唯一。每次尝试保留独立记录，只有已完成尝试保存建议及摘要。两表强制租户隔离，写角色可查询、新增和更新，读角色可查任务和尝试中的公开字段，不能读取 `request`、`receipt`，均不授予删除权限。旧记录不回填。安装只提供存储能力，尚未在站点发布或启用消费。
 
 ## 整案人工判断增量 137
 
@@ -69,7 +77,7 @@ statement_timeout_seconds = 30
 
 2026-11-15已在21新候选库`socai2_streaming_20261115`实际执行当时的新装入口，覆盖 123–129、32表521列及reader verify通过，普通reader/writer和基础tenant/actor就绪，业务记录为0。详见[供给回执](../../docs/operations/evidence/streaming-candidate-20261115-01/database-prepare-01.json)。该证据对应当时的独立候选，正式库以页首版本为准。
 
-- [init_socai2_current.sql](init_socai2_current.sql)：先检查显式目标，再应用冻结V1和127/128/129/132/133/134增量。显式配置analysis_ingress时另包含130/131。
+- [init_socai2_current.sql](init_socai2_current.sql) 先检查显式目标，再应用冻结 V1 和 127、128、129、132、136、133、134、135、137、138 增量。显式配置 analysis_ingress 时另包含 130、131。
 - [init_socai2_current_reader.sql](init_socai2_current_reader.sql)：增加既有V1.2 reader依赖。使用`install_reader.py initialize-current --profile <选定配置>`，需cleanup和analysis两节及显式owner/reader/writer。128/129已验证升级及重复应用，本次21候选完整初始化亦已通过。
 
 这些独立运行入口复用 V1 的公共依赖支撑结构，仅用于新专用空库；它们不是业务后端的公共建表清单。共享业务库必须沿现有安装及后端提供的基础数据接入，不能运行空库初始化。

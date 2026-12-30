@@ -156,7 +156,8 @@ class BaselineAnalysis:
                 raise StoreError("baseline_not_running")
             from .baseline_failure import require_idle
             await require_idle(store, run_id)
-            context = await store.read_context(case_id, run_id)
+            from .case_history_memory import current_references
+            context = await current_references(store, await store.read_context(case_id, run_id))
             from . import case_model_boundary, case_output_adapter
             case_model_boundary.selected_profile(context)
             prepared = await store.prepare_model_view(case_id, run_id, case_boundary=True)

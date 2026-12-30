@@ -122,11 +122,80 @@ class CaseService(BaselineService):
         from .case_allocation_policy import CaseAllocationPolicy
         return CaseAllocationPolicy.load(), AnalysisTaskPolicy.load()
 
+    async def create_proactive_case(self, tenant_id, request, *, actor: Actor):
+        from .case_preparation import create
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await create(store, request, actor)
+
+    async def read_case_plan_start(self, tenant_id, case_id):
+        from .case_plan_start import read
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read(store, case_id)
+
+    async def confirm_case_plan(self, tenant_id, case_id, request, *, actor: Actor):
+        from .analysis_task_policy import AnalysisTaskPolicy
+        from .case_plan_start import confirm
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await confirm(store, case_id, request, actor, AnalysisTaskPolicy.load())
+
+    async def change_case_scope(self, tenant_id, case_id, request, *, actor: Actor):
+        from .case_scope import change_scope
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await change_scope(store, case_id, request, actor)
+
+    async def select_case_alert(self, tenant_id, case_id, request, *, actor: Actor):
+        from .case_scope import select_alert
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await select_alert(store, case_id, request, actor, *self.allocation_policies())
+
+    async def read_investigation_plan(self, tenant_id, case_id):
+        from .investigation_plan import read
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read(store, case_id)
+
+    async def read_preparation(self, tenant_id, case_id):
+        from .case_preparation import read
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read(store, case_id)
+
     async def create_case(self, tenant_id, request, *, actor: Actor):
         policy, tasks = self.allocation_policies()
         async with self.transaction(tenant_id) as store:
             await self.actor(store, actor)
             return await case_relations.create(store, request, actor, policy, tasks)
+
+    async def create_incident_investigation(self, tenant_id, incident_id, request, *, actor: Actor):
+        from .incident_escalation import escalate
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await escalate(store, incident_id, request.operation_key, actor, *self.allocation_policies(),
+                                  request=request)
+
+    async def evaluate_incident_escalation(self, tenant_id, incident_id, operation_key, *, actor: Actor | None = None,
+                                           risk_reader=None):
+        """Internal event consumer. A new diagnosis or risk revision gets a new trigger key."""
+        from .case_update_scanner import AutomaticCaseActor
+        from .incident_escalation import escalate
+
+        async with self.transaction(tenant_id) as store:
+            if actor is None:
+                actor = AutomaticCaseActor()
+            else:
+                await self.actor(store, actor)
+            return await escalate(store, incident_id, operation_key, actor, *self.allocation_policies(),
+                                  risk_reader=risk_reader)
 
     async def associate(self, tenant_id, case_id, request, *, actor):
         policy, tasks = self.allocation_policies()
@@ -219,6 +288,21 @@ class CaseService(BaselineService):
         from .case_reader import CaseReader
         async with self.transaction(tenant_id, readonly=True) as store:
             return await CaseReader(store).case(case_id)
+
+    async def read_attack_chain(self, tenant_id, case_id, *, run_id=None, version_id=None):
+        from .case_attack_store import read
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read(store, case_id, run_id, version_id)
+
+    async def suggest_attack_focus(self, tenant_id, case_id, *, run_id, version_id, gateway=None):
+        from .case_attack_focus import suggest
+        return await suggest(self, tenant_id, case_id, run_id, version_id, gateway)
+
+    async def review_attack_chain(self, tenant_id, case_id, request, *, actor):
+        from .case_attack_review import review
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await review(store, case_id, request, actor)
 
     async def read_info_summary(self, tenant_id, case_id):
         from .case_info import read_info_summary
@@ -441,6 +525,23 @@ class CaseService(BaselineService):
             await self.actor(store, actor)
             return await read_actions(store, case_id, actor)
 
+    async def accept_recheck(self, tenant_id, case_id, question_id, body, *, actor):
+        from .investigation_question_work import accept_recheck
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await accept_recheck(store, case_id, question_id, body, actor)
+
+    async def read_recheck(self, tenant_id, case_id, question_id, work_id):
+        from .investigation_question_work import read_recheck
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await read_recheck(store, case_id, question_id, work_id)
+
+    async def answer_recheck(self, tenant_id, case_id, question_id, work_id, body, *, actor):
+        from .investigation_question_work import answer_recheck
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await answer_recheck(store, case_id, question_id, work_id, body, actor)
+
     async def apply_war_room_action(
         self, tenant_id: UUID, case_id: UUID, body: OpenBody | AssignBody | ConfirmBody,
         *, actor: Actor, question_id: UUID | None = None,
@@ -528,6 +629,55 @@ class CaseService(BaselineService):
         async with self.transaction(tenant_id, readonly=True) as store:
             draft = await read_stage_report(store, case_id, report_id)
             return await report_entities(store, draft)
+
+    async def experience_recommendations(self, tenant_id):
+        from .experience_publication import selectable_conditions
+        from .experience_recommendations import recommendations
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            page = await recommendations(store)
+        return page.model_copy(update={"items": [
+            row.model_copy(update={"selectable_conditions": selectable_conditions(row)})
+            for row in page.items
+        ]})
+
+    async def experience_publications(self, tenant_id):
+        from .experience_publication import publications
+
+        async with self.transaction(tenant_id, readonly=True) as store:
+            return await publications(store)
+
+    async def publish_experience(self, tenant_id, body, *, actor):
+        from .experience_publication import publish
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await publish(store, body, actor)
+
+    async def withdraw_experience(self, tenant_id, body, *, actor):
+        from .experience_publication import withdraw
+
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await withdraw(store, body, actor)
+
+    async def case_reports(self, tenant_id, case_id, result_id, report_id=None):
+        from . import case_report_editions as reports
+        async with self.transaction(tenant_id, readonly=True) as store:
+            await store.case(case_id, lock=False)
+            if report_id:
+                return await reports.read(store, case_id, result_id, report_id)
+            items = await reports.editions(store, case_id, result_id)
+            if not items:
+                # Older results keep their original reports. A read never creates an edition.
+                await reports.load_sources(store, case_id, result_id)
+            return reports.CaseReportPage(case_id=case_id, result_id=result_id, items=items)
+
+    async def review_case_report(self, tenant_id, case_id, result_id, body, *, actor):
+        from .case_report_review import review
+        async with self.transaction(tenant_id) as store:
+            await self.actor(store, actor)
+            return await review(store, case_id, result_id, body, actor)
 
     async def read_result(self, tenant_id, case_id, result_id):
         from .case_reader import CaseReader

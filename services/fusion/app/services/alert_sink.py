@@ -46,6 +46,7 @@ class PersistOutcome(str, Enum):
 
     INSERTED = "inserted"  # a new row was written; alert_id is the row id
     DUPLICATE = "duplicate"  # already existed (dedup hit or id conflict)
+    CONFLICT = "conflict"  # conflict recorded, no acceptance for this delivery
     UNAVAILABLE = "unavailable"  # DB unreachable — retryable, NOT a duplicate
     FAILED = "failed"  # insert errored (bad tenant, SQL error) — observable
 

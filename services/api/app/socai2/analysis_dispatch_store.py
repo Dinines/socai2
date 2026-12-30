@@ -3,11 +3,11 @@ import logging
 from dataclasses import asdict, replace
 from uuid import uuid5
 
-from sqlalchemy import case, func, select, tuple_, update
+from sqlalchemy import case, func, select, text, tuple_, update
 
 from .analysis_dispatch_types import Outcome
 from .analysis_task_store import A, R, S, T
-from .baseline_store import F, StoreError
+from .baseline_store import StoreError
 
 LOG = logging.getLogger(__name__)
 ACTIVITY_TRIGGER_SCHEMA = "socai2.activity-trigger.v1"
@@ -28,6 +28,20 @@ async def preparation_skip_reason(store, state, material, *, load_failed=False, 
             return None
         return "automatic_attempts_stopped" if decision.reason == "automatic_attempts_stopped" else "no_changes"
     if not state:
+        return None
+    if material and (material.completed_comparison or material.stopped_comparison):
+        # Current digests cannot prove identity when the saved input is missing
+        # or invalid, even if its attempt recorded a matching digest.
+        if state["automatic_stop_reason"] and (not material.stopped_comparison
+                or material.stopped_comparison.state == "unverifiable"):
+            return "automatic_attempts_stopped"
+        if (material.unchanged_from_attempt_id is not None
+                and material.unchanged_from_attempt_id == state["last_completed_attempt_id"]
+                and not material.capacity_changed):
+            return "no_changes"
+        if (state["automatic_stop_reason"] and material.stopped_comparison.state == "same"
+                and not material.capacity_changed):
+            return "automatic_attempts_stopped"
         return None
     completed = await store.one(select(A.c.input_digest).where(*store.where(A,
         A.c.id == state["last_completed_attempt_id"]))) if state["last_completed_attempt_id"] else None
@@ -60,6 +74,23 @@ class DispatchRepository:
     async def pending_tasks(self, limit, *, all_waiting=False, after=None):
         async with self.service.transaction(self.tenant_id, readonly=True) as store:
             query = select(T).where(*store.where(T, T.c.state.in_(["accepted", "waiting"])))
+            # Exclude deferred first diagnoses *before* pagination. Closed,
+            # empty or expired subjects still reach eligibility for retirement.
+            query = query.where(text("""
+                NOT EXISTS (
+                  SELECT FROM socai2.incident_initial_waits w
+                  JOIN socai2.incidents i ON i.tenant_id=w.tenant_id AND i.id=w.incident_id
+                  JOIN socai2.analysis_subject_state s ON s.tenant_id=w.tenant_id
+                    AND s.subject_type='incident' AND s.subject_id=w.incident_id
+                  WHERE w.tenant_id=analysis_tasks.tenant_id AND w.task_id=analysis_tasks.id
+                    AND w.reason_code='awaiting_triage' AND i.handling_status<>'resolved'
+                    AND s.automatic_stop_reason IS NULL
+                    AND coalesce(s.last_normal_completed_at,i.created_at)+make_interval(secs=>:window)>:now
+                    AND EXISTS (SELECT FROM socai2.incident_alerts l
+                       WHERE l.tenant_id=w.tenant_id AND l.incident_id=w.incident_id)
+                    AND socai2.initial_wait_reason(w.tenant_id,w.task_id,:now)='awaiting_triage'
+                )
+            """).bindparams(window=store.policy.automatic_window_seconds, now=await store.now()))
             if not all_waiting:
                 query = query.where(T.c.next_attempt_enqueued_at.is_(None))
             if after:
@@ -85,12 +116,21 @@ class DispatchRepository:
                 return "discard"
             subject = await store.subject(task["subject_type"], task["subject_id"], lock=True)
             now = await store.now()
-            if subject["handling_status"] in {"resolved", "completed"}:
+            empty = await store.empty_incident(task["subject_type"], task["subject_id"])
+            if empty or subject["handling_status"] in {"resolved", "completed"}:
                 if task["started_at"]:
                     await store.stop_retry(task, "retry_stopped", now)
                 else:
-                    await store.skip(task_id, "closed_before_start")
+                    await store.skip(task_id, "subject_scope_empty" if empty else "closed_before_start")
                 return "discard"
+            admission = await store.incident_admission(task, now)
+            if admission != "ready":
+                return admission
+            if task["source"] == "periodic":
+                from .change_work import unresolved_execution
+
+                if await unresolved_execution(store, task["subject_type"], task["subject_id"]):
+                    return "wait"
             if task["started_at"]:
                 status = await store.automatic_status(task["subject_type"], task["subject_id"])
                 if status["ineligible_reason"] == "expired" or task["retry_count"] >= task["retry_limit"]:
@@ -123,11 +163,22 @@ class DispatchRepository:
             elif current["state"] not in {"accepted", "waiting"}:
                 return None
             subject = await store.subject(task["subject_type"], task["subject_id"], lock=True)
-            if prepared is None and subject["handling_status"] in {"resolved", "completed"}:
+            if (prepared is not None and task["kind"] == "incident_diagnosis"
+                    and subject["handling_status"] == "resolved"):
+                if prepared["run_id"] is None:
+                    await store.skip_preparation(prepared["id"], "closed_before_start")
+                return None
+            if prepared is not None and await store.obsolete_attempt(prepared):
+                await store.skip_preparation(prepared["id"], "membership_changed")
+                return None
+            empty = await store.empty_incident(task["subject_type"], task["subject_id"])
+            if prepared is None and (empty or subject["handling_status"] in {"resolved", "completed"}):
                 if current["started_at"]:
                     await store.stop_retry(current, "retry_stopped", await store.now())
                 else:
-                    await store.skip(task["id"], "closed_before_start")
+                    await store.skip(task["id"], "subject_scope_empty" if empty else "closed_before_start")
+                return None
+            if prepared is None and await store.incident_admission(current, await store.now()) != "ready":
                 return None
             state = await store.one(select(S).where(*store.where(S,
                 S.c.subject_type == task["subject_type"], S.c.subject_id == task["subject_id"])))
@@ -177,15 +228,7 @@ class DispatchRepository:
             if attempt["local_state"] != "running":
                 # A previous write may have committed before its acknowledgement failed.
                 return dict(await store.task(attempt["task_id"]))
-            query = select(R)
-            if attempt["run_id"] and attempt["subject_type"] in {"incident", "case"}:
-                # Old standalone executors do not ship the optional activity modules.
-                # Check the immutable binding even when replaying a completion receipt.
-                bound = select(F.c.id).where(*store.where(
-                    F, F.c.id == frozen_activity_id(attempt["id"]), F.c.run_id == R.c.id,
-                )).exists()
-                query = query.add_columns(bound.label("activity_bound"))
-            run = (await store.one(query.where(*store.where(R, R.c.id == attempt["run_id"])).with_for_update())
+            run = (await store.one(select(R).where(*store.where(R, R.c.id == attempt["run_id"])).with_for_update())
                    if attempt["run_id"] else None)
             earliest = attempt["started_at"]
             if run and run["state"] == "running" and run["started_at"]:
@@ -220,12 +263,6 @@ class DispatchRepository:
             elif result.outcome == "completed":
                 result = Outcome("failed", "execution_failed", "missing_saved_run")
             await store.finish_attempt(receipt.attempt_id, **asdict(result), ended_at=ended_at)
-            if result.outcome == "completed" and run and run.get("activity_bound"):
-                from .investigation_activity_trigger_store import (
-                    preserve_pending_deadline,
-                )
-
-                await preserve_pending_deadline(store, attempt, ended_at=ended_at)
             return dict(await store.task(attempt["task_id"]))
 
     async def interrupt_remaining(self, *, exclude_attempt_ids=()):
@@ -247,4 +284,11 @@ class DispatchRepository:
                 await store.db.execute(update(T).where(*store.where(T, T.c.id == task["id"])).values(
                     state="failed", reason_code="executor_interrupted", ended_at=observed, next_retry_at=None))
                 await store.stop_subject(task, attempt, "executor_interrupted")
+                if attempt["subject_type"] in {"incident", "case"} and attempt["run_id"]:
+                    # Keep the local interruption immutable. Its Run may have
+                    # committed a terminal business receipt before the crash.
+                    from .change_work import unresolved_execution
+
+                    await unresolved_execution(store, attempt["subject_type"], attempt["subject_id"],
+                                               reconcile=True)
             return len(attempts)

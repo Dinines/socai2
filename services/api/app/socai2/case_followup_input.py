@@ -6,6 +6,7 @@ from collections import Counter
 
 from . import case_activity_projection, case_context_input
 from . import case_followup_selection as selection
+from . import knowledge_lifecycle as lifecycle
 from . import knowledge_model_input as knowledge
 from .baseline_context import reference, statement_support_binding
 from .baseline_delivery_contract import comparable_source_ids
@@ -79,7 +80,8 @@ def deferred_knowledge(context, base, artifacts, profile, omissions):
             continue
         for entry in background_entries(context, identity, body, profile.business["render"]):
             key = encoded(entry["ref"])
-            if (key in expected and entry.get("knowledge", {}).get("identity") == expected[key]["knowledge_identity"]
+            if (lifecycle.row_key(entry["ref"]) not in base.get("knowledge_issues",{})
+                    and key in expected and entry.get("knowledge", {}).get("identity") == expected[key]["knowledge_identity"]
                     and not blocked(entry["original_value"])):
                 found[key] = entry
     unavailable = {expected[key]["knowledge_identity"] for key in expected.keys() - found.keys()}
@@ -152,6 +154,7 @@ class Sources:
     def __init__(self, context, base, artifacts, extra, records=None, field_selection=False, comparison_id=None,
                  incident_refs=()):
         self.artifacts, self.context = artifacts, context
+        self.knowledge_issues = base.get("knowledge_issues",{})
         self.field_selection = field_selection
         self.comparison_id = comparison_id
         self.rows, self.by_ref, self.dependencies, self.omissions = [], {}, [], copy.deepcopy(base["omissions"])
@@ -247,6 +250,8 @@ class Sources:
 
     def resolve(self, source):
         ref = source["ref"]
+        if lifecycle.row_key(ref) in self.knowledge_issues:
+            return None
         if incident_reference(ref) and (ref.get("external") is not None or ref.get("row_keys")):
             return None
         key = encoded(ref)
@@ -540,6 +545,12 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
     if stage == "Deep" and question is None:
         raise StoreError("question_outside_frozen_scope", 422)
     selected_analysis, selection_omissions = None, []
+    issues = base.get("knowledge_issues",{})
+    previous = lifecycle.prior_units(previous,question,issues,selection_omissions)
+    if issues:
+        lead = [row for row in lead if not lifecycle.affected(row["original"],
+            artifacts.get(str(row["source"]["ref"]["id"]),{}).get("content_json",{}).get("source_map",{}),
+            issues)]
     base = selection.rebind_incidents(base, context)
     selected_records = base["input_ledger"]["records"]
     deep_answers = {}
@@ -547,7 +558,11 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         for aid, artifact in artifacts.items():
             payload = artifact.get("content_json") or {}
             if payload.get("type") == "deep_summary" and payload.get("answer"):
-                deep_answers[aid] = selection.deep_answer(payload, artifacts)
+                unit = selection.deep_answer(payload, artifacts)
+                if lifecycle.affected(unit[0],unit[1],issues):
+                    selection_omissions.append({"reason":"knowledge_dependency_changed","owner":aid})
+                    continue
+                deep_answers[aid] = unit
     required = []
     declared = [ref.model_dump(mode="json") for q in ([question] if question else context.questions)
                 for ref in q.evidence_refs]
@@ -1063,7 +1078,8 @@ def build(stage, context, base, artifacts, *, previous=None, prior_id=None, ques
         **group,
         **({"stream_c6_chat": True} if stage == "C6" and policy.get("stream_c6_chat") else {}),
         "source_map": sources, "coverage": coverage, "omissions": omissions,
-        "case_boundary": {**boundary, "stage": stage, "question_id": question_id},
+        "case_boundary": {**boundary, "stage": stage, "question_id": question_id,
+                          "question_members": {q.id: list(map(str, q.scope.alert_ids)) for q in context.questions}},
         "followup_boundary": {"version": policy["version"], "records": reg.rows, "dependencies": reg.dependencies,
                               **({"activity_projection": {"fingerprint": activity["fingerprint"],
                                                           "shared_fields": shared_ids}} if activity else {}),

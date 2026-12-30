@@ -463,7 +463,7 @@ class CaseAssessments(Socai2Base):
         CheckConstraint("previous_assessment_id IS DISTINCT FROM id AND ("
                         "(human_verdict IS NULL AND (origin<>'human' OR previous_assessment_id IS NULL)) OR "
                         "(origin='human' AND validity='accepted' AND adopted_by IS NOT NULL "
-                        "AND previous_assessment_id IS NOT NULL AND human_verdict IS NOT NULL "
+                        "AND (revision=1 OR previous_assessment_id IS NOT NULL) AND human_verdict IS NOT NULL "
                         "AND human_verdict IN ('malicious','benign','false_positive','needs_review') "
                         "AND conclusion ~ '[^[:space:]]' AND reason IS NOT NULL AND reason ~ '[^[:space:]]'))",
                         name='case_assessments_human_check'),

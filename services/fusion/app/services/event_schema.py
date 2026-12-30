@@ -142,6 +142,14 @@ def validate_raw_alert(payload: Any, *, topic: str = "aisoc.alerts.raw") -> Even
     if version not in known:
         return EventValidation(ok=False, schema_version=version, reason=f"unknown schema_version '{version}' for {topic}")
     source_event_id = resolve_source_event_id(payload, None)
+    metadata = payload.get("field_metadata")
+    if isinstance(metadata, dict) and "platform_detection" in metadata:
+        from app.models.platform_detection import platform_trigger
+
+        try:
+            source_event_id = platform_trigger(payload)
+        except ValueError:
+            return EventValidation(ok=False, schema_version=version, reason="invalid platform detection envelope")
     tenant = payload.get("tenant_id")
     return EventValidation(
         ok=True,

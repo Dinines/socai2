@@ -6,6 +6,115 @@
 
 ## 当前范围与顺序
 
+- [ ] [21 本轮交付与新批验收](investigation_interfaces/flow-release-21-20261230.md)
+
+**案件工作台与响应建议** · 2026-12-28 · [阶段设计与逐步验收](investigation_interfaces/case-workspace-and-advice.md)。第 1 至 14 步、第 16 至 17 步已按本地范围验收。第 15 步反例实测遇模型超时，未生成正式结果。真实模型输入和正文局限见第 12、15 步。攻击链路及人工标记已在本机发布。真实模型、测试替身与现场边界分开记录，未更新 21。
+
+- [x] 1. 整合 SpiritHub 案件详情为四个常用入口，保留 11 个页面及深链，核分组、切换、折叠、返回和任务隔离。[本地验证及边界](investigation_interfaces/case-workspace-and-advice.md#第一步本地验证)
+- [x] 2a. 固定三层建议动作、类别和对象条件，校验模型选择、范围、交付结构与机器合同，直接采用新规范。[合同及序列化读回](investigation_interfaces/case-workspace-and-advice.md#响应建议类型与合同验证)
+- [x] 2b. [三层独立建议任务、工件及只读端口](investigation_interfaces/response-advice-tasks.md)，验证同主体、同判断版本、同轮存读，以及无来源、越界、迟到和未生成。[隔离 PostgreSQL 与接口验证](investigation_interfaces/response-advice-tasks.md#本地直接验证)
+- [x] 3. 告警首选建议生成与详情读取，核良性、缺证和原有升级判定。[硅基流动分诊、独立建议、落库与页面验证](investigation_interfaces/response-advice-alert.md#本地直接验证)
+- [x] 4. 事件整体建议生成与详情读取，核单次及分批成员覆盖和例外。[事件真实模型、内部操作和页面验证](investigation_interfaces/response-advice-incident.md#本地直接验证)
+- [x] 5. [案件建议生成与资料页读取](investigation_interfaces/response-advice-case.md)，核采用来源、人工改判、固定轮回看和三层精简展示。[本地验收](investigation_interfaces/response-advice-case.md#本地直接验证)
+- [x] 6a. [案件图谱活动与候选路径](investigation_interfaces/attack-chain-v1.md)，核同轮依据、仅告警、缺图和无依据不连边，验证发布与原版读回。
+- [x] 6b. 案件读取与调查图谱默认攻击链路，核定向选轮、证据查看和对象关系切换。
+- [x] 7. [节点与关系复核](investigation_interfaces/attack-chain-v1.md#人工复核与版本)，核新旧版本、证据、协作返回和过期提交。
+- [x] 8. [本机发布与独立复核](../../../docs/operations/evidence/case-attack-chain-20261228-01/README.md)。核对报告原版可回查、单项复核前后版和仅直接引用的当前案件建议待重评。完成[交接](../../../docs/integration/case-attack-chain.md)与本地记录。其他调查任务仍按原范围推进，整个 change 未归档。
+
+**攻击链路的来源和人工标记** · [范围、依赖与验收](investigation_interfaces/attack-chain-context.md) · [本机回执](../../../docs/operations/evidence/case-attack-context-20261229-01/README.md)。
+
+- [x] 9a. 从冻结的成员材料和同版分诊解释取得 ATT&CK 标注。核原件、角色、版本、落库与读回。
+- [x] 9b. 复核增加可能入口与关键活动的人工标注和撤回，核证据、版本及办理限制。
+- [x] 9c. 图谱内分开展示证据与研判，核原件、产品桥接、标记和回看。
+- [x] 9d. 原版报告补活动及依据摘要。核受控 C6、产品页面、独立审查和本机发布，保留旧案。
+
+**原轮活动与对象图** · [方案和验收](investigation_interfaces/attack-chain-objects.md) · [查阅回执](../../../docs/operations/evidence/case-attack-objects-20261229-01/README.md)
+
+- [x] 10a. 依冻结字段定位活动涉及对象，核同名隔离和原图约束。
+- [x] 10b. 接入对象关系原图、原件与返回定位，核旧路径及空态。
+- [x] 10c. 本机五案验证、独立审查、交接及本机查阅。
+
+**案件复核前后变化** · [业务目标与步骤](investigation_interfaces/attack-chain-review-diff.md) · [本机回执](../../../docs/operations/evidence/case-attack-review-diff-20261229-01/README.md)
+
+- [x] 11a. 核对相邻版本，区分直接复核、标记及联动变化。
+- [x] 11b. 按需展开复核记录，核无额外读取及历史定位。
+- [x] 11c. 原五案本机复验、独审、交接及发布。
+
+**链路与建议真实模型联验** · [材料、边界及验收](investigation_interfaces/attack-chain-live-case.md) · [本机记录](../../../docs/operations/evidence/case-attack-full-sf-20261229-01/README.md)
+
+- [x] 12a. 核对隔离数据库、模型配置、分词和运行条件。
+- [x] 12b. 新测试案经真实模型调查，验证链路、报告、采用与独立建议。
+- [x] 12c. 本机产品、数据库与 4177 读回、审查、交接。
+
+**案件来源筛选** · [范围和验收](investigation_interfaces/case-source-scope-projection.md) · [同材料对照](../../../docs/operations/evidence/case-source-scope-20261229-01/README.md)
+
+- [x] 13a. 核对材料路径、引用及三个阶段的多传现象。
+- [x] 13b. 精确过滤接入来源，核对原件、业务字段和引用隔离。
+- [x] 13c. 同材料离线重建、对照原案、审查和交接。
+
+**案件活动时间与建议** · [处理范围与验收](investigation_interfaces/case-activity-time.md) · [本机回执](../../../docs/operations/evidence/case-activity-time-20261229-01/README.md)
+
+- [x] 14a. 新建议明确活动时区，发生时间与建议时机分开。
+- [x] 14b. 链路时间对照和建议回到本轮原版。
+- [x] 14c. 独立新批生成验证、复审、本机发布和交接。
+
+**案件网络归属与会话依据** · [范围和验收](investigation_interfaces/case-network-boundary.md) · [中断记录](../../../docs/operations/evidence/case-network-boundary-20261229-01/README.md)
+
+- [x] 15a. 明确成员联系问题的网络归属依据，直接验证输入范围。
+- [x] 15b. 用同账号同地址、不同会话的新案件做一次真实反例联验。
+- [x] 15c. 结果和原轮读回、4177、页面与独立检查。
+
+**中断调查和链路入口** · [范围和验收](investigation_interfaces/case-interrupted-chain.md) · [本机回执](../../../docs/operations/evidence/case-interrupted-chain-20261229-01/README.md)
+
+- [x] 16a. 从无采用判断的链路页回到同案历史，简化中断说明并验证。
+- [x] 16b. 第七案与原有完成案例两端读回，独立审查与本机交付。
+
+**从原报告查看活动和独立建议** · [范围和验收](investigation_interfaces/case-report-links.md) · [本机回执](../../../docs/operations/evidence/case-report-links-20261229-01/README.md)
+
+- [x] 17a. 区分报告提议与采用后建议，固定同一来源。
+- [x] 17b. 报告按原版活动定位，保留原件和下载。
+- [x] 17c. 案件实测、独立审查、本机交付。
+
+**第七案超时与不同会话验证** · [诊断、设计与验收](investigation_interfaces/case-siliconflow-timeouts.md) · [本机回执](../../../docs/operations/evidence/case-sf-timeouts-20261229-01/README.md)
+
+- [x] 18a. 分清两次中断，验证实际策略、流停滞保护与只读回放。
+- [x] 18b. 第八案独立执行及存读。初判完成，最终输出仍停滞，完整验收未通过，转 18b1。
+- [x] 18b1. 核对收尾结构说明、抑制单 token 重复的请求和保留原合同。
+- [x] 18b2. 第九案模型收尾完整，逐句校验拒收。保留失败及未验下游。
+- [x] 18b3. C6 标准流式单句约束与原始答复只读复核。
+- [x] 18b4. 约束生效后以独立案件验证真实判断、采用、链路与建议。
+- [x] 18c. 核对本机页面与运行记录，整理对接设计和回执，独立审查。
+
+**调查报告阅读版** · [设计与验收](investigation_interfaces/case-readable-report.md)
+
+- [x] 19a. 从同一交付整理业务摘要、活动和依据，核阅读版导出与证据边界。
+- [ ] 19b. 接入现有报告页并验证原件、原版定位、待核问题、建议、下载和本机页面。
+- [ ] 19c. 完成本机版本核实、对接交接与独立审查。
+
+**案件详情第二轮** · [页面、合同边界及分步验证](investigation_interfaces/case-workspace-and-advice.md#案件详情第二轮)。只在本地开发验证。
+
+- [x] 20a. 案件详情改为单排导航，报告一级入口和调查记录顺序、旧路径及上下文定位通过直接验证。 7 个组件测试文件、148 项通过，`npm run typecheck` 通过。首测组件变量重名，次测发现重复全部任务入口，均已修正。未以本步验证时间线内容及站点。
+- [x] 20b. 攻击链路按真实大类与证据关系展示，核多节点、分支交叉、孤立活动、复核和原版。 链路图、对象与证据定位 4 个文件 39 项和类型检查通过。17 活动、20 联系为组件构造，验证同端点双联系、分支、交叉、未连线、邻接高亮与只读原版。首测 JSX、类型及重复入口问题已修正。
+- [x] 20c. 仅用告警与关联事件构成时间线，核发生时间、身份与不完整状态。 时间线及相关页 7 个文件 77 项、类型检查通过。混排、缺时、不可信事件、起止冲突、权限、截断及分批读取均有定向用例。旧案件故事从调查记录进入。
+- [x] 20d. 概览优先呈现判断和建议，War Room 组织题下任务并保留独立任务和反馈入口。 8 个文件 153 项及类型检查通过。包括首屏顺序、任务跨页及旧版反馈回原题、题外任务、原题缺失及回执状态。仅组件测试使用模拟写接口。
+- [x] 20e. 本机产品入口、交互和交接核验，区分模拟用例与真实服务结果。 [release20c 验收记录](../../../docs/operations/evidence/case-detail-navigation-20261229-01/README.md)。244 项定向测试、类型检查和构建通过。7 案本机读取，4 种宽度下逐页核对。混合事件、复杂图和题下反馈用独立浏览器测试资料。未提交业务写入，未发布到 21。
+- [x] 20f. 在 War Room 里办理问题、委托、讨论与附件，核对反馈、来源和关闭后的页面位置。 8 个测试文件共 138 项及类型检查通过。任务原位编辑与版本阅读复用现有抽屉，核对题下反馈、第二页任务和未关联任务。实际浏览器见 20j。
+- [x] 20g. 处理记录原位查看，主导航回到栏目起点，核验固定链接和链路图例。 导航、图谱、历史、处理记录等 8 个文件 132 项及类型检查通过。直达地址保留查询与锚点，主导航回栏目起点，报告保留固定版本。
+- [x] 20h. 在成员告警下同时核对对象与证据，验证无对象的证据及按告警筛选。 6 个文件 70 项及类型检查通过，含无对象证据、共用证据、定位失败、分页与材料换版。成员表的资产请求在对象分页单测中隔离。
+- [x] 20i. 时间线补充原件事实，核验来源、缺失、权限、时间和成员定位。 5 个文件 44 项及类型检查通过。核对错告警、错原件、无权限、首屏有界读取、未知时间和事件区间。
+- [x] 20j. 本机产品复核、浏览器验收与交接，不发布到 21。 [本机页面验收](../../../docs/operations/evidence/case-detail-flow-20261229-01/README.md)。`release20f` 实际响应已核对构建，7 案与 4 种宽度导航通过。最终 22 个测试文件 249 项、类型检查和构建通过。独立任务人员目录为空，有反馈任务和复杂链图使用模拟材料，未提交业务写入。
+- [x] 20k. 移除案件手工发布证据入口、弹窗及专用前端请求，核对有编辑权限时的目录、原件和轮次浏览。 证据与原件 2 个测试文件 11 项通过，含可编辑案件不显示发布按钮、来源定位及按轮次读取。本机页面与 20l 合并复查。
+- [x] 20l. 统一案件页头及 War Room 操作尺寸，验证点击、窄屏和桌面布局，合并 20k 在本机验收。 [本机操作与证据复查](../../../docs/operations/evidence/case-detail-actions-20261229-01/README.md)。`release20i` 的案件页头与 War Room 操作均高 36 px。通过 7 个文件 130 项、类型检查、构建及 6 种宽度检查，实测证据切换与原件引用，未发布到 21。
+- [x] 20m. 按调查问题组织委托、反馈和下一步，验证筛选、当前人、版本及返回原题。独立任务按需展开。 5 个文件 117 项分步核对通过，类型检查通过。旧版和取消委托不计入当前反馈，筛选时可从进展定位原题，加载失败不生成空任务列表。
+- [x] 20p. 清点平台案件路径下每个方法和地址，按真实调用和保存对象给出保留、合并、条件显示或不开放的理由，另列跨域与停用入口。与生成合同逐条比对，核对原生和平台特殊路由。 [清单](../../../docs/integration/case-workspace-actions.md) 对照生成合同 58 个路径、70 个操作，缺失、额外及重复均为 0。另核对管理、问题、任务、平台文件、计划和预留路由。只说明合同与可达性。
+- [x] 20q. 统一列表和详情的案件管理能力，移除隐式编辑与重复提问入口，按对象区分判断、问题、任务和链路复核。核对管理、结案、只读、原题链接和回读。 9 个文件 161 项及类型检查通过，覆盖不同页签同一表单、结案与重开互斥、未完任务确认、原题登记和委托、原链接返回。前端替身验证，未写真实案件。
+- [x] 20n. 将判断补充说明和复核放到概览，独立阶段稿归报告，最近调查发现归记录，保留办理、来源和只读历史。 7 个文件 143 项及类型检查通过。判断版本、补充说明、原题回应、切案、只读和阶段稿按各自来源核对，前端替身覆盖保存后读回。
+- [x] 20o. War Room 保留进展摘要、调查问题和案件讨论，核对判断与反馈各自来源、附件、不同宽度及本机产品操作，不发布到 21。 [本机核对](../../../docs/operations/evidence/case-workspace-actions-20261229-01/README.md)使用真实只读站点和隔离模拟的非空问题。13 个文件 194 项、类型检查、构建及 1440、1024、390 宽度通过。办理写入用前端替身验证。
+- [x] 20r. 区分案件办理与历史响应计划审批。案件内报告只按需读历史审阅和回执，核对指定来源、无记录、无读取条件和独立入口不变。 专项 3 文件 33 项、联合 15 文件 221 项和类型检查通过。七个本机报告未显示案件内审批操作。受限记录由组件替身核对。[验证范围](../../../docs/operations/evidence/case-workspace-actions-20261229-01/README.md)。
+- [x] 20s. 取消案件办理期限。先收口原生资料读写、案件视图和 CSV 字段，验证分类更新、清空、旧字段拒绝、版本冲突及落库读回。再同步平台和前端合同，清理管理、列表、详情及导出，验证重提、任务期限独立、宽窄屏显示和本机预览。 [本机验证与边界](../../../docs/operations/evidence/case-classification-20261229-01/README.md)。案件分类接口、列表、资料、导出及管理入口已对齐。保留 V1 物理列，未迁移数据或发布到 21。
+- [ ] 20t. [本机复杂案例](investigation_interfaces/case-workspace-and-advice.md)由真实 Kafka OCSF 告警开始，核入站及 Fusion、告警和事件，再到人工升案、调查、攻击链和本机页面。区分原样本与合成扩展，未验部分单列。 [两批回执](../../../docs/operations/evidence/case-kafka-ocsf-20261229-01/README.md)核对到草稿。两案初判调用状态均未知，整案正式发布未通过。
+- [x] 20u. [对象与证据](investigation_interfaces/case-workspace-and-advice.md)自动登记原件中的冻结对象，按成员及材料版本验证，避免把未加载成员当作未关联。单独核对旧案原件查阅与新案正式关联，不改写旧目录。 [7 份原件与 29 条真实对象引用、历史原案及宽窄屏复核](../../../docs/operations/evidence/case-kafka-ocsf-20261229-01/README.md#对象与证据页修正)通过。
+
 **事件综合 V5 修订 3 部署到 21** · [实施与验收](investigation_interfaces/implementation-plan.md#事件综合-v5-修订-3-部署到-21) · [本批结果](../../../docs/operations/evidence/investigation-v2-incident-v5-release-20261217-01/README.md)
 
 - [x] 00、09 · 核新旧协议、范围与独立验收，提交候选，保留未提交工作和回退版本。
@@ -986,3 +1095,94 @@ Spirit Hub new web 按[逐页联调与完整验收计划](design.md#逐页联调
 - [x] 4177-M1 展示告警、事件、调查的六步和分流回路，按快照单列本案记录、缺项与原步骤入口，[隔离核对](../../../docs/operations/evidence/4177-memory-view-20261212-01/README.md)通过。
 - [x] 4177-M2 接入按题的本次变化、当前记忆、前后对照与依据。保留旧详情、目录和原件入口。[隔离保存、读回和浏览器验收](../../../docs/operations/evidence/4177-memory-view-20261212-01/README.md)通过。
 - [x] 4177-M3 两份隔离 PostgreSQL 导出已加入本机 4177 静态副本。既有登记与归档保留，Chrome 实点和 92 项页面及读取测试通过。[两案入口和联调记录](../../../docs/operations/evidence/investigation-memory-4177-20261212-01/README.md)
+
+## 告警到持续调查重构 R1–R6
+
+2026-12-29 · 已批准分会话推进。[实施合同](investigation_interfaces/alert-investigation-implementation-20261229.md#实施约定)是派工及验收入口。第一阶段按 01 R1a → 02 R1b 顺序交付，分别验证新一轮取材与已冻结案件依赖。每步一会话，主会话核输入、处理、保存、读回和边界，通过后交下一步。沿用 19、20 系列和[现有页面操作](../../../docs/integration/case-workspace-actions.md)，不重复开发。历史验收和原主调查计数保持原范围。
+
+- [x] R1a. [01 主验收](../../../docs/operations/evidence/incident-selection-r1a-20261229-01/README.md)通过。普通、优先、分批、手工和周期检查、最终冻结、迟到发布、当前与历史读取及下一轮 C1 取材已核。29 项隔离 PostgreSQL、132 项离线通过。旧全量合同比较仍有 20s 去期限差异，本步前后对外 OpenAPI 一致。未部署。
+- [x] R1b. [02 主验收](../../../docs/operations/evidence/case-dependencies-r1b-20261229-01/README.md)通过。核已冻结调查、案外入选依赖、有效时间、撤回再恢复、晚到查询、人工改判及重审、在途收尾和历史读回。72 项隔离 PostgreSQL、63 项离线通过。迁移 139 已验新装及升级，对外接口不变。新增调度策略未开启，未部署。
+- [x] R2a. [03 主验收](../../../docs/operations/evidence/evidence-qualification-r2a-20261229-01/README.md)通过。按来源角色、材料版和原范围复核分诊、诊断、案件及原题。已验经验卡混版、哈希、原件与目录、ATT&CK、风险建议和补答。112 项隔离 PostgreSQL、1 项 C1 快照、418 项离线通过。另有 4 项历史预算及旧配置回放在改前改后均失败。外部接口不变，未部署。
+- [x] R2b. [04 主验收](../../../docs/operations/evidence/knowledge-memory-r2b-20261229-01/README.md)通过。复核知识文档、题级清单、记忆及可选 Hindsight。已验撤回、索引残留、错误引用、历史截止、旧案迁入和逐版读取。限已接入的服务端路径，平台管理和线上切换未验。
+- [x] R3a. 05 只读对照和 06 正式写入均通过本机验收。已核对来源、成员历史、重放、并发归属、首次任务及变化记录。
+  - [x] 05 [归并只读对照主验](../../../docs/operations/evidence/membership-preview-r3a-20261229-01/README.md)通过。重投与同身份异文、强弱依据、歧义、时间、不可接收目标、规则换版及只读前后差异均已核对。
+  - [x] 06 [正式归属主验](../../../docs/operations/evidence/membership-write-r3a-20261229-01/README.md)通过。归属决定、成员、历史、版本、首次任务与变化同事务提交。迁移 142、并发与幂等、湖回执和投影建案范围已在本机隔离库复验，未发布。
+- [x] R3b. 07 [人工归属纠正主验](../../../docs/operations/evidence/membership-review-r3b-20261229-01/README.md)通过。预览、提交和历史，双边风险、变化、非空检查和空事件停诊，旧案保留、接收判重、排除、续案及引用原题复核已在本机验收。迁移 143 未发布。既有案件期限合同差异单列。
+- [x] R4a. 08 [变化接收主验](../../../docs/operations/evidence/change-receipts-r4a-20261229-01/README.md)。按可靠位置分批续读。已核重送、检查失败与占锁隔离、执行未知查回、实际选材与覆盖、事件和案件读取。本机 144 升级与新装已验，4 项既有失败单列。
+- [x] R4b. 09 [首次与累计主验](../../../docs/operations/evidence/incident-initial-wait-r4b-20261229-01/README.md)。首批登记与放行、固定累计截止、强反证优先、分诊晚到与等价判断、告警仅首次分诊及迁移 145 本机通过。独立 32 项通过，4 项既有回归失败单列。
+- [x] R4b. 10 [新增与在途主验](../../../docs/operations/evidence/inflight-updates-r4b-20261229-01/README.md)及[完整复验](../../../docs/operations/evidence/inflight-updates-r4b-20261229-02/README.md)。第 08 至 10 步独立业务 91 项，143、144 升级各 1 项，服务端回归 389 项通过。原 4 项失败已查证并更新测试。修正优先改判、启动前解决、分批管理变化和连续接收。146 新装与升级均已在本机验证，21 未切换。
+- [x] R4b. 10 [本机联调](../../../docs/operations/evidence/inflight-updates-r4b-local-20261230-01/README.md)。平台与页面接入只读进度。两处本机库保护升级至 146，4188 与 51190 的真实页面、刷新、历史入口及访问边界已核。实站无新明细，非空验证单列。
+- [x] R4b. 10 [部分调查报告](../../../docs/operations/evidence/case-partial-report-20261230-01/README.md)已在本机验收。指定案件按原轮查看已存分析、初判超时与执行未知、所需依据和限制。51190 浏览器及历史 7 轮、4188 装载和匿名拒绝、七类记录只读复核通过。未重跑调查或发布到 21。
+- [x] R4c. 11 [成员和跟随](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)已通过本机主验。整事件接收、单警隔离、排除、续案、跨案移动、原题及反馈版本、旧引用通知、未知执行止重和未扩围均已核。147 仅本机。
+- [x] R4d. 12 [人工反馈](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。冲突整批拒绝，重放原回执，改派不误拒。无材料或分诊失败仍可人工判定。本机隔离库、平台桥和页面组件通过。
+- [x] R4e. 13 [人工和自动升案](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。有目标、无目标、分案与原题重放、人工自动并发及异常保护本机通过。独立开关默认关，实际风险发布衔接见 27。
+- [x] 14 [来源合同](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。原生直报和正式派生分开，触发窗、规则版和全部来源经两端合同与实际规则验证。待投递记录归 15。
+- [x] 15 [平台投递](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。本机真实 PostgreSQL、Kafka 正常发送、显式重放与丢确认通过。已提交意图与实际消费分开，真实下游接纳交 16。
+- [x] 16 [Fusion 接收](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。148 隔离升级、重放和新装通过。真实两端收发、超时追认、冲突、共享证据及租户隔离通过。
+- [x] 17 [上下游联验](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。完成普通日志触发至案件和原始来源定位联验。增加独立分析状态读口，保留历史和人工结论。
+- [x] 18 [列表筛选](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。列表与 CSV 共用过滤，旧游标、未登记资产、跨页多选和导出限额通过。
+- [x] 19 [对象提取](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。149 的索引与原件同事务，历史无覆盖与零条有效线索可区分。
+- [x] 20 [线索回查](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。三种详情共享只读线索能力。真实双告警写入后进程及文件路径回查通过。
+- [x] 21 [已登记资产](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。已登记资产的双库只读映射、发现去重、原生分诊及回读通过，C2 已接线。
+- [x] 22 [未登记目标](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。未登记目标可以按观察时间和实际服务读取已有发现。
+- [x] 23 [告警知识](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。按告警解释缺口触发全文查询，同轮请求与真实引用分别保存。
+- [x] 24 [事件知识](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。复用分诊有效引用，只为同事件一个组合问题补查。
+- [x] 25 [案件知识](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。按题留存实际取材、送入与引用，混合检索按同版合并，单题显式采纳已接内部命令。
+- [x] 26 [告警风险分级](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。新增独立风险查询，原分诊、严重度和人工优先级保留。
+- [x] 27 [事件风险分级](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。分级与诊断回执独立触发，首案仍默认关闭。
+- [x] 28 [跨事件候选](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。程序发现强弱关联、撤回失效候选，页面可选，未触发模型。
+- [x] 29 [人工联合研判](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。人工提交和重复点击、两端结果、程序兜底以及业务关系保护通过。
+- [x] A. [审计修复](investigation_interfaces/alert-investigation-implementation-20261229.md#114审计中影响日常办理的修复) 案件结案、协作版本、复核人及管理读取。 [主验通过](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。
+- [x] B. 首版人工判断与概览，无模型结果时也可办理。 [主验通过](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。
+- [x] C. 响应建议来源无效时单条失败，后续继续领取。 [主验通过](../../../docs/operations/evidence/implementation-11-29-20261230-01/README.md)。
+- [x] R4. 30 [立案与准备](../../../docs/operations/evidence/implementation-30-33-20261230-01/README.md)。原入口保留，五类对象可立案，准备与正式任务分开。
+- [x] R4. 31 [自动取证与共用规划](../../../docs/operations/evidence/implementation-30-33-20261230-01/README.md)。主动案自动取证后等确认，普通案沿用原目标自动规划。
+- [x] R4. 32 [范围调整与成员选入](../../../docs/operations/evidence/implementation-30-33-20261230-01/README.md)。人工调整或采纳建议后按新范围重新准备。调查已开始时登记增量，单警按材料版选入。
+- [x] R4. 33 [分方式启动与交付](../../../docs/operations/evidence/implementation-30-33-20261230-01/README.md)。普通案自动执行，主动案确认后启动一次。扩围自动登记增量。完整与部分报告均可读回，缺证据时不写确定结论。
+- [x] R5. 34 [原题复核](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。原题首查、按反馈复核和人工复答分开，原有候选核验与历史保留。
+- [x] R5. 35 [整案分析](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。同案在途轮结束后按新范围取证并派发一次，收窄后限制后续来源，过期或局部结果受保护。
+- [x] R5. 36 [攻击路径](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。程序核通信方向，模型推测和人工确认分开存。新增活动、关系可只填理由。
+- [x] R5. 37 [风险与影响](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。案件概览区分当前等级、本轮意见、影响与缺口。人工判断不沿用旧模型影响。
+- [x] R5. 38 [原报告与证据](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。九项原版内容随发布保存，材料和链版本固定。
+- [x] R5. 39 [人工复核版](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。生成独立复核版，排除断链、人工补录和旧版本保持均已核查。
+- [x] R5. 40 [报告交接](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。平台桥接、案件查看、复核、版本下载均已接入。
+- [x] R5. 41 [多人委托](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。同题多笔独立委托、失败单项重试和原题催办已接入。
+- [x] R5. 42 [多人反馈复核](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。按任务修订返回核对状态，先后反馈和撤回不会误用旧版。
+- [x] R5. 43 [交班与定位](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。交班页聚合未交与待核，可跨页查看任务及当时核对版。
+- [x] R5. 44 [经验推荐](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。同一活动只计一次，保留重要改判和相反依据。
+- [x] R5. 45 [经验发布](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md)。调查经验草稿、确认、检索、撤回已贯通至两端服务和审核页面。
+- [x] R5. 核对三层响应建议结构及调查服务站点身份，按[最新范围](investigation_interfaces/flow-34-48.md)验收。见[验收记录](../../../docs/operations/evidence/implementation-34-48-20261230-01/README.md#调整后的服务端验收)。
+- [ ] 46　响应来源与计划关联。按项目负责人最新范围暂缓，移出 R5 本次验收。
+- [ ] 47　处置回执。按项目负责人最新范围暂缓，移出 R5 本次验收。
+- [ ] 48　结果回案。按项目负责人最新范围暂缓，移出 R5 本次验收。
+R6 以[统计和联验方案](investigation_interfaces/flow-49-57.md)为准，按上一步结果逐步核验，见[交付记录](../../../docs/operations/evidence/implementation-49-57-20261230-01/README.md)。
+
+- [x] R6. 49 告警统计与首次发现、人工接手耗时。
+- [x] R6. 50 事件归并、诊断和整事件升案统计。
+- [x] R6. 51 调查工作、尝试、交付和结案统计。
+- [x] R6. 52 模型请求、用量和时延统计。
+- [x] R6. 53 知识检索、引用、经验推荐和采用统计。
+- [x] R6. 54 人工操作、委托、期限和实际改判统计。
+- [x] R6. 55 已核响应建议结构和时间依据。原响应执行统计按最新范围暂缓。
+- [x] R6. 56 主流程联验及平台接口、页面和历史反查。
+- [x] R6. 57 未参与实现者独立审计与问题复验。
+
+### 01–57 评审后的修订
+
+[逐步设计](investigation_interfaces/flow-close-01-06.md) · [复验](../../../docs/operations/evidence/flow-close-01-06-20261230-01/README.md)。上方原勾选仅表示先前各批局部验证。
+
+- [x] 修订 01　35 已确认范围的再次调查与更新检查。
+- [x] 修订 02　31 主动调查资产背景与已有发现。
+- [x] 修订 03　25 逐题知识显式采纳和双端交互。
+- [x] 修订 04　51–53 增量、模型与主动知识统计。
+- [x] 修订 05　56 两端合同、受控业务链和本机部署联验。
+- [x] 修订 06　57 独立结束审计及复验。
+
+### 案情展示调整
+
+- [x] 案情结论优先，待确认计划可直接操作，已执行计划可展开查阅。核对前端用例、构建、两个本机入口与部分交付。
+
+### 本机事件建议与案情复核
+
+- [x] 事件响应建议与同类接口的读取性能，连接设置、真实接口与耗时复核。
+- [x] 案情页终态与填写人工判断按钮，页面与部署复验。

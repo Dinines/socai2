@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from investigation_http.case_investigation_contracts import (
     CaseInvestigationLookup,
     CaseInvestigationPage,
+    CasePartialReport,
 )
 from investigation_http.dependencies import (
     CurrentUser,
@@ -45,3 +46,12 @@ async def lookup_case_investigation(
 ):
     check_query(request, set())
     return await invoke_record(service.lookup(user.tenant_id, case_id, run_id))
+
+
+@router.get("/{case_id}/investigations/{run_id}/partial-report", response_model=CasePartialReport,
+            summary="查阅本轮部分调查结果、异常步骤与依据缺口")
+async def read_case_partial_report(
+    request: Request, case_id: UUID, run_id: UUID, user: ReadUser, service: Service,
+):
+    check_query(request, set())
+    return await invoke_record(service.partial_report(user.tenant_id, case_id, run_id))

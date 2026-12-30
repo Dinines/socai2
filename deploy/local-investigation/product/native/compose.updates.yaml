@@ -1,0 +1,24 @@
+x-update-file: &update-file
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  investigation-v2-http:
+    environment:
+      SOCAI2_POSTGRES_JIT: "off"
+      SOCAI2_MEMBERSHIP_CONFIG_FILE: /app/config/membership.json
+    volumes:
+      - <<: *update-file
+        source: ../../../../services/api/app/core/config.py
+        target: /app/app/core/config.py
+      - <<: *update-file
+        source: ../../../../services/api/app/db/database.py
+        target: /app/app/db/database.py
+      - <<: *update-file
+        source: ${NATIVE_ANALYSIS_TASKS_CONFIG:?Select the local analysis task profile}
+        target: /app/config/analysis-tasks.json
+      - <<: *update-file
+        source: ${NATIVE_MEMBERSHIP_CONFIG:?Select the local membership profile}
+        target: /app/config/membership.json

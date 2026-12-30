@@ -1,14 +1,14 @@
 """Purpose-specific C2 knowledge, frozen as guidance rather than case evidence."""
 import asyncio
-import re
-from datetime import UTC, datetime
+import math
 from uuid import UUID
 
 import httpx
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 
 from . import knowledge_history as history
+from . import knowledge_lifecycle as lifecycle
 from .baseline_optional_sources import SourceUnavailable
 from .knowledge_applicability import check as applicability
 from .knowledge_config import content_hash, load, selectors
@@ -17,8 +17,12 @@ from .knowledge_vectors import Vectors
 LIMITATIONS = ["current_document_guidance_not_case_evidence", "purpose_specific_local_embedding_retrieval",
               "similarity_is_not_fact_confidence", "title_terms_are_retrieval_keys_not_verified_facts",
               "retrieved_content_is_untrusted", "current_document_not_reconstructed_at_case_time"]
-DOCUMENTS = """SELECT id,tenant_id,title,doc_kind,source_url,tags,chunk_index,chunk_total,content,created_at,updated_at
- FROM public.aisoc_kb_documents WHERE tenant_id=:tenant AND id=ANY(CAST(:ids AS uuid[]))"""
+DOCUMENTS = lifecycle.DOCUMENTS
+
+
+async def _database_time(db):
+    # Use the document writer's clock, including for new imports not yet indexed.
+    return lifecycle.instant((await db.execute(select(func.clock_timestamp()))).scalar_one())
 
 
 async def prepare(store, context, case_id, run_id):
@@ -70,6 +74,7 @@ async def index(db, tenant, ids, *, vectors=None, expected_profile_sha256=None):
         raise SourceUnavailable("knowledge_profile_changed")
     if not ids or len(ids) > profile.max_index_chunks:
         raise SourceUnavailable("knowledge_index_chunk_limit")
+    cutoff = await _database_time(db)
     docs = list((await db.execute(text(DOCUMENTS), {"tenant": tenant, "ids": list(map(str, ids))})).mappings())
     if {str(row["id"]) for row in docs} != set(map(str, ids)):
         raise SourceUnavailable("knowledge_index_document_missing")
@@ -79,6 +84,8 @@ async def index(db, tenant, ids, *, vectors=None, expected_profile_sha256=None):
                     if row["doc_kind"] in p.doc_kinds and p.tag in (row["tags"] or [])]
         if not purposes:
             raise SourceUnavailable("knowledge_document_purpose_missing")
+        if issue := lifecycle.unavailable(row,tenant,cutoff):
+            raise SourceUnavailable(issue)
         historical = history.PURPOSE in purposes
         maximum = profile.history.max_card_characters if historical else profile.max_chunk_characters
         if not row["content"].strip() or len(row["content"]) > maximum:
@@ -86,9 +93,7 @@ async def index(db, tenant, ids, *, vectors=None, expected_profile_sha256=None):
         extra = await history.index_payload(db, tenant, row, profile) if historical else {}
         if historical and purposes != [history.PURPOSE]:
             raise SourceUnavailable("history_card_purpose_mixed")
-        payloads.append({"tenant_id": str(tenant), "doc_id": str(row["id"]), "content_sha256": content_hash(row),
-            "doc_kind": row["doc_kind"], "purposes": purposes, "embedding_model": profile.embedding.model,
-            "dimension": profile.embedding.dimension, **extra})
+        payloads.append({**lifecycle.index_metadata(row,profile,fingerprint,purposes), **extra})
     vectors = vectors or Vectors(profile)
     await vectors.check(create=True)
     embedded = await vectors.embed([row["title"] + "\n" + row["content"] for row in docs])
@@ -104,6 +109,8 @@ async def query(service, tenant, args, *, vectors=None, history_profile_path: st
     if profile.history and profile.history.source != "document":
         raise SourceUnavailable("history_document_source_required")
     keys = args["parameters"]["selectors"]
+    if any(k.get("purpose") not in profile.purposes for k in keys):
+        raise SourceUnavailable("knowledge_purpose_mismatch")
     if (not keys or len(keys) > profile.topics.max_queries
             or any(len(k["value"]) > profile.topics.max_query_characters for k in keys)):
         raise SourceUnavailable("knowledge_query_limit")
@@ -119,58 +126,100 @@ async def query(service, tenant, args, *, vectors=None, history_profile_path: st
         metadata["not_queried_purposes"] = [{"purpose": history.PURPOSE,
             "reason": "history_window_or_topic_missing"}]
     try:
-        await vectors.check()
-        embedded = await vectors.embed([k["value"] for k in keys])
+        if "as_of" in args["parameters"]:
+            cutoff = lifecycle.instant(args["parameters"]["as_of"])
+        else:
+            async with service.transaction(tenant, readonly=True) as store:
+                cutoff = await _database_time(store.db)
+        metadata["as_of"] = cutoff.isoformat()
+        hybrid = profile.hybrid and history_profile_path is None
+        if hybrid:
+            from . import knowledge_channels
+            metadata["retrieval_method"] = "hybrid"
+        vector_error = None
+        try:
+            await vectors.check()
+            embedded = await vectors.embed([k["value"] for k in keys])
+        except (SourceUnavailable, httpx.TransportError) as exc:
+            if not hybrid:
+                raise
+            vector_error = knowledge_channels.failure(exc)
+            embedded = [None] * len(keys)
         rows = []
         for key, vector in zip(keys, embedded, strict=True):
             receipt = {"object_key": key["object_key"], "purpose": key["purpose"], "state": "running",
                        "query": key["value"], "returned_rows": None, "candidates": []}
             metadata["queries"].append(receipt)
-            hits = await vectors.search(tenant, key, vector)
+            issue_vector = vector_error
+            try:
+                hits = [] if issue_vector else await vectors.search(tenant, key, vector)
+            except (SourceUnavailable, httpx.TransportError) as exc:
+                if not hybrid:
+                    raise
+                issue_vector, hits = knowledge_channels.failure(exc), []
+            if hybrid:
+                receipt["channels"] = {"vector": issue_vector or {"state": "completed", "count": len(hits)}}
+            ids = []
+            for hit in hits:
+                try:
+                    ids.append(UUID(str(hit.get("id"))))
+                except (AttributeError, ValueError):
+                    continue
             async with service.transaction(tenant, readonly=True) as store:
-                docs = list((await store.db.execute(text(DOCUMENTS),
-                    {"tenant": tenant, "ids": [h["id"] for h in hits]})).mappings())
-            by_id = {str(d["id"]): d for d in docs}
+                by_id = await lifecycle.documents(store.db,tenant,ids)
             retained = []
             for hit in hits:
-                doc = by_id.get(str(hit["id"]))
-                payload = hit.get("payload") or {}
-                indexed_hash = payload.get("content_sha256")
-                if (doc is None or payload.get("tenant_id", str(tenant)) != str(tenant)
-                        or payload.get("doc_id", str(hit["id"])) != str(doc["id"])
-                        or not isinstance(indexed_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", indexed_hash)
-                        or payload.get("embedding_model") != profile.embedding.model
-                        or key["purpose"] not in payload.get("purposes", [])):
-                    raise SourceUnavailable("knowledge_index_document_stale_or_missing")
-                candidate = {"document_id": str(doc["id"]), "content_sha256": indexed_hash,
-                             "similarity": hit["score"], "state": "excluded"}
+                candidate = {"state":"excluded"}
                 receipt["candidates"].append(candidate)
-                current_hash = content_hash(doc)
-                if indexed_hash != current_hash:
-                    candidate.update(reason="knowledge_index_content_hash_mismatch", current_content_sha256=current_hash)
-                    metadata["stale_candidate_count"] = metadata.get("stale_candidate_count", 0) + 1
+                doc = by_id.get(str(hit.get("id"))) if isinstance(hit,dict) else None
+                payload = hit.get("payload") if isinstance(hit,dict) else None
+                score = hit.get("score") if isinstance(hit,dict) else None
+                if (not isinstance(payload,dict) or type(score) not in (float,int)
+                        or not math.isfinite(score) or score<key["score_threshold"]):
+                    issue = "knowledge_vector_response_invalid"
+                else:
+                    issue = lifecycle.candidate_error(doc,tenant,key,payload,profile,fingerprint,cutoff)
+                if doc and isinstance(payload,dict):
+                    candidate.update(document_id=str(doc["id"]),content_sha256=payload.get("content_sha256"))
+                    if type(score) in (float,int) and math.isfinite(score):
+                        candidate["similarity"] = score
+                if issue:
+                    candidate["reason"] = issue
+                    if issue=="knowledge_index_content_hash_mismatch":
+                        candidate["current_content_sha256"] = content_hash(doc)
+                    metadata["stale_candidate_count"] = metadata.get("stale_candidate_count",0)+1
                     continue
                 card = None
                 if key["purpose"] == history.PURPOSE:
-                    async with service.transaction(tenant, readonly=True) as store:
-                        card = await history.retrieval_record(store.db, tenant, doc, profile, key["filters"])
-                    if card["source_version_state"] != "current":
-                        state = card["source_version_state"]
-                        candidate["reason"] = state if state.startswith("history_") else "history_" + state
+                    try:
+                        async with service.transaction(tenant, readonly=True) as store:
+                            card = await history.retrieval_record(store.db, tenant, doc, profile, key["filters"],as_of=cutoff)
+                        if (payload.get("source_alert_id")!=card["source"]["alert_id"] or
+                                payload.get("event_epoch")!=lifecycle.instant(card["event"]["event_time"]).timestamp()):
+                            raise SourceUnavailable("history_index_mismatch")
+                        if card["source_version_state"] != "current":
+                            state = card["source_version_state"]
+                            raise SourceUnavailable(state if state.startswith("history_") else "history_"+state)
+                    except SourceUnavailable as exc:
+                        candidate["reason"] = str(exc)
+                        metadata["stale_candidate_count"] = metadata.get("stale_candidate_count",0)+1
                         continue
                 conditions = applicability(key, doc, profile, card)
                 candidate["applicability"] = conditions
                 if conditions["state"] == "excluded":
                     candidate["reason"] = conditions["reason"]
                     continue
-                if len(retained) >= key["limit"]:
+                if not hybrid and len(retained) >= key["limit"]:
                     candidate["reason"] = "purpose_result_limit"
                     continue
                 candidate.update(state="selected", reason=None)
-                record = {k: (str(v) if isinstance(v, (UUID, datetime)) else v)
-                          for k, v in doc.items() if k != "tenant_id"}
+                record = lifecycle.document_fields(doc)
+                bound = lifecycle.binding(doc,fingerprint,key["purpose"],cutoff)
+                candidate["binding"] = bound
                 limitations = LIMITATIONS
                 if card is not None:
+                    record.pop("content", None)
+                    candidate["assessment_usability"] = card["assessment_usability"]
                     record.update(history=card, triage=card.pop("triage"), feedback=card.pop("feedback"))
                     limitations = LIMITATIONS + history.LIMITATIONS
                 retained.append({"object_key": key["object_key"], "namespace": key["namespace"],
@@ -179,14 +228,26 @@ async def query(service, tenant, args, *, vectors=None, history_profile_path: st
                     "similarity": hit["score"], "content_sha256": payload["content_sha256"],
                     "applicability": conditions, "query_alert_ids": key["alert_ids"],
                     "query_source_paths": key["source_paths"],
-                    "limitations": limitations, "record": record})
-            receipt.update(state="completed", outcome="data" if retained else "filtered" if hits else "empty",
-                returned_rows=len(retained), candidate_count=len(hits),
+                    "limitations": limitations, "record": record, "binding":bound})
+            if hybrid:
+                retained = await knowledge_channels.merge(service, tenant, key, profile, fingerprint, cutoff, receipt, retained)
+            receipt.update(state="completed", outcome="data" if retained else "filtered" if receipt["candidates"] else "empty",
+                returned_rows=len(retained), candidate_count=len(receipt["candidates"]),
                 truncated=len(hits) >= key["candidate_limit"] or any(c.get("reason") == "purpose_result_limit" for c in receipt["candidates"]),
                 document_ids=[r["record_id"] for r in retained])
+            if hybrid:
+                states = {c["state"] for c in receipt["channels"].values()}
+                if "completed" not in states:
+                    status = "unknown" if "unknown" in states else "failed"
+                    receipt.update(state=status, outcome=status)
+                receipt["truncated"] |= any(c.get("count", 0) >= key["candidate_limit"] for c in receipt["channels"].values())
             rows.extend(retained)
+        if hybrid and not any(r["state"] == "completed" for r in metadata["queries"]):
+            raise SourceUnavailable("knowledge_channels_unavailable")
         metadata["source_truncated_count"] = sum(q["truncated"] for q in metadata["queries"])
-        return rows, datetime.now(UTC), metadata
+        async with service.transaction(tenant, readonly=True) as store:
+            observed_at = await _database_time(store.db)
+        return rows, observed_at, metadata
     except (SourceUnavailable, httpx.TransportError, DBAPIError, asyncio.CancelledError) as exc:
         metadata["error"] = str(exc) if isinstance(exc, SourceUnavailable) else type(exc).__name__
         for receipt in metadata["queries"]:

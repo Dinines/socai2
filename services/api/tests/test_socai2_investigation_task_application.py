@@ -57,6 +57,7 @@ class TaskStore(BaselineStore):
         self.actor = Actor(user_id=uuid4(), name=uuid4().hex)
         self.case_id = runs.state.case_id
         self.events, self.artifacts = {}, {}
+        self.journal, self.activities = {}, {}
         self.bindings, self.policies = {}, {}
         self.read_context_record = runs.read_context_record
         self.read_material = runs.read_material
@@ -143,6 +144,12 @@ class TaskStore(BaselineStore):
     async def event(self, case_id, key, actor, action, detail, targets):
         assert (case_id, key, action) not in self.events
         self.events[case_id, key, action] = json.loads(encoded(detail))
+        aid = uuid4()
+        if action == memory.ACTION:
+            self.activities[UUID(detail["outcome"]["artifact_id"])] = {
+                "aid": aid, "actor": actor, "operation_id": key, "receipt": detail,
+            }
+        return aid
 
     async def receipt(self, case_id, key, action):
         return self.events.get((case_id, key, action))
@@ -166,6 +173,7 @@ class TaskStore(BaselineStore):
             "case_id": case_id,
             "tenant_id": self.tenant_id,
             "created_by": actor_id,
+            "source_refs": refs,
             "captured_at": captured_at,
             "kind": kind,
             "schema_version": schema,
@@ -185,7 +193,10 @@ class TaskStore(BaselineStore):
                 if row["schema_version"] == memory.SCHEMA and (
                     limit is None or row["content_json"]["payload"]["sequence"] <= limit
                 ):
-                    yield row
+                    event = self.journal[row["id"]]
+                    yield {**row, "event": event, "event_time": row["captured_at"],
+                           "aid": None, **self.activities.get(row["id"], {}),
+                           "version": len(self.journal), "last_sequence": len(self.journal)}
 
         return SimpleNamespace(mappings=changes)
 
@@ -218,6 +229,12 @@ class TaskStore(BaselineStore):
         )
 
     async def execute(self, query):
+        if "INSERT INTO socai2.memory_events" in str(query):
+            event = dict(query.compile().params["event"])
+            event.pop("recorded_at")
+            assert event["sequence"] == len(self.journal) + 1
+            self.journal[UUID(event["artifact_id"])] = event
+            return SimpleNamespace(scalar_one_or_none=lambda: event["sequence"])
         cols = query.selected_columns.keys()
         params = query.compile(dialect=postgresql.dialect()).params.values()
         if "latest_material_id" in cols:
@@ -370,7 +387,7 @@ async def test_opening_and_pending_use_one_task_entry_and_read_frozen_results(ap
     )
     for item in store.runs.state.inflows:
         state = await service.read_investigation_memory(*subject)
-        await memory._save_change(store, uuid4(), prepare_inflow(state, item))
+        await save_inflow(store, state, item)
     target.context = await freeze_pending(
         store, store.case_id, target.context.model_copy(update={"update_context": {}})
     )
@@ -562,3 +579,9 @@ async def test_unknown_cannot_restart_through_a_second_preparation(app):
             actor=store.actor,
         )
     app.gateway.complete.assert_awaited_once()
+
+
+async def save_inflow(store, state, item):
+    from app.socai2.investigation_memory_events import source_identity
+
+    await memory._save_change(store, state, source_identity(state.case_id, item), prepare_inflow(state, item))

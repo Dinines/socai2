@@ -25,6 +25,7 @@ from .baseline_model_view import (
     field_limit,
 )
 from .baseline_store import StoreError, digest, encoded
+from .evidence_qualification import assessment_matches, claim_error, claim_members
 from .model_input_view import LIMITATIONS, compact, size, source_prefix
 from .stage_result_contracts import IncidentOutput
 
@@ -101,7 +102,8 @@ def build(source, input_id, *, execution_time=None):
         aid, material = member["alert"]["id"], member["material"]
         validity = validation.get(aid, {})
         paired = member["triage"]
-        usable = bool(validity.get("usable") and paired and validity.get("triage_id") == paired["id"]
+        usable = bool(validity.get("usable") and assessment_matches(paired, member["alert"], material)
+                      and validity.get("triage_id") == paired["id"]
                       and validity.get("source_run_id") == paired["source_run_id"])
         coverage[aid] = {"alert_id": aid, "stored_material_state": material["material_state"] if material else "unavailable",
             "triage_freshness": validity.get("freshness", "unverified"), "triage_eligible": usable,
@@ -113,7 +115,7 @@ def build(source, input_id, *, execution_time=None):
         preferred_paths = {path for path, _ in preferred}
         first = [(reference("alert_material", material["id"], "observation", path), value, value, [aid])
                  for path, value in preferred]
-        if member["feedback"]:
+        if assessment_matches(member["feedback"], member["alert"], material):
             first.append((reference("artifact", input_id, "human_statement", prefix + "feedback"),
                           member["feedback"], member["feedback"], [aid]))
         if usable:
@@ -204,6 +206,12 @@ def build(source, input_id, *, execution_time=None):
 
 
 def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
+    return _parse(content, source_map, data, diagnostics=diagnostics, citation_review=citation_review)
+
+
+def _parse(content, source_map, data, *, diagnostics=None, citation_review=None, isolated_unit=False):
+    # Partial review checks a single independent item in a temporary container.
+    # Its synthetic diagnosis and member placeholders never leave that review.
     checks = Checks(diagnostics, citation_review=citation_review)
     def bad(code):
         checks.add(code, "$", "shape")
@@ -264,6 +272,14 @@ def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
             checks.prose(text, path, ids, source_map, data, "incident_answer", owned=owned)
 
     evidence = refs(answer.evidence_ids, "$.evidence_ids")
+    reviewed = {str(m.alert_id) for m in answer.members if m.state != "not_reviewed"}
+    pending = bool(answer.limitations and answer.open_questions
+                   and all(m.state != "summarized" for m in answer.members))
+    if not isolated_unit and not pending:
+        if claim_error(answer.evidence_ids, source_map, direct=True):
+            checks.add("incident_answer_requires_direct_source", "$.evidence_ids", "role")
+        elif not reviewed or not {a for sid in answer.evidence_ids for a in claim_members(source_map[sid])} <= reviewed:
+            checks.add("incident_diagnosis_unreviewed_scope", "$.evidence_ids", "scope")
     prose([("$.summary", answer.summary), ("$.conclusion", answer.conclusion),
            *((f"$.limitations.{i}", v) for i, v in enumerate(answer.limitations))], answer.evidence_ids)
 
@@ -280,6 +296,8 @@ def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
         if member.state == "not_reviewed" and member.source_ids:
             checks.add("incident_unread_member_has_sources", path, "coverage")
         support = refs(member.source_ids, path + ".source_ids", [aid])
+        if member.state == "summarized" and claim_error(member.source_ids, source_map, [aid], direct=True):
+            checks.add("incident_member_direct_source_required", path + ".source_ids", "role")
         prose([(path + ".assessment", member.assessment),
                *((path + f".limitations.{i}", v) for i, v in enumerate(member.limitations))], member.source_ids, [aid])
         findings.append({"id": "member:" + aid, "statement": member.assessment,
@@ -293,6 +311,10 @@ def parse(content, source_map, data, *, diagnostics=None, citation_review=None):
         owned = list(map(str, finding.alert_ids))
         path = f"$.findings.{index}"
         support = refs(finding.source_ids, path + ".source_ids", owned)
+        if finding.state == "inferred" and (
+                (not isolated_unit and not set(owned) <= reviewed)
+                or claim_error(finding.source_ids, source_map, owned, direct=True)):
+            checks.add("incident_finding_direct_source_required", path + ".source_ids", "role")
         prose([(path + ".statement", finding.statement),
                *((path + f".limitations.{i}", v) for i, v in enumerate(finding.limitations))], finding.source_ids, owned)
         findings.append({"id": finding.id, "statement": finding.statement, "state": finding.state,

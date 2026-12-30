@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from .baseline_store import StoreError, encoded
+from .baseline_store import StoreError, digest, encoded
 from .investigation_context_contracts import ContextPacket
 from .investigation_context_history import recall_history
 from .investigation_context_inputs import dependencies, material_fields, question_view
@@ -155,6 +155,9 @@ class ContextWork:
                 }
                 self.sources[key] = {
                     "history_index": i,
+                    "bound_question_id": str(selection.memory.question_id),
+                    "bound_question_version": selection.memory.version,
+                    "reference_sha256": digest(match),
                     "question": alias,
                     "matched_alert_ids": sorted(owners),
                 }

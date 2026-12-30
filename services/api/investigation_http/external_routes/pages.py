@@ -7,6 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from investigation_http.adapters.material_response import material_response
+from investigation_http.alert_list_contracts import (
+    AlertAssetFilter,
+    AlertEventTypeFilter,
+    AlertSourceFilter,
+)
 from investigation_http.contracts import (
     AlertListQuery,
     AlertSort,
@@ -73,11 +78,14 @@ async def alerts(
     time_to: AwareDatetime | None = None,
     sort_by: AlertSort | None = None,
     sort_order: SortOrder | None = None,
+    source: AlertSourceFilter = None,
+    asset: AlertAssetFilter = None,
+    event_type: AlertEventTypeFilter = None,
 ):
     query = query_input(AlertListQuery, limit=limit, before_id=before_id, cursor=cursor,
         q=q, severity=severity, handling_status=handling_status, owner_id=owner_id,
         assignment_state=assignment_state, time_from=time_from, time_to=time_to,
-        sort_by=sort_by, sort_order=sort_order)
+        sort_by=sort_by, sort_order=sort_order, source=source, asset=asset, event_type=event_type)
     return await invoke(
         service.read(
             user.tenant_id, "alerts", None, "listing", query=query

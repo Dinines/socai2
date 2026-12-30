@@ -8,20 +8,23 @@ from uuid import uuid4
 
 import pytest
 import test_socai2_activity_flow_pg as activity
-from app.models.tenant import Tenant, User
-from app.socai2.baseline_context import capture
-from app.socai2.baseline_contracts import Actor, Start
-from app.socai2.incident_priority import read_incident_selection
-from app.socai2.investigation_activity_store import expand_activity_member
-from app.socai2.investigation_activity_trigger_store import read_progress
-from app.socai2.runtime_policy import active_policy
-from app.socai2.stage_reader import StageReader
-from app.socai2.stage_results import source_input
 from sqlalchemy import insert, update
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_socai2_activity_follow_material_pg import _revise
 from test_socai2_incident_batch_execution_pg import BatchGateway
+
+from app.models.tenant import Tenant, User
+from app.socai2.baseline_context import capture
+from app.socai2.baseline_contracts import Actor, Start
+from app.socai2.incident_inputs import CHANGE_VERSION
+from app.socai2.incident_priority import read_incident_selection
+from app.socai2.investigation_activity import compare_activity
+from app.socai2.investigation_activity_store import expand_activity_member
+from app.socai2.investigation_activity_trigger_store import read_progress
+from app.socai2.runtime_policy import active_policy
+from app.socai2.stage_reader import StageReader
+from app.socai2.stage_results import source_input
 
 PG = os.environ.get("SOCAI2_INCIDENT_PRIORITY_PG")
 
@@ -99,6 +102,11 @@ async def _check(writer, reader, tenant, actor, batch):
     assert set(initial.analysis_material["case_selected_alert_ids"]) == {str(early), str(recent)}
     fresh = await flow.incident.load({"tenant_id": tenant, "subject_id": flow.iid})
     assert fresh.value["selection_priority"] == frozen["selection_priority"]
+    assert fresh.completed_comparison.state == "same"
+    assert fresh.value["change_view"]["version"] == CHANGE_VERSION
+    for item in fresh.value["change_view"]["members"]:
+        slot = index[item["alert_id"]]
+        assert (item["material_id"], item["revision"]) == (slot["material_id"], slot["revision"])
     assert fresh.value["input_selection"]["selected_alert_ids"] == selected["selected_alert_ids"]
     assert await flow.incident.check_updates(tenant, state["next_check_at"]) == {"checked": 1, "submitted": 0}
 
@@ -106,6 +114,10 @@ async def _check(writer, reader, tenant, actor, batch):
     # A selected correction prevents current reuse, not historical retrieval.
     await _revise(flow.service, tenant, omitted)
     assert (await case_read()).analysis_material == initial.analysis_material
+    assert await flow.incident.service.freshness(tenant, run)
+    updated = await flow.incident.load({"tenant_id": tenant, "subject_id": flow.iid})
+    directory_change = compare_activity(fresh.activity.snapshot, updated.activity.snapshot)
+    assert directory_change["kind"] == "material" and "material_changed" in directory_change["reasons"]
     rerun = await flow.tasks.submit(tenant, kind="incident_diagnosis", subject_id=flow.iid,
                                    intent="rerun", source="user", operation_key=uuid4(), submitted_by=actor.user_id)
     class CorrectionGateway(activity.Gateway):

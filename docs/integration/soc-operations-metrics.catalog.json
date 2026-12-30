@@ -1,0 +1,482 @@
+{
+  "dimensions": {
+    "alerts": [
+      "source",
+      "risk",
+      "triage",
+      "feedback",
+      "origin",
+      "detector"
+    ],
+    "human": [
+      "source",
+      "action",
+      "actor",
+      "subject",
+      "status",
+      "assignee",
+      "verdict",
+      "reason"
+    ],
+    "incidents": [
+      "source",
+      "diagnosis",
+      "escalation"
+    ],
+    "investigations": [
+      "source",
+      "origin",
+      "intent",
+      "work_type",
+      "stage",
+      "delivery",
+      "closure",
+      "execution"
+    ],
+    "knowledge": [
+      "source",
+      "stage",
+      "subject",
+      "channel",
+      "purpose",
+      "status",
+      "reason"
+    ],
+    "models": [
+      "source",
+      "scene",
+      "stage",
+      "model",
+      "provider",
+      "state",
+      "currency",
+      "price_version"
+    ]
+  },
+  "resources": {
+    "alerts": {
+      "alerts": {
+        "formula": "按告警事件时间取窗，按告警 ID 去重计数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "arrival_seconds": {
+        "formula": "首次材料接收时间减源生成时间，按有效告警取平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "false_positive_share": {
+        "formula": "最新人工反馈为误报的告警数 / 最新人工反馈为真阳性、误报或良性的告警数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "feedback_alerts": {
+        "formula": "已有人工反馈的告警数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "feedback_rate": {
+        "formula": "已有人工反馈的告警数 / 告警数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "mtta_seconds": {
+        "formula": "首次明确人工开始办理或反馈时间减源生成时间，按有效告警取平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "mttd_seconds": {
+        "formula": "平台首份材料的源生成时间减最早核实源活动时间，按有效告警取平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "overturn_rate": {
+        "formula": "改判告警数 / 最新反馈与此前同材料最近模型分诊均有明确方向的告警数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "overturned_alerts": {
+        "formula": "最新反馈与反馈前同材料最近模型分诊在真阳性和误报或良性之间反转的告警数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "risk_known_rate": {
+        "formula": "截至观察时点已有有效风险等级的告警数 / 告警数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "triage_rate": {
+        "formula": "已有分诊判断的告警数 / 告警数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "triage_seconds": {
+        "formula": "首次分诊判断保存时间减该次运行开始时间，按有效告警取平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "triaged_alerts": {
+        "formula": "已有分诊判断的告警数",
+        "kind": "sum",
+        "unit": "count"
+      }
+    },
+    "human": {
+      "cancelled": {
+        "formula": "截至观察时间最新修订为取消的委托数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "completed": {
+        "formula": "截至观察时间最新修订为完成的委托数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "completion_rate": {
+        "formula": "完成委托数 / 未取消的委托数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "completion_seconds": {
+        "formula": "已完成委托从首次指定执行人至当前完成确认的有效平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "delegations": {
+        "formula": "按首次指定执行人时间，每个曾委托的人工任务计一次",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "feedback": {
+        "formula": "逐条告警反馈及已接受的人工案件判断，按反馈或采用时间",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "intervened_objects": {
+        "formula": "成功操作的目标按类型与目标 ID 去重",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "operations": {
+        "formula": "按活动发生时间，用户操作按 operation_id 去重",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "outstanding": {
+        "formula": "未完成且未取消的委托数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "overdue": {
+        "formula": "未交且有期限的委托中，截止观察时已到期的数量",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "overturn_rate": {
+        "formula": "实际改判数 / 有明确可比前后方向的反馈数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "overturns": {
+        "formula": "与保存的同材料告警前判或同范围案件前判相比，恶意与良性或误报方向相反的反馈数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "reassignments": {
+        "formula": "按修订时间，相邻修订从一名执行人改为另一人的次数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "recommendations": {
+        "formula": "当前仍可核的独立候选，按全部依据中最后判断时间，普通至少两次独立支持或重要反转一次，非历史全量",
+        "kind": "sum",
+        "unit": "count"
+      }
+    },
+    "incidents": {
+      "alert_count": {
+        "formula": "按告警发生时间取窗，按告警 ID 去重计数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "compression_rate": {
+        "formula": "（已归并告警数−不同事件数）/已归并告警数",
+        "kind": "compression",
+        "unit": "ratio"
+      },
+      "diagnosis_seconds": {
+        "formula": "首次完成诊断生成时间减该次运行开始时间，按有效事件取平均秒数，归入窗内首警",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "escalated_incident_count": {
+        "formula": "已有整事件关联案件记录的不同事件数，归入窗内首警",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "escalation_rate": {
+        "formula": "整事件入案的事件数 / 不同事件数，均归入窗内首警",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "grouped_alert_count": {
+        "formula": "截至观察时点已归入事件的告警数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "incident_count": {
+        "formula": "已归并告警所对应的不同事件数",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "ungrouped_alert_count": {
+        "formula": "截至观察时点尚未归入事件的告警数",
+        "kind": "sum",
+        "unit": "count"
+      }
+    },
+    "investigations": {
+      "attempts": {
+        "formula": "按开始时间计调查任务尝试，包括未产生执行轮次的尝试",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "backlog_cases": {
+        "formula": "创建队列中截至观察时点未结案的案件数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "cases": {
+        "formula": "按创建时间计案件，包括无告警的主动案",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "closed_cases": {
+        "formula": "创建队列中截至观察时点已结案的案件数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "closure_rate": {
+        "formula": "已结案数 / 已知结案状态的案件数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "closure_seconds": {
+        "formula": "截至观察时点仍结案的案件，从创建到本次结案的平均秒数，不代表响应恢复",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "completed_runs": {
+        "formula": "截至观察时点执行完成的轮次",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "completion_rate": {
+        "formula": "执行完成轮次 / 已开始轮次",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "continuation_works": {
+        "formula": "续查任务数，不含原题首查",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "delivery_rate": {
+        "formula": "完整交付轮次 / 已结束且交付状态已知的轮次",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "increment_works": {
+        "formula": "经授权扩围后启动的增量调查任务数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "initial_seconds": {
+        "formula": "整案首查执行轮次从开始至结束的平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "initial_works": {
+        "formula": "整案首查任务数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "question_works": {
+        "formula": "原题首查任务数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "recheck_works": {
+        "formula": "独立反馈补查工作数，按工作 ID 计",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "rerun_works": {
+        "formula": "显式重做任务数，含带原题的整案重做，排除扩围增量",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "run_seconds": {
+        "formula": "调查轮次从开始至结束的平均秒数",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "runs": {
+        "formula": "按执行开始时间计完整基础调查轮次，每轮一次",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "stage_seconds": {
+        "formula": "按阶段开始时间计，每个阶段步骤从开始至结束的平均秒数，不含子调用",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "works": {
+        "formula": "按提交时间计调查任务及独立补查工作，每个工作 ID 一次",
+        "kind": "sum",
+        "unit": "count"
+      }
+    },
+    "knowledge": {
+      "adopted": {
+        "formula": "按首次人工采纳时间，按操作和文档版本去重",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "citation_rate": {
+        "formula": "截至观察时间已有引用的送入组合数 / 窗内确认送入的请求与文档版本组合数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "cited": {
+        "formula": "明确引用的请求与文档版本组合数，按首次引用时间",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "empty": {
+        "formula": "明确查空的次数，不含过滤、失败或未知",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "failed": {
+        "formula": "检索台账明确失败的次数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "hit_rate": {
+        "formula": "命中次数 / 结果明确的已完成检索次数，过滤完计未命中，失败与未知除外",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "hits": {
+        "formula": "检索返回可用候选的次数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "publications": {
+        "formula": "人工发布的经验版本数，按创建时间，含后续撤回",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "published_candidates": {
+        "formula": "窗口内已人工发布的不同经验候选数",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "queries": {
+        "formula": "按检索台账创建或主动准备查询观察时间逐次计，缺观察时间取首次保存时间，排除计划和复用",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "recommendations": {
+        "formula": "当前仍可核的独立候选，按全部依据中最后判断时间，普通至少两次独立支持或重要反转一次，非历史全量",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "sent": {
+        "formula": "确认送入模型的请求与文档版本组合数，按首次送入时间",
+        "kind": "sum",
+        "unit": "count"
+      }
+    },
+    "models": {
+      "attempts": {
+        "formula": "有已发模型请求的不同任务尝试数",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "cost": {
+        "formula": "仅按 currency 指定单个非空 group 后合计有价格版本的已定价费用",
+        "kind": "sum",
+        "unit": "currency"
+      },
+      "failed_calls": {
+        "formula": "已发请求中模型步骤失败数，含输出校验失败",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "failure_rate": {
+        "formula": "模型步骤失败数 / 已发且步骤明确完成或失败的请求数",
+        "kind": "ratio",
+        "unit": "ratio"
+      },
+      "input_tokens": {
+        "formula": "用量已完整报告的请求输入令牌之和",
+        "kind": "sum",
+        "unit": "tokens"
+      },
+      "latency_seconds": {
+        "formula": "模型步骤开始至结束的本地平均秒数，排除只记录任务时间的步骤",
+        "kind": "mean",
+        "unit": "seconds"
+      },
+      "model_calls": {
+        "formula": "按步骤开始、联合研判派发或规划保存时间计已发请求，派发不明记未知",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "output_tokens": {
+        "formula": "用量已完整报告的请求输出令牌之和",
+        "kind": "sum",
+        "unit": "tokens"
+      },
+      "tasks": {
+        "formula": "有已发模型请求的不同分析任务数",
+        "kind": "distinct",
+        "unit": "count"
+      },
+      "timeout_calls": {
+        "formula": "已发请求中明确记录超时的次数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "total_tokens": {
+        "formula": "用量已完整报告的请求总令牌之和",
+        "kind": "sum",
+        "unit": "tokens"
+      },
+      "unknown_calls": {
+        "formula": "已发请求中步骤结果未知数，含结果未知的超时",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "unknown_token_calls": {
+        "formula": "已发请求中缺少完整一致令牌计量的次数",
+        "kind": "sum",
+        "unit": "count"
+      },
+      "unpriced_calls": {
+        "formula": "已发请求中未记录有效费用、币种或价格版本的次数",
+        "kind": "sum",
+        "unit": "count"
+      }
+    }
+  },
+  "unavailable": {
+    "automation_rate": "自动执行任务数 / 已知执行方式的任务数。暂无执行方式回执。",
+    "mttc_seconds": "首次检测至确认遏制。暂无遏制核实记录。",
+    "mttr_recovery_seconds": "影响开始至确认恢复。暂无成对的影响和恢复回执。",
+    "mttr_response_seconds": "首次检测至首次实际响应动作。暂无动作回执，建议、分派和结案均不计。",
+    "response_success_rate": "已成功执行任务数 / 有确定终态的执行任务数。暂无执行回执。"
+  }
+}

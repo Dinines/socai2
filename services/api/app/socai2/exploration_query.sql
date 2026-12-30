@@ -17,6 +17,8 @@ WITH seeds AS (
    abs(extract(epoch FROM (o.event_time-s.event_time)))::double precision AS delta
  FROM current_objects o JOIN seeds s ON o.namespace=s.namespace AND o.object_type=s.object_type
    AND o.match_value=s.match_value AND o.algorithm IS NOT DISTINCT FROM s.algorithm
+   AND (o.object_type<>'hash' OR (o.algorithm IS NOT NULL AND lower(o.raw_value)=s.match_value
+         AND length(btrim(o.source_path))>0))
 ), candidates AS (
  SELECT alert_id, count(DISTINCT (namespace,object_type,match_value,algorithm))::int AS shared,
    min(delta) AS delta,

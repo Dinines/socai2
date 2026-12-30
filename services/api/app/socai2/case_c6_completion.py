@@ -127,7 +127,7 @@ def prepare(prepared, request, plan):
     return extra
 
 
-def combine(first, supplement, missing, context):
+def combine(first, supplement, missing, context, sources):
     """Only validated units are joined. Neither response text is re-encoded or concatenated."""
     result = deepcopy(first)
     fields = result["retained_output"]["fields"]
@@ -141,6 +141,8 @@ def combine(first, supplement, missing, context):
     if (not delivery.core_qualified(fields, context)
             or len(fields["conclusion"]["alert_ids"]) != len(context.alerts)):
         raise AnalysisRejected("c6_supplement_incomplete_scope")
+    if not delivery.verdict_qualified(fields, sources):
+        raise AnalysisRejected("business_verdict_needs_observation")
     # Different originals can use the same array index. Keep their immutable value spans separate.
     for unit in deepcopy(supplement["retained_units"]):
         unit["path"] = "$.supplement" + unit["path"][1:]
@@ -189,7 +191,7 @@ def parser(extra, first, context, comparison):
         merge_review(review, delta["quality"])
         if delta["parse"]["state"] != "complete_json" or delta["invalid_units"] or scope_conflict(review):
             raise AnalysisRejected("c6_supplement_invalid_unit")
-        extra["c6_delivery"] = combine(first, delta, missing, context)
+        extra["c6_delivery"] = combine(first, delta, missing, context, extra["source_map"])
         # This response's derived hash and citation history must cover only its own units.
         return delivery.admitted_value(delta, extra)
     return parse

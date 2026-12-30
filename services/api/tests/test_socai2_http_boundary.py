@@ -206,6 +206,23 @@ def normalize_documented_contract_deltas(before, normalized, after):
     changes["$ref"] = "#/components/schemas/AlertManagementFields"
     changes["description"] = original["AlertManagementBatch"]["properties"]["changes"]["description"]
 
+    # R4b only attaches optional first-batch facts to first diagnoses.
+    detail = current["AnalysisTaskDetail"]
+    assert "initial_wait" not in detail["required"]
+    assert detail["properties"]["initial_wait"]["anyOf"] == [
+        {"$ref": "#/components/schemas/InitialDiagnosisWait"}, {"type": "null"}]
+    closed("InitialTriageMember", {
+        "alert_id": field("alert_id", uuid),
+        "material_id": field("material_id", nullable(uuid)),
+        "triage_task_id": field("triage_task_id", nullable(uuid)),
+    })
+    closed("InitialDiagnosisWait", {
+        "first_batch": field("first_batch", {"type": "array", "items": {"$ref": "#/components/schemas/InitialTriageMember"}}),
+        "deadline_at": field("deadline_at", stamp, "登记首次诊断时固定的原截止时间。"),
+        "ready_at": field("ready_at", stamp, "最早计划放行时间。提前解除等待时更新，仍须核验主体资格。"),
+        "reason_code": field("reason_code", {"type": "string"}, "等待或解除首诊等待的原因，与尝试和重试状态分开。"),
+    })
+
     # S5 task timing/active-step contracts are committed and intentionally
     # separate from execution outcome. Their parent bindings stay explicit.
     assert current["AnalysisAttemptView"]["properties"]["timing"]["$ref"] == (
@@ -270,6 +287,30 @@ def normalize_documented_contract_deltas(before, normalized, after):
         "Each source preserves result_id/task_revision_id/artifact_id and adds task_id for the frozen human "
         "revision and run_id for a Run-level artifact; never resolves through the current task version.")
 
+    assert schemas["CaseDetail"]["properties"].pop("risk_impact") == nullable(
+        {"$ref": "#/components/schemas/CaseRiskImpact"})
+    closed("CaseRiskImpact", {
+        "assessment_id": field("assessment_id", uuid),
+        **{key: field(key, nullable(uuid)) for key in (
+            "result_id", "source_run_id", "previous_assessment_id")},
+        **{key: field(key, nullable({"type": "string"})) for key in (
+            "previous_conclusion", "change_summary", "impact_summary", "reason")},
+        **{key: field(key, strings) for key in (
+            "confirmed", "potential", "residual_risks", "limitations", "source_refs")},
+    })
+    # 20s removed only Case deadlines. Reconstruct the old shape in the comparison
+    # copy, keeping task deadlines and all other fields in the exact comparison.
+    for name, was_required in (("CaseDataUpdate", True), ("CasePageData", True), ("CaseView", False)):
+        previous = original[name]
+        required = previous.get("required", [])
+        assert "due_at" in previous["properties"]
+        assert required.count("due_at") == int(was_required)
+        assert "due_at" not in current[name]["properties"]
+        assert "due_at" not in current[name].get("required", [])
+        schemas[name]["properties"]["due_at"] = previous["properties"]["due_at"]
+        if was_required:
+            schemas[name]["required"].insert(required.index("due_at"), "due_at")
+
     # Approved Case list and Incident detail migrations in this same change.
     queue = schemas["CaseQueueItem"]
     assert queue["properties"].pop("active_member_count") == field(
@@ -311,6 +352,194 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
     )
     after = app.openapi()
     normalized = copy.deepcopy(after)
+    metrics = json.loads((ROOT / "docs/integration/soc-operations-metrics.openapi.json").read_text())
+    assert set(metrics["paths"]) == {
+        "/api/v1/socai2/statistics/" + p for p in ("catalog", "alerts", "incidents", "investigations", "models", "knowledge", "human")
+    }
+    for path, methods in metrics["paths"].items():
+        assert set(methods) == {"get"}
+        assert normalized["paths"].pop(path) == methods
+    for name, schema in metrics["components"]["schemas"].items():
+        if name not in {"ValidationError", "HTTPValidationError"}:
+            assert normalized["components"]["schemas"].pop(name) == schema
+    experiences = json.loads((ROOT / "docs/integration/experience-review.openapi.json").read_text())
+    assert set(experiences["paths"]) == {
+        "/api/v1/socai2/experiences/" + p for p in ("recommendations", "publications", "publish", "withdraw")
+    }
+    for path, methods in experiences["paths"].items():
+        assert normalized["paths"].pop(path) == methods
+    for name in ("RecommendationPage", "ExperienceRecommendation", "ExperienceSource",
+                 "ExperiencePublications", "ExperienceReceipt", "PublishExperience", "WithdrawExperience"):
+        assert normalized["components"]["schemas"].pop(name) == experiences["components"]["schemas"][name]
+    reports = json.loads((ROOT / "docs/integration/case-report-editions.openapi.json").read_text())
+    root = "/api/v1/socai2/cases/{case_id}/results/{result_id}/reports"
+    assert set(reports["paths"]) == {root, root + "/{report_id}"}
+    for path, methods in reports["paths"].items():
+        assert normalized["paths"].pop(path) == methods
+    for name in ("CaseReportEdition", "CaseReportPage", "ReviewReport", "ReportSection"):
+        assert normalized["components"]["schemas"].pop(name) == reports["components"]["schemas"][name]
+    preparation = json.loads((ROOT / "docs/integration/case-preparation.openapi.json").read_text())
+    case_paths = {
+        "/api/v1/socai2/cases/proactive": "post",
+        "/api/v1/socai2/cases/{case_id}/preparation": "get",
+    }
+    assert set(preparation["paths"]) == set(case_paths)
+    for path, method in case_paths.items():
+        route = preparation["paths"][path]
+        assert set(route) == {method} and normalized["paths"].pop(path) == route
+    for name, model in preparation["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CasePreparation", "ProactiveCaseCreate", "ProactiveObject"):
+        assert normalized["components"]["schemas"].pop(name) == preparation["components"]["schemas"][name]
+    planning = json.loads((ROOT / "docs/integration/investigation-plan.openapi.json").read_text())
+    plan_path = "/api/v1/socai2/cases/{case_id}/investigation-plan"
+    assert set(planning["paths"]) == {plan_path}
+    assert set(planning["paths"][plan_path]) == {"get"}
+    assert normalized["paths"].pop(plan_path) == planning["paths"][plan_path]
+    for name, model in planning["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CaseInvestigationPlan", "PlanQuestion", "PlanAlert", "PlanAssetBackground", "PlanAssetFinding"):
+        assert normalized["components"]["schemas"].pop(name) == planning["components"]["schemas"][name]
+    scope = json.loads((ROOT / "docs/integration/socai2-case-scope.openapi.json").read_text())
+    assert set(scope["paths"]) == {
+        "/api/v1/socai2/cases/{case_id}/scope", "/api/v1/socai2/cases/{case_id}/select-alert",
+    }
+    for path, route in scope["paths"].items():
+        assert set(route) == {"post"} and normalized["paths"].pop(path) == route
+    for name, model in scope["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CaseScopeChange", "CaseAlertSelection", "CaseSelectedAlert"):
+        assert normalized["components"]["schemas"].pop(name) == scope["components"]["schemas"][name]
+    start = json.loads((ROOT / "docs/integration/case-plan-start.openapi.json").read_text())
+    start_path = "/api/v1/socai2/cases/{case_id}/plan-start"
+    assert set(start["paths"]) == {start_path}
+    assert set(start["paths"][start_path]) == {"post", "get"}
+    assert normalized["paths"].pop(start_path) == start["paths"][start_path]
+    for name, model in start["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CasePlanConfirm", "CasePlanStart", "CasePlanReport"):
+        assert normalized["components"]["schemas"].pop(name) == start["components"]["schemas"][name]
+    joint = json.loads((ROOT / "docs/integration/joint-candidates.openapi.json").read_text())
+    assert set(joint["paths"]) == {"/api/v1/socai2/incidents/{incident_id}/joint-candidates"}
+    for path, route in joint["paths"].items():
+        assert set(route) == {"get"} and normalized["paths"].pop(path) == route
+        assert {p["name"] for p in route["get"]["parameters"] if p["in"] == "query"} == {
+            "limit", "cursor"}
+    for name, model in joint["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("JointCandidatePage", "JointCandidate"):
+        normalized["components"]["schemas"].pop(name)
+    runs = json.loads((ROOT / "docs/integration/joint-runs.openapi.json").read_text())
+    history = "/api/v1/socai2/incidents/{incident_id}/joint-runs"
+    detail = "/api/v1/socai2/joint-runs/{run_id}"
+    assert set(runs["paths"]) == {history, detail}
+    assert set(runs["paths"][history]) == {"get", "post"}
+    assert set(runs["paths"][detail]) == {"get"}
+    for path, route in runs["paths"].items():
+        assert normalized["paths"].pop(path) == route
+    for name, model in runs["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+        if name.startswith("Joint"):
+            normalized["components"]["schemas"].pop(name)
+    risk = json.loads((ROOT / "docs/integration/risk-levels.openapi.json").read_text())
+    levels_path = "/api/v1/socai2/risk-levels"
+    assert set(risk["paths"]) == {levels_path, levels_path + "/{kind}/{subject_id}"}
+    for path, route in risk["paths"].items():
+        assert set(route) == {"get"} and normalized["paths"].pop(path) == route
+        kind = next(p for p in route["get"]["parameters"] if p["name"] == "kind")
+        assert kind["schema"]["enum"] == ["alert", "incident"]
+        query = {p["name"] for p in route["get"]["parameters"] if p["in"] == "query"}
+        if path == levels_path:
+            assert {"kind", "sort_order", "level", "limit", "cursor"} <= query
+        else:
+            assert query == {"revision"}
+    for name, model in risk["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("RiskPage", "RiskDetail", "RiskSummary", "RiskFactor"):
+        normalized["components"]["schemas"].pop(name)
+    clues = json.loads((ROOT / "docs/integration/clues.openapi.json").read_text())
+    assert set(clues["paths"]) == {
+        "/api/v1/socai2/" + kind + "/{subject_id}/clues" for kind in ("alerts", "incidents", "cases")}
+    for path, route in clues["paths"].items():
+        assert set(route) == {"get"} and normalized["paths"].pop(path) == route
+        assert {p["name"] for p in route["get"]["parameters"] if p["in"] == "query"} == {
+            "object_id", "time_from", "time_to", "limit", "cursor"}
+    for name, model in clues["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CluePage", "ClueHit", "ClueObject", "ClueCoverage"):
+        normalized["components"]["schemas"].pop(name)
+    # The same three optional filters extend the alert list and CSV only.
+    filters = json.loads((ROOT / "docs/integration/alert-list-filters.openapi.json").read_text())
+    assert set(filters["paths"]) == {"/api/v1/socai2/alerts", "/api/v1/socai2/alerts/export"}
+    for path, route in filters["paths"].items():
+        assert set(route) == {"get"} and after["paths"][path] == route
+        params = normalized["paths"][path]["get"]["parameters"]
+        assert [p["name"] for p in params[-3:]] == ["source", "asset", "event_type"]
+        assert all(p["in"] == "query" and not p["required"] and p["schema"]["anyOf"] == [
+            {"type": "string", "maxLength": 512}, {"type": "null"}] for p in params[-3:])
+        del params[-3:]
+    for name, schema in filters["components"]["schemas"].items():
+        assert schema == after["components"]["schemas"][name]
+    # The status read is independent of legacy task and alert views.
+    status_reads = json.loads((ROOT / "docs/integration/analysis-status.openapi.json").read_text())
+    assert set(status_reads["paths"]) == {
+        f"/api/v1/socai2/{kind}s/{{subject_id}}/analysis-status" for kind in ("alert", "incident", "case")}
+    for path, route in status_reads["paths"].items():
+        assert set(route) == {"get"} and normalized["paths"].pop(path) == route
+        assert {p["name"] for p in route["get"]["parameters"] if p["in"] == "query"} == {"run_id"}
+    for name, model in status_reads["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    normalized["components"]["schemas"].pop("AnalysisStatus")
+    upgrade_path = "/api/v1/socai2/incidents/{incident_id}/investigation-cases"
+    upgrade = json.loads((ROOT / "docs/integration/incident-investigation-cases.openapi.json").read_text())
+    assert set(upgrade["paths"]) == {upgrade_path}
+    assert normalized["paths"].pop(upgrade_path) == upgrade["paths"][upgrade_path]
+    assert set(upgrade["paths"][upgrade_path]) == {"post"}
+    for name, model in upgrade["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    status = normalized["components"]["schemas"]["CaseUpdateStatus"]
+    assert "opening" in status["properties"] and "opening" not in status["required"]
+    for name in ("IncidentInvestigationRequest", "IncidentInvestigationReceipt", "OpeningGoal", "OpeningStatus"):
+        normalized["components"]["schemas"].pop(name)
+    # R4d keeps all legacy subject fields and endpoints in the exact comparison.
+    review_path = "/api/v1/socai2/alerts/feedback-reviews"
+    review = json.loads((ROOT / "docs/integration/alert-feedback-reviews.openapi.json").read_text())
+    assert set(review["paths"]) == {review_path}
+    assert set(review["paths"][review_path]) == {"post"}
+    assert normalized["paths"].pop(review_path) == review["paths"][review_path]
+    for name, model in review["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    selection = review["components"]["schemas"]["SelectedFeedbackReview"]
+    assert set(selection["required"]) == {
+        "id", "expected_row_version", "expected_material_id", "expected_feedback_id"}
+    for name in ("expected_material_id", "expected_feedback_id"):
+        assert selection["properties"][name]["anyOf"] == [
+            {"type": "string", "format": "uuid"}, {"type": "null"}]
+    for name in ("SelectedFeedbackReview", "AlertFeedbackReviewBatch", "AlertFeedbackReviewReceipt",
+                 "AlertFeedbackReviewResult", "AlertFeedbackReviewError", "AlertFeedbackDifference"):
+        normalized["components"]["schemas"].pop(name)
+    for path, model in (("incidents/{subject_id}/updates", "IncidentUpdates"),
+                        ("cases/{subject_id}/update-status", "CaseUpdateStatus")):
+        route = normalized["paths"].pop("/api/v1/socai2/" + path)
+        assert set(route) == {"get"}
+        assert route["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/" + model}
+        assert {p["name"] for p in route["get"]["parameters"] if p["in"] == "query"} == {
+            "change_id", "run_id", "limit", "cursor"}
+    for name in ("IncidentUpdates", "CaseUpdateStatus", "UpdateItem", "UpdateWork",
+                 "UpdateAssessment", "UpdateFreshness", "UpdateCoverage"):
+        normalized["components"]["schemas"].pop(name)
+    # R3b adds exactly three operations and their DTOs. Existing schemas remain exact.
+    for suffix, method, model in (("preview", "post", "MembershipPreview"),
+                                  ("reviews", "post", "MembershipReceipt"),
+                                  ("history", "get", "MembershipHistory")):
+        route = normalized["paths"].pop("/api/v1/socai2/alerts/{alert_id}/membership-" + suffix)
+        assert set(route) == {method}
+        assert route[method]["responses"]["200"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/" + model}
+    for name in ("Intent", "Review", "Versions", "Preview", "Receipt", "History", "Entry",
+                 "Candidate", "Side", "Case", "Question", "Reference"):
+        normalized["components"]["schemas"].pop("Membership" + name)
     # 3f adds two scoped lake read operations; existing contracts remain exact.
     for path in ("/api/v1/socai2/lake/events/search", "/api/v1/socai2/lake/events/{event_id}/material"):
         normalized["paths"].pop(path)
@@ -475,6 +704,14 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
     assert set(case_submit) == {"post", "get"}
     case_lookup = normalized["paths"].pop("/api/v1/socai2/cases/{case_id}/investigations/{run_id}")
     assert set(case_lookup) == {"get"}
+    partial_path = "/api/v1/socai2/cases/{case_id}/investigations/{run_id}/partial-report"
+    partial = json.loads((ROOT / "docs/integration/case-partial-report.openapi.json").read_text())
+    assert set(partial["paths"][partial_path]) == {"get"}
+    assert normalized["paths"].pop(partial_path) == partial["paths"][partial_path]
+    for name, model in partial["components"]["schemas"].items():
+        assert after["components"]["schemas"][name] == model
+    for name in ("CasePartialReport", "PartialIssue", "PartialQuestion", "PartialFinding"):
+        normalized["components"]["schemas"].pop(name)
     for endpoint, schema in ((case_submit, "CaseInvestigationPage"), (case_lookup, "CaseInvestigationLookup")):
         assert endpoint["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
             "$ref": f"#/components/schemas/{schema}"
@@ -529,11 +766,33 @@ def test_external_contract_preserves_compatibility_except_approved_list_delta():
         normalized["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"] = {
             "$ref": "#/components/schemas/" + model}
     for kind in ("alerts", "incidents", "cases"):
+        advice = normalized["paths"].pop(f"/api/v1/socai2/{kind}/{{subject_id}}/response-advice")
+        assert set(advice) == {"get"} and "requestBody" not in advice["get"]
+        operation = advice["get"]
+        query = {"run_id", "result_id"} | ({"assessment_id"} if kind == "cases" else set())
+        assert {(p["name"], p["in"], p["required"]) for p in operation["parameters"]} == {
+            ("subject_id", "path", True), *((key, "query", False) for key in query)
+        }
+        assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/" + ("CaseAdviceView" if kind == "cases" else "AdviceView")
+        }
+        assert {"404", "422", "503"} <= operation["responses"].keys()
         for suffix in ("", "/{task_id}"):
             task_read = normalized["paths"].pop(f"/api/v1/socai2/{kind}/{{subject_id}}/analysis-tasks" + suffix)
             assert set(task_read) == {"get"}
             assert {p["name"] for p in task_read["get"]["parameters"]} == (
                 {"subject_id", "task_id"} if suffix else {"subject_id", "limit", "cursor"})
+    prefix = "/api/v1/socai2/cases/{case_id}/attack-chain"
+    chain, reviews = (normalized["paths"].pop(prefix + suffix) for suffix in ("", "/reviews"))
+    assert set(chain) == {"get"} and set(reviews) == {"post"}
+    assert {p["name"] for p in chain["get"]["parameters"]} == {"case_id", "run_id", "version_id"}
+    assert reviews["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith("/ChainReviewRequest")
+    assert set(schemas["CaseAdviceView"]["properties"]) == set(schemas["AdviceView"]["properties"]) | {"chain_reviews"}
+    for name in ("CaseAdviceView", "ChainAdviceReview", "ChainView", "ChainVersion", "ChainProcess",
+                 "ChainActivity", "ChainAttckMapping", "ChainRelation", "ChainEvidence", "ChainReviewRequest", "ChainReviewReceipt",
+                 "AddedActivity", "AddedRelation", "EvidenceSelection", "ChainHypothesis",
+                 "ChainFocus", "ChainReview", "AdviceView", "AdviceSource", "ResponseAdvice", "AdviceItem"):
+        normalized["components"]["schemas"].pop(name)
     for name in ("AnalysisAttemptView", "AnalysisTaskDetail", "AnalysisUpdateState", "AnalysisTaskPage"):
         normalized["components"]["schemas"].pop(name)
     directory = normalized["paths"].pop("/api/v1/socai2/analysis-runs")

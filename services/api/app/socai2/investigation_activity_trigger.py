@@ -33,6 +33,7 @@ class PendingMember(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     material_id: str | None
+    membership_id: str | None = None
     first_pending_at: AwareDatetime
     deadline_at: AwareDatetime
 
@@ -154,13 +155,12 @@ def business_change(subject_type: str, previous: dict, current: dict) -> str | N
         return None
     if subject_type != "incident":
         raise ValueError("invalid activity subject")
-    # compare_activity checks new and lost members, A and H across the full
-    # directory. Here compare only overlapping selected inputs. Sliding out
-    # of the recent selection is not a withdrawal.
+    # compare_activity checks new, lost and newly selected members against
+    # the directory. Sliding out of the selection is not a withdrawal.
     for aid in previous.keys() & current.keys():
-        if previous[aid]["feedback"] != current[aid]["feedback"]:
+        if current[aid]["feedback"] is not None and previous[aid]["feedback"] != current[aid]["feedback"]:
             return "alert_feedback"
-        if previous[aid]["triage"] != current[aid]["triage"]:
+        if current[aid]["triage"] is not None and previous[aid]["triage"] != current[aid]["triage"]:
             return "triage"
     return None
 
@@ -168,23 +168,30 @@ def business_change(subject_type: str, previous: dict, current: dict) -> str | N
 def evaluate_activity(
     current: dict, signals: dict, *, previous: dict | None, basis: TriggerRecord | None,
     last: TriggerRecord | None, now: datetime, blocked: str | None = None,
-    capacity_changed: bool = False,
+    capacity_changed: bool = False, origins: dict[str, tuple[str, datetime]] | None = None,
 ) -> tuple[dict, Decision, dict[str, PendingMember]]:
     """One comparison for both the due check and the frozen execution input."""
     if (basis is None) != (previous is None) or (basis and basis.fingerprint != previous["fingerprint"]):
         raise ValueError("activity basis mismatch")
-    change = compare_activity(previous, current)
+    selected = signals if current["subject_type"] == "incident" else None
+    promoted = selected.keys() - basis.signals.keys() if selected and basis else ()
+    change = compare_activity(previous, current, selected=selected, newly_selected=promoted)
     business_reason = business_change(current["subject_type"], basis.signals, signals) if basis else None
     # Re-intersect with the *new* committed basis. A scan while another task
     # was running can contain both now-processed members and later arrivals.
     wait = current["policy"]["max_wait_seconds"]
     pending_members = {}
     for aid in change["added"]:
+        if current["subject_type"] == "incident" and previous is None:
+            # A first diagnosis has its own bounded wait. There is no prior
+            # processed directory to which these would be ordinary additions.
+            continue
         material_id = current["members"][aid]["material_id"]
         member = last.pending_members.get(aid) if last else None
-        if not member or member.material_id != material_id:
-            member = PendingMember(material_id=material_id, first_pending_at=now,
-                                   deadline_at=now + timedelta(seconds=wait))
+        membership, first = (origins or {}).get(aid, (None, now))
+        if (not member or member.material_id != material_id or member.membership_id != membership):
+            member = PendingMember(material_id=material_id, membership_id=membership, first_pending_at=first,
+                                   deadline_at=first + timedelta(seconds=wait))
         pending_members[aid] = member
     pending = min(pending_members.values(), key=lambda m: m.deadline_at, default=None)
     decision = decide_activity(
