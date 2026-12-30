@@ -1,6 +1,6 @@
 # SOC 前后端功能清单与后端交接
 
-2026-12-30 · socai2 与 SpiritHub 的 `codex/case-workspace-advice` 本机工作树。读者为调查服务、平台后端、Web 和数据接入同学。以下是交接和排期建议，未把拟议接口注册到产品，也未在 21 发布。
+2026-12-30 · socai2 与 SpiritHub 的 `codex/case-workspace-advice` 本机工作树。读者为调查服务、平台后端、Web 和数据接入同学。[21 实际发布与验收](../../operations/evidence/flow-release-21-20261230-01/README.md)单独记录。下文标为拟议的接口和接线仍待实施，BDW 的采集工程引用需配套代码。
 
 **建议先做三件事**。平台总览接现有统计，安全助手接调查只读查询，BDW 先通设备与告警身份。响应暂只消费建议结构。
 

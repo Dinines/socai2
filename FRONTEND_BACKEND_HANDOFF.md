@@ -1,5 +1,7 @@
 # 告警、事件与 Case 前后端交接
 
+2026-12-30 · [21 发布与新批验收](docs/operations/evidence/flow-release-21-20261230-01/README.md)。线上实际服务、建议失败、可信来源和部分报告的验收范围见回执。
+
 **2026-12-30 工作树**　先看[后端交接清单、接口索引和合成示例](docs/integration/backend-handoff-20261230/README.md)。包含 SOC 指标、态势分布、安全助手、BDW 和响应建议。历史接口数量和站点验证仅适用于各自批次。
 
 2026-12-15 · [本机 4188 案件列表](http://127.0.0.1:4188/cases) → 在办案件 → 协作与跟进 → **War Room**。[分歧复核与阶段稿](docs/operations/evidence/investigation-v2-parallel-20261215-01/README.md) · [原题办理和记忆验收](docs/operations/evidence/investigation-v2-stage-20261215-01/README.md) · [前批桌面三案复测](docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/README.md) · [前批本机装配](docs/operations/evidence/investigation-v2-manual-questions-20261214-01/README.md) · [分析员指南](docs/investigation/v2-case-design.md#分析员从哪里开始) · [验收入口](docs/investigation/v2-release-acceptance.md)。
