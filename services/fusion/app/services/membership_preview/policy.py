@@ -33,6 +33,7 @@ RULES = {
     "session": (DEVICE, *ACCOUNT, *SESSION, *ACTIVITY),
     "composite": ("rule_id", DEVICE, *ACCOUNT, *ACTIVITY),
 }
+PLATFORM_RULES = {"platform_trigger": (TRIGGER,)}
 OCSF_FIELDS = {field for rule in RULES.values() for field in rule if field != "rule_id"} | {OUTCOME}
 ROOTS = ("raw_event.ocsf_event.", "raw_event.")
 PATHS = {"rule_id", "event_time", TRIGGER_PATH} | {root + key for root in ROOTS for key in OCSF_FIELDS}
@@ -47,6 +48,14 @@ class SourceContract(BaseModel):
     lake_namespace: Name | None = None
     trusted_fields: frozenset[str]
     timeless_group: StrictBool = False
+    extractor: Literal["ocsf", "platform_detection"] = "ocsf"
+    enabled_rules: tuple[Literal["group", "process", "session", "composite"], ...] | None = None
+
+    @property
+    def rules(self):
+        if self.extractor == "platform_detection":
+            return PLATFORM_RULES
+        return RULES if self.enabled_rules is None else {key: RULES[key] for key in self.enabled_rules}
 
     @property
     def domain(self):
@@ -56,6 +65,19 @@ class SourceContract(BaseModel):
     def validate_paths(self):
         if self.trusted_fields - PATHS:
             raise ValueError("unsupported_membership_field")
+        if self.extractor == "platform_detection":
+            if (self.lake_namespace is not None or self.enabled_rules is not None
+                    or self.trusted_fields != {"event_time", TRIGGER_PATH}):
+                raise ValueError("invalid_platform_trigger_contract")
+        elif TRIGGER_PATH in self.trusted_fields:
+            raise ValueError("trigger_requires_platform_detection_contract")
+        if self.enabled_rules is not None:
+            if not self.enabled_rules or len(set(self.enabled_rules)) != len(self.enabled_rules):
+                raise ValueError("invalid_membership_rule_selection")
+            for fields in self.rules.values():
+                if not any(all((k if k == "rule_id" else root + k) in self.trusted_fields
+                               for k in fields) for root in ROOTS):
+                    raise ValueError("membership_rule_requires_trusted_fields")
         if self.timeless_group and not any(root + GROUP in self.trusted_fields for root in ROOTS):
             raise ValueError("timeless_group_requires_non_reusable_group_contract")
         return self

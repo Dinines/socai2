@@ -107,6 +107,10 @@ async def consume(service, tenant, policy, stop):
 def validate_policy(policy):
     if (
         not isinstance(policy, dict)
+        or set(policy) - {
+            "version", "enabled", "require_impact", "sequence_seconds", "ttl_seconds",
+            "max_attempts", "retry_seconds", "poll_seconds", "high_impact", "high_intel",
+        }
         or any(type(policy.get(k)) is not bool for k in ("enabled", "require_impact"))
         or (
             "sequence_seconds" in policy
@@ -116,14 +120,14 @@ def validate_policy(policy):
             )
         )
         or not isinstance(policy.get("version"), str)
-        or not policy["version"]
+        or not policy["version"].strip()
         or any(
             type(policy.get(k)) is not int or policy[k] < 1
             for k in ("ttl_seconds", "max_attempts", "retry_seconds", "poll_seconds")
         )
         or any(
             not isinstance(policy.get(k), list)
-            or not all(isinstance(v, str) for v in policy[k])
+            or not all(isinstance(v, str) and v.strip() for v in policy[k])
             for k in ("high_impact", "high_intel")
         )
     ):

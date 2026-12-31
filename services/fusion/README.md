@@ -1,5 +1,7 @@
 # Fusion · 告警接收与事件归并
 
+**1.2 来源合同**　[来源规则](../../deploy/aisoc21/flow-membership.json)与现场投递、选取、接收配置经 [bind](../../deploy/aisoc21/flow_membership.py) 合成。平台来源指定 `extractor=platform_detection`，要求通过投递信封核验。普通 OCSF 来源不接受平台触发键，`enabled_rules` 可选择已有强关联规则，显式选择时必须具备对应的可信字段。新决定保留实际提取器、规则和版本。归属规则只在接收时使用，查询不会重分配旧成员。
+
 [业务流程](../../docs/design/alert-lifecycle-20261229.md) · [21 来源配置](../../deploy/aisoc21/flow-runtime.md) · [告警归属接口](../../docs/integration/README.md#告警与事件)
 
 ## 先决定归属，再登记分析

@@ -165,6 +165,9 @@ async def alert_basis(store, alert_id, as_of):
 
 
 async def publish(store, basis, grade, work, policy):
+    from .risk_rules import policy_snapshot
+
+    policy = policy_snapshot(policy)
     params = {"tenant": store.tenant_id, "kind": work.kind, "id": work.subject_id}
     where = "tenant_id=:tenant AND kind=:kind AND subject_id=:id AND is_current"
     last = (

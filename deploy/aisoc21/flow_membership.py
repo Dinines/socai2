@@ -7,7 +7,7 @@ def bind(current, policy, delivery, selection, receive):
     tenant = str(UUID(delivery["tenant_id"]))
     if tenant != selection["tenant_id"] or not UUID(delivery["connector_id"]).int:
         raise ValueError("inconsistent delivery domain")
-    entries = list(current["sources"])
+    entries = [dict(entry) for entry in current["sources"]]
     for route, namespace, fields in (
         (delivery, None, policy["platform_fields"]),
         (receive, selection["source_namespace"], policy["lake_fields"]),
@@ -28,4 +28,9 @@ def bind(current, policy, delivery, selection, receive):
                 raise ValueError("review existing trusted source before changing fields")
         else:
             entries.append(dict(domain, trusted_fields=fields))
+        contract = matched[0] if matched else entries[-1]
+        extractor = "platform_detection" if namespace is None else "ocsf"
+        if contract.get("extractor", extractor) != extractor:
+            raise ValueError("inconsistent source extractor")
+        contract["extractor"] = extractor
     return dict(current, rule_version=policy["rule_version"], sources=entries)

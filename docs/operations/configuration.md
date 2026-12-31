@@ -1,5 +1,7 @@
 # 当前配置索引
 
+**1.2 现场配置**　[昇腾部署与核对](ascend-1.2.md) · [昇腾新装模板](../../deploy/offline/standalone/site-ascend.example.json) · [21 联调文件](../../deploy/aisoc21/release-1.2.md#files) · [21 调度与时限](../../deploy/aisoc21/release-1.2.md#queue)。通用模板与历史记录按各自适用版本使用。
+
 新环境先按[调查服务离线部署指南](offline-deployment-configuration-20261129.md)填写基础设施连接和各模块必填项，沿用适合的模板值，再配置平台 HTTP。镜像打包命令与每个模块的最小测试也在同一指南。单机离线站点的新装、已有配置导入及显式更新使用[统一站点配置入口](../../deploy/offline/standalone/README.md#已有站点导入及更新统一配置)，沿用既有密码和未修改参数；U1/U2 的 10 项本地检查、限定源码独审及 U3 原站点加载/连接独立验收通过，见[公开记录](evidence/unified-site-config-20261129/README.md)。本次源码提交复用既有验证，不重复部署与测试。下表保留逐字段查询入口。
 
 | 当前配置字典 | 范围 |

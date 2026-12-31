@@ -2,6 +2,8 @@
 
 ## 当前发布
 
+[1.2 部署手册](release-1.2.md) · [配置入口](release-1.2.md#files) · [21 验收与保留项](../../docs/operations/evidence/release-v12-20261231-01/README.md)
+
 [当前进度](../../PROGRESS.md) · [归并和调查发布记录](../../docs/operations/evidence/flow-enable-21-20261230-01/README.md) · [运行参数](flow-runtime.md) · [调查库 161](../database/CURRENT.md) · [两个服务的接口差异](../../docs/integration/README.md)
 
 告警由 Fusion 按来源策略归并。平台生产者和调查接收侧分别检查投递与接收回执。调度器、模型、知识检索、历史与记忆按实际配置核对。站点接口可见只说明路由存在。

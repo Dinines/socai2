@@ -251,6 +251,8 @@ def project(source, input_id, profile, *, execution_time=None):
     messages = [{"role": "system", "content": cfg["system_prompt"] + PROMPT + INCIDENT_RULE
                  + "查询范围只说明查询发起者，历史判断、标签与人工陈述只能用作背景。"
                    "定性结论、已总结成员及推断发现须引用相应成员的本轮原始观察。"
+                   "逐条核对 members：每个 alert_ref 只引用单独属于该成员的 source_ids。"
+                   "其他成员或多个成员共有的依据留给事件级研判。没有本成员依据时用 not_reviewed、空引用并注明缺口。"
                    "只有背景时请待核，列出限制和待核问题。"},
                 {"role": "user", "content": prepared["user"]}]
     return messages, prepared["source_map"], data, prepared

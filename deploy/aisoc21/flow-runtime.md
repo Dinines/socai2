@@ -6,7 +6,7 @@
 
 1. 核对调查 HTTP 专用办理人、调查租户、调度器租户和平台调查绑定。在原租户下为平台规则投递登记独立接入连接器，核对接收路由使用的连接器 ID 与租户。保留原平台账户、原投影租户和其他来源。检查生产者与消费者的 Kafka 集群 ID 及目标主题。
 2. 从现用文件生成归并策略。调用 [flow_membership.bind](flow_membership.py)，依次传入已解析的现有成员配置、[活动规则](flow-membership.json)、平台投递路由、湖选取和接收配置。将结果交给 Fusion 的 `MembershipPolicy.model_validate_json` 校验。遇已有同域但字段不一致要核对来源合同。HTTP、调度器、Fusion 和湖接收进程的 `SOCAI2_MEMBERSHIP_CONFIG_FILE` 选择同一份输出。保留其他域、接收窗口、迟到容差和容量。
-3. 用 [flow_query_policy.upgrade](flow_query_policy.py) 对各角色当前运行 TOML 分别升级，参考 [调查策略](../local-investigation/investigation-policy.toml)。仅抬升 `alert_basic.max_tool_calls` 至至少 4，`incident_diagnosis.max_tool_calls` 及 `incident_diagnosis.max_rows_per_query` 至至少 1。挂到各自 `SOCAI2_INVESTIGATION_POLICY`，用 `active_policy()` 核对。各角色的模型、事件综合、超时和案件证据额度保留原选择。
+3. 用 [flow_query_policy.upgrade](flow_query_policy.py) 对各角色当前运行 TOML 分别升级，参考 [调查策略](../local-investigation/investigation-policy.toml)。为已接入的四路背景和两次后续取证，抬升 `case.max_tool_calls` 至至少 6，`alert_basic.max_tool_calls` 至至少 4，`incident_diagnosis.max_tool_calls` 及 `incident_diagnosis.max_rows_per_query` 至至少 1。挂到各自 `SOCAI2_INVESTIGATION_POLICY`，用 `active_policy()` 核对。各角色的模型、事件综合、超时及原有更高额度保留原选择。
 4. HTTP 与调度器显式设置 `SOCAI2_SOURCE_KNOWLEDGE_ENABLED`、`SOCAI2_KNOWLEDGE_PROFILE`，只读挂载对应配置和配置指定的向量服务密钥文件。两端均要能调用嵌入服务与已有索引。用 `knowledge_config.load()` 和 `Vectors.check()` 验证。经验发布还需核对实际写入会话的文档写权。仅挂到调度器不能完成审核发布。
 5. 用 [flow_history.enable](flow_history.py) 输入记忆文件及已核对的知识文件原始字节。输出分别供调度器的 `SOCAI2_INVESTIGATION_MEMORY_PROFILE` 和调度器、HTTP 的 `SOCAI2_INVESTIGATION_HISTORY_PROFILE` 读取。文档模式可指向同一份知识文件，按历史用途过滤并排除本案。保持指纹和原同步策略，不设置引用模式专用的 manifest 和 schedule。读历史不自动发布人工经验。
 6. HTTP 和调度器通过 `SOCAI2_ASSET_LOCAL_PROFILE` 指定 [本地漏洞时效](../local-investigation/asset-local-policy.json)。本地清单中的 `metadata.source_namespace` 必须实际匹配观察域，来源、外部标识、版本和有效时段可核。独立本地引用不生成平台链接。对接外部清单须提供 [资产平台配置](asset-platform.example.toml) 的真实来源与组织映射，未登记资产另需合格扫描范围，禁止用猜测的来源、IP 或组织代填。
@@ -26,4 +26,4 @@
 - 同一触发事件上的多个平台规则在无冲突且可接收时归入同一事件。不同触发事件共享地址仍分开。OCSF 接入沿用来源合同内的强活动规则。每个告警一次首次分诊，每个新事件一次首诊，重投不重新选事件。新规则仅影响后续来件。
 - 先核对投递 ID 与回执的告警 ID，再检查触发活动和实际成员。不能按连接器全量计数代替本批核对。升案前读回同一事件最新版本。请求已发但结果未知时，按原操作键和实际结果恢复。
 - 在 `knowledge_queries` 和执行步骤核实按需检索。无需求、命中、查空、无法查询应分别记录。经验审核按每条 `selectable_conditions_available` 和 `selectable_conditions` 区分配置缺失与确无选项，兼容旧响应缺字段。
-- 独立响应建议 GET 按 `source_state`、`state`、`error_code` 和 `review_hint` 展示。程序复核提示不构成模型建议和处置，不追加任务。具体见[响应建议](../../docs/integration/response-advice.md)。
+- 独立响应建议 GET 按 `source_state`、`state`、`error_code` 和 `review_hint` 展示。没有正式分诊或诊断且本次调用未交付可用判断时，当前查询可同时返回 `missing`、`not_generated` 和 `review_hint`。程序复核提示不构成模型建议和处置，不追加任务。具体见[响应建议](../../docs/integration/response-advice.md)。

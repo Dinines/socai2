@@ -50,6 +50,11 @@ FINAL_STATEMENT_GUIDE = (
     "逐题和总判断先核对是否有待核点。有任一句待核，父问题选 unresolved，父结论选 uncertain，"
     "保留同项中已经证实的 supported 句。answered、not_applicable 和 supported 父项下只能写有依据的 supported 句。"
     "每个 statements 元素的 text 只写一句，不换行。句末还有说明或待核事项时另起一个元素，分别填写状态、支持与反向引用。"
+    "提交前逐题检查，事实和待核点拆成两个元素，不把多个完整句子放进同一个 text。"
+    "逐句检查 supported 的 support_ids，至少引用一条直接支持该句的本轮原始观察。"
+    "只有历史判断、知识、其他句子的引用或反证时，保留待核状态并写明缺口。"
+    "影响范围只列有依据的成员，impact.support_ids 须覆盖 impact.alert_ids 的每一项，"
+    "无法证明的影响写入限制，不扩大已确认范围。"
 )
 
 

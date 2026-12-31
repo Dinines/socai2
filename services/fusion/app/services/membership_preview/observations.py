@@ -116,7 +116,12 @@ def observe(alert: RawAlert, policy: MembershipPolicy) -> Observation:
     raw = alert.raw_event
     # thaw() validates the reserved platform envelope and detection sources
     # via RawAlert. Vendor fields and extra OCSF projections cannot opt in.
-    if "platform_detection" in alert.field_metadata:
+    platform = "platform_detection" in alert.field_metadata
+    if contract and platform != (contract.extractor == "platform_detection"):
+        # A matching source name alone must never grant trust to a vendor envelope.
+        return Observation(alert, None, None, "source_contract_mismatch", {}, {},
+                           {path: "source_contract_mismatch" for path in sorted(trusted)}, [], False)
+    if platform:
         at, time_issue = _clock(alert, {}, trusted)
         values, gaps = {}, {}
         if TRIGGER_PATH in trusted:

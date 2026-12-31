@@ -1,5 +1,7 @@
 # 告警、事件与案件的前后端交接
 
+**1.2**　[功能范围](docs/requirements/features-1.2.md) · [接口与读取顺序](docs/integration/README.md) · [昇腾实装手册](docs/operations/ascend-1.2.md) · [21 回归](docs/operations/evidence/release-v12-20261231-01/README.md)
+
 [平台工作清单](docs/integration/backend-handoff-20261230/README.md) · [按模块查调用顺序](docs/integration/README.md) · [逐项接口索引](docs/integration/backend-handoff-20261230/routes.csv) · [业务设计](docs/design/README.md)
 
 ## 1 接手入口
@@ -60,7 +62,7 @@
 - 主动案准备完成后，等待人工确认。启动后优先看实际调查结果。`GET plan-start`、调查任务和报告分别回答是否启动、执行到哪一步以及交付了什么。
 - 当前没有已采用判断时展示所选轮次及采用状态。缺少完整报告继续查[部分报告](docs/integration/case-partial-report.openapi.json)，保留成功环节、失败点、缺少依据和未核问题。待复核也可以是完整交付。
 - 对照[调查变化](docs/integration/change-updates.openapi.json)区分本轮成员与后到告警。旧轮进行中保留原输入。当前成员总数不能替代该轮的覆盖数。
-- `response-advice` 先查 `source_state`，仅依据有效且 `state` 为 `queued` 或 `running` 时刷新。失败或未知时显示已有错误及可用的 `review_hint`。`not_generated` 表示尚未生成。
+- `response-advice` 先查主体及 `source_state`。告警与事件没有判断版本时仍查当前提示，`missing` 和 `not_generated` 可附带 `review_hint`，没有建议时停止加载。只在来源匹配且生成中刷新，历史建议不得借作当前建议。
 
 ## 6 Case 与人工反馈操作
 

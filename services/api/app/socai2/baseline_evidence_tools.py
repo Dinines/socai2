@@ -23,7 +23,7 @@ LIMITATIONS = ["host_time_match_is_not_causality_or_alert_membership",
     "coverage_and_collection_completeness_unknown"]
 
 
-def catalog(context, tenant_id):
+def catalog(context, tenant_id, *, optional_lake=False):
     from app.core.config import settings
 
     from .case_execution_input import CaseExecutionPolicy, pending_scope, window
@@ -40,13 +40,13 @@ def catalog(context, tenant_id):
                 key: context.query_preparation[key] for key in ("query_window", "log_query")})
             scope["window_start"], scope["window_end"] = window(context, allowed, policy)
         context = context.model_copy(update={"alerts": allowed, "scope": context.scope.model_copy(update=scope)})
-    legacy = _legacy_catalog(context, tenant_id)
-    value = legacy
     if settings.SOCAI2_LAKE_QUERY_PROFILE_FILE:
         from . import lake_evidence_v2
         value = lake_evidence_v2.catalog(context, tenant_id)
-        value["bindings"].update({key: binding for key, binding in legacy["bindings"].items()
-                                  if binding["tool_name"] == "product_host_details"})
+        product = _legacy_catalog(context, tenant_id, include_lake=False)
+        value["bindings"].update(product["bindings"])
+    else:
+        value = _legacy_catalog(context, tenant_id, optional_lake=optional_lake)
     value["omissions"].extend({"alert_id": aid, "reason": "query_scope_confirmation_required"} for aid in pending)
     return value
 
@@ -87,7 +87,7 @@ def binding_unavailable_reason(binding, gateway):
     return reason
 
 
-def _legacy_catalog(context, tenant_id):
+def _legacy_catalog(context, tenant_id, *, include_lake=True, optional_lake=False):
     from .case_execution_input import binding_scope
     grouped, omissions = {}, []
     for aid, alert in sorted(context.alerts.items()):
@@ -103,12 +103,21 @@ def _legacy_catalog(context, tenant_id):
             entry["objects"].append({"alert_id": aid, "object_id": obj["id"],
                 "object_key": obj["object_key"], "namespace": obj["namespace"]})
     bindings = {}
+    database = None
+    if grouped and include_lake:
+        try:
+            database = optional.lake_database()
+        except optional.SourceUnavailable as exc:
+            if not optional_lake:
+                from .lake_query_contracts import LakeReadError
+                raise LakeReadError(str(exc), "unavailable", 503) from None
+            omissions.append({"reason": str(exc)})
     for host, entry in sorted(grouped.items()):
-        for tool in TOOLS:
+        for tool in TOOLS if database else ():
             binding = {"tool_name": tool, "contract_version": VERSION, "tenant_id": str(tenant_id),
                 "case_id": str(context.case_id), "scope": binding_scope(context, entry["alert_ids"]),
                 "hostname": host, "alert_ids": sorted(entry["alert_ids"]), "objects": entry["objects"],
-                "source_database": optional.lake_database(),
+                "source_database": database,
                 "limitations": list(LIMITATIONS), "window_semantics": "start_inclusive_end_exclusive"}
             bindings[digest(binding)] = binding
         for aid in sorted(entry["alert_ids"]):
@@ -143,7 +152,7 @@ def query_sql(args):
         raise ValueError("invalid_frozen_query_scope")
     fields = ", ".join(FIELDS)
     database = optional.lake_database()
-    if params.get("source_database", database) != database:
+    if params.get("source_database") != database:
         raise ValueError("frozen_lake_database_changed")
     sql = f"""SELECT {fields} FROM (
  SELECT {fields}, row_number() OVER (
@@ -265,7 +274,11 @@ class LakeGateway:
                 return None
             except LakeReadError as exc:
                 return exc.code
-        if binding.get("source_database", "aisoc") != optional.lake_database():
+        try:
+            database = optional.lake_database()
+        except optional.SourceUnavailable as exc:
+            return str(exc)
+        if binding.get("source_database") != database:
             return "frozen_lake_database_changed"
         return None
 

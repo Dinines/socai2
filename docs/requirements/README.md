@@ -1,5 +1,7 @@
 # 需求原件与当前交付范围
 
+本轮已冻结的交付项、人工步骤和平台待办见[1.2 功能说明](features-1.2.md)。历史差距分析及原始 Word 保留原文。
+
 [AI SOC2.docx](AI%20SOC2.docx)是需求原件。请按[业务流程](../design/alert-lifecycle-20261229.md)、[模块接口](../integration/README.md)和[当前进度](../../PROGRESS.md)核对实际交付。socai2 负责已接收告警的归并、分诊、事件诊断、案件调查和相关查询。平台侧统计接入、助手场景和 BDW 管理见[后端清单](../integration/backend-handoff-20261230/README.md)。
 
 [12 月需求差距分析](socai2-functional-gaps-20261228.md)、[初始评估](../operations/tender-requirements-assessment-20261022.md)和[35 个子组、164 条功能细项](socai2-requirements-matrix-20261022.md)保留各次对照时点。原件中的全产品要求与本服务的实现范围分别核对。

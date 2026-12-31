@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -64,6 +65,54 @@ class PolicyBeforeSaveTests(TestCase):
             self.assertTrue(site_config.collect(self.site, applied) == applied)
             self.assertTrue(applied["credentials"] == saved["credentials"])
             self.assertFalse(site_update.apply_configuration(self.site))
+
+    def test_ascend_new_site_renders_service_window_and_distinct_budgets(self):
+        source = configure.load(fixture.STANDALONE / "site-ascend.example.json")
+        source["credentials"]["database_roles"]["owner"] = "fixture-only"
+        source["connections"]["kafka"]["public_listener"]["advertised_host"] = "broker.fixture.invalid"
+        source["model"].update(api_base="http://model.fixture.invalid/v1",
+                               tokenizer_url="http://model.fixture.invalid/tokenize")
+        target, stage = self.site.parent / "ascend-site", self.site.parent / "ascend-stage"
+        stage.mkdir(mode=0o700)
+        with self.environment():
+            site_update.prepare_site(source, target, stage)
+            stage.rename(target)
+            saved = configure.load(target / "site.json")
+            self.assertEqual(saved["model"]["served_model"], "qwen3.5-35b-a3b")
+            self.assertEqual(saved["max_running_tasks"], 1)
+            actual = tomllib.loads((target / site_render.POLICY).read_text())
+            self.assertEqual(actual["model"]["context_tokens"], 262144)
+            self.assertEqual(actual["model"]["tokenizer"]["served_model"], saved["model"]["served_model"])
+            self.assertEqual(actual["model"]["output_tokens"]["C6"], 16384)
+            self.assertEqual(actual["model"]["final_reserved_input_tokens"], 48128)
+            self.assertEqual(actual["case"]["max_tool_calls"], 6)
+            self.assertEqual(actual["alert_basic"]["max_total_tokens"], 131072)
+            self.assertTrue(site_config.collect(target, saved) == saved)
+            self.assertFalse(site_update.apply_configuration(target))
+
+    def test_ascend_window_upgrade_keeps_existing_output_limits(self):
+        template = configure.load(fixture.STANDALONE / "site-ascend.example.json")
+        window = template["model"]["context_tokens"]
+        self.assertEqual(window, 262144)
+        with self.environment():
+            site_config.import_existing(self.site)
+            for capacity in (32768, window):
+                config = configure.load(self.site / "site.json")
+                model = config["runtime"][site_render.POLICY]["model"]
+                if capacity == 32768:
+                    model["final_reserved_input_tokens"] = 16384
+                    model["output_tokens"]["C6"] = 15360
+                    model["tokenizer"]["safety_tokens"] = 1024
+                config["model"]["context_tokens"] = capacity
+                changed = site_update.apply_configuration(self.site, desired=config)
+                self.assertIn(site_render.POLICY, changed)
+                policy = tomllib.loads((self.site / site_render.POLICY).read_text())
+                self.assertEqual(policy["model"]["context_tokens"], capacity)
+                self.assertEqual(policy["model"]["final_reserved_input_tokens"], 16384)
+                self.assertEqual(policy["model"]["output_tokens"]["C6"], 15360)
+                applied = configure.load(self.site / site_config.APPLIED)
+                self.assertTrue(site_config.collect(self.site, applied) == applied)
+                self.assertFalse(site_update.apply_configuration(self.site))
 
     def test_invalid_remaining_and_file_candidates_do_not_install(self):
         with self.environment():

@@ -5,6 +5,7 @@ import re
 import tomllib
 
 _FIELDS = {
+    "case": ("max_tool_calls",),
     "alert_basic": ("max_tool_calls",),
     "incident_diagnosis": ("max_tool_calls", "max_rows_per_query"),
 }

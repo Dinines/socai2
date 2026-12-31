@@ -1,5 +1,7 @@
 # 模块接口与调用顺序
 
+**1.2 调用约定**　[功能与状态](../requirements/features-1.2.md) · [执行与排队](analysis-tasks-http.md) · [响应建议和程序复核](response-advice.md) · [报告缺口](case-partial-report.openapi.json)。本次复用现有字段和路径。原生合同中的 v2 表示接口合同代际，应用版本为 1.2。
+
 [业务流程](../design/alert-lifecycle-20261229.md) · [平台交接](backend-handoff-20261230/README.md) · [逐项操作索引](backend-handoff-20261230/routes.csv) · [请求与返回示例](backend-handoff-20261230/examples)
 
 ## 先选调用端
@@ -48,7 +50,7 @@
 ## 通用读取和平台能力
 
 - [异步受理](analysis-submission-http.md)后按 [analysis-status](analysis-status.openapi.json) 或[任务详情](analysis-tasks-http.md)跟进。诊断和调查结束后再读结果。排查具体步骤时用[轮次目录](run-directory-http.md)与[步骤记录](run-records-http.md)。
-- 告警、事件、案件分别查询 [response-advice](response-advice.md)。现行来源、生成进度、建议正文和 `review_hint` 分别处理。无有效来源时结束加载。
+- 告警、事件、案件分别查询 [response-advice](response-advice.md)。无有效来源时结束加载。告警与事件即使没有判断版本也查询一次当前提示，匹配主体并单列非空 `review_hint`，不取旧版建议。
 - [运营统计](soc-operations-metrics.md)先查 `GET statistics/catalog`。按[指标公式](backend-handoff-20261230/metrics.csv)核对可用性、贡献记录和未知分母。
 - [助手场景](backend-handoff-20261230/assistant-functional-scenarios.md)按[字段索引](backend-handoff-20261230/assistant-query-fields.md)取证。知识检索、记忆和发布见[判断依据](../investigation/knowledge-memory.md)。
 - [BDW 首批查询](backend-handoff-20261230/boundary-p0.proposed.openapi.json)供平台评审。拟议接口未计入上述登记数。详细分工见 [BDW 清单](backend-handoff-20261230/boundary.md)。

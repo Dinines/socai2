@@ -213,6 +213,8 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
     shutil.copyfile(HERE.parent / "database" / coordinate_sql, dest / coordinate_sql)
     sources = [
         "docs/operations/offline-deployment-steps.md",
+        "docs/operations/ascend-1.2.md",
+        "deploy/offline/standalone/site-ascend.example.json",
         "deploy/offline/standalone/configure-site.sh",
         "deploy/offline/standalone/check-site.sh",
         "deploy/offline/standalone/site-tools.sh",
@@ -238,6 +240,12 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         ":(glob)services/api/migrations/16[01]_socai2_*.sql",
         "deploy/aisoc21/streaming-candidate-20261115-01/database-access.sql",
         "deploy/aisoc21/litellm.config.yaml",
+        "deploy/aisoc21/flow-membership.json",
+        "deploy/aisoc21/flow_membership.py",
+        "deploy/aisoc21/flow_query_policy.py",
+        "deploy/aisoc21/flow_history.py",
+        "deploy/local-investigation/investigation-policy.toml",
+        "deploy/local-investigation/asset-local-policy.json",
         "deploy/aisoc21/compose.embedding.yml",
         "deploy/aisoc21/lake-storage-3b/storage.example.json",
         "deploy/aisoc21/lake-query-3f/query.example.json",
@@ -274,6 +282,10 @@ def add_installation(stage, repository, revision, platform, http_image, workspac
         files.extractall(dest / "source", filter="data")
     (dest / "source/docs/operations/offline-deployment-steps.md").replace(
         dest / "README.md"
+    )
+    (dest / "source/docs/operations/ascend-1.2.md").replace(dest / "ascend-1.2.md")
+    (dest / "source/deploy/offline/standalone/site-ascend.example.json").replace(
+        dest / "site-ascend.example.json"
     )
     for name in (
         "configure-site.sh", "check-site.sh", "site-tools.sh",

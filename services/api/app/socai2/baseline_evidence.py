@@ -99,7 +99,7 @@ class BaselineEvidence:
             now, step = await store.now(), uuid4()
             value = {"schema_version": SCHEMA, "type": "materials", "run_id": str(run_id),
                 "scope": context.scope.model_dump(mode="json"), "members": members,
-                "catalog": tools.catalog(context, tenant_id), "captured_at": now.isoformat()}
+                "catalog": tools.catalog(context, tenant_id, optional_lake=True), "captured_at": now.isoformat()}
             await store.db.execute(insert(S).values(id=step, tenant_id=tenant_id, run_id=run_id,
                 seq=await self.seq(store, run_id), kind="stage", stage_code="C4.materials",
                 state="running", name="frozen_material_semantics", implementation_version=SCHEMA, started_at=now))

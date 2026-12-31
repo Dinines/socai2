@@ -13,6 +13,22 @@ def request(model, **fields):
     return model(operation_key=uuid4(), expected_row_version=1, **fields)
 
 
+def test_risk_policy_records_fixed_rules_and_rejects_unused_options():
+    from app.socai2.risk_rules import policy_snapshot
+    from app.socai2.risk_runtime import validate_policy
+
+    policy = dict(enabled=True, version="v1", require_impact=True, ttl_seconds=300,
+                  high_impact=["high"], high_intel=[], max_attempts=1, retry_seconds=10, poll_seconds=1)
+    validate_policy(policy)
+    snapshot = policy_snapshot(policy)
+    assert snapshot["sequence_seconds"] == 300
+    assert snapshot["rules"]["judgment_precedence"] == ["feedback", "triage"]
+    assert snapshot["rules"]["confirmed_sequence"]["same"] == "device.uid"
+    assert "rules" not in policy
+    with pytest.raises(ValueError, match="invalid risk policy"):
+        validate_policy(dict(policy, unsupported_rules=[]))
+
+
 @pytest.mark.parametrize("model", [CaseManagementUpdate, IncidentManagementUpdate])
 @pytest.mark.parametrize("fields", [
     {"priority_value": None, "priority_reason": "reviewed"},
@@ -68,7 +84,11 @@ def test_alert_contracts_keep_fields_outside_approved_management_changes():
     root = Path(__file__).resolve().parents[3]
     before = json.loads((root / "docs/operations/evidence/subject-risk-s1-20261120-01/candidate-openapi.json").read_text())
     after = app.openapi()
-    assert set(before["paths"]) | {"/api/v1/socai2/people"} == set(after["paths"])
+    # The original snapshot covers the alert fields. Later releases added
+    # other routes. Verify the entire current path set and keep every old path.
+    current = json.loads((root / "docs/design/socai2-independent-api-v2.openapi.json").read_text())
+    assert set(before["paths"]) | {"/api/v1/socai2/people"} <= set(after["paths"])
+    assert set(current["paths"]) == set(after["paths"])
     old_schemas, schemas = (doc["components"]["schemas"] for doc in (before, after))
     assert old_schemas["AlertFacts"] == schemas["AlertFacts"]
     # The single-alert fields are now inlined; the batch references its own DTO.

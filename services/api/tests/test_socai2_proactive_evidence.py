@@ -14,7 +14,7 @@ from app.socai2.baseline_store import StoreError, digest
 from app.socai2.case_preparation_contracts import ProactiveObject
 from app.socai2.investigation_plan import prepare_next
 from app.socai2.model_errors import INPUT_CONTRACT_REJECTED
-from app.socai2.proactive_evidence import match, model_observations
+from app.socai2.proactive_evidence import _observation, match, model_observations
 from sqlalchemy import text
 from test_socai2_activity_flow_pg import PG_PROFILE
 from test_socai2_proactive_http_pg import (
@@ -49,6 +49,22 @@ def test_model_observations_keep_roles_and_check_content():
         with pytest.raises(StoreError) as exc:
             model_observations({"A1": {**source["A1"], "action": unsafe}})
         assert exc.value.code == INPUT_CONTRACT_REJECTED
+
+
+def test_process_observation_preserves_business_fields_without_forwarding_the_envelope():
+    row = _observation({
+        "activity_id": 0, "class_uid": 1007, "status": False,
+        "process": {"cmd_line": "inventory --list", "pid": 0, "hashes": [{"value": "abc"}]},
+        "actor": {"process": {"name": "launcher"}}, "extra": {"raw": "private"},
+    }, [], "2026-01-01T00:00:00Z")
+    view = model_observations({"L1": row})["L1"]
+    assert view["process.cmd_line"] == "inventory --list" and view["process.pid"] == 0
+    assert view["actor.process.name"] == "launcher" and view["process.hashes[0].value"] == "abc"
+    assert view["status"] is False and "extra" not in view
+    assert view["source_activity_label"] == {"code": 0, "event_class": 1007}
+    with pytest.raises(StoreError) as exc:
+        model_observations({"L1": {"process.cmd_line": "password='abcdefghijklmnop'"}})
+    assert exc.value.code == INPUT_CONTRACT_REJECTED
 
 
 def test_typed_observations():

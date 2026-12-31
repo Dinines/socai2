@@ -126,17 +126,19 @@ python -m app.socai2.analysis_dispatch_runtime --profile <容器内绝对JSON路
 
 ## 3. 调查 TOML：模型次数、工具次数、Token 与期限
 
+1.2 已按下方完整公开模板复核本节三层额度。21 现场值与完整模板有差异，尤其是案件模型调用次数，见[生效参数](../../deploy/aisoc21/release-1.2.md#queue)。
+
 依据：[runtime_policy.py](../../services/api/app/socai2/runtime_policy.py)、当前完整公开模板 [investigation-policy-case-v1.toml](../../deploy/local-investigation/investigation-policy-case-v1.toml)。`version` 为非空字符串且长度 ≤ 100，模板 `socai2.investigation-policy.v1.2`；以下未单列“可选”的键均必填、无源码缺省。三个 Stage 对象必须恰含下列五项。
 
 | Stage 字段 | 类型／单位／约束 | A：`alert_basic` | I：`incident_diagnosis` | Case：`case` |
 | --- | --- | --- | --- | --- |
-| `max_model_calls` | int ≥ 0，生成尝试数／Run | `2` | `2` | `6` |
-| `max_tool_calls` | int ≥ 0，工具调用数／Run | `3` | `0` | `4` |
+| `max_model_calls` | int ≥ 0，生成尝试数／Run | `2` | `8` | `6` |
+| `max_tool_calls` | int ≥ 0，工具调用数／Run | `4` | `1` | `6` |
 | `max_total_tokens` | int ≥ 0，整个 Run 输入与输出累计预算 | `131072` | `131072` | `393216` |
-| `max_rows_per_query` | int ≥ 0，单工具查询行数上限 | `200` | `0` | `200` |
+| `max_rows_per_query` | int ≥ 0，单工具查询行数上限 | `200` | `1` | `200` |
 | `deadline_seconds` | int > 0，Run 期限／秒 | `300` | `300` | `1500` |
 
-这是五个字段在三个 Stage 中的模板赋值，不是进程全局计数。Case 的 C3、补答／纠正、Deep 和 C6 共用 Case 的 `6` 次额度；不会每个阶段再各得 6 次。I 的工具额度为 0，但仍可接收已冻结的上游业务结果；0 不等于没有输入。
+每次运行共享本层预算。完整模板内案件初判、补答、深查及综合研判共用 6 次模型额度。事件可用 1 次工具调用。是否已执行、是否有结果，以当轮步骤回执为准。
 
 | 顶层字段 | 类型／约束 | 模板值 | 用途 |
 | --- | --- | --- | --- |

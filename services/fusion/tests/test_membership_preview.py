@@ -491,7 +491,20 @@ def platform_rules(tenant):
 def platform_policy(raw):
     contract = policy(raw).sources[0].model_dump()
     contract["trusted_fields"] = ["event_time", "raw_event.trigger_event_id"]
+    contract["extractor"] = "platform_detection"
     return policy(raw, sources=[contract])
+
+
+def test_source_rule_selection_and_extractor_validation():
+    first, _, _ = platform_rules(uuid4())
+    contract = platform_policy(first).sources[0].model_dump()
+    with pytest.raises(ValidationError, match="trigger_requires_platform_detection_contract"):
+        policy(first, sources=[dict(contract, extractor="ocsf")])
+    ocsf = policy(first, "device.uid", "process.uid").sources[0].model_dump()
+    selected = policy(first, sources=[dict(ocsf, enabled_rules=["process"])])
+    assert list(selected.sources[0].rules) == ["process"]
+    with pytest.raises(ValidationError, match="membership_rule_requires_trusted_fields"):
+        policy(first, sources=[dict(ocsf, enabled_rules=["group"])])
 
 
 def test_platform_trigger_requires_verified_envelope_contract_and_clock():
@@ -501,6 +514,7 @@ def test_platform_trigger_requires_verified_envelope_contract_and_clock():
     pair = snapshot(second, candidate(first), received=second.event_time)
     report = decide_membership(pair, site)
     assert report["action"] == "join"
+    assert report["parameters"]["rules"] == {"platform_trigger": ["trigger_event_id"]}
     member = report["candidates"][0]["members"][0]
     assert member["matches"] == ["platform_trigger"]
     check = member["checks"]["platform_trigger"]

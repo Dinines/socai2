@@ -1,4 +1,5 @@
 """Read the actual task, stage receipts and saved result through an independent connection."""
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -8,6 +9,7 @@ from app.socai2 import baseline_enrichment_sources
 from app.socai2.analysis_dispatcher import AnalysisDispatcher
 from app.socai2.case_contracts import CaseCreate
 from app.socai2.model_errors import ModelCallError
+from app.socai2.response_advice_tasks import ResponseAdviceService
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from investigation_http.adapters.analysis_tasks import AnalysisTaskBackend
@@ -62,6 +64,7 @@ async def failure(f, tid, mode, tmp_path):
     gateway = Gateway(f, task)
     errors = {
         "unavailable": ConnectionRefusedError("private-provider-detail"),
+        "retry": ModelCallError({"exception_type": "ConnectTimeout"}),
         "timeout": TimeoutError("private-provider-detail"),
         "malformed": ModelCallError({
             "http_status": 200, "failure_phase": "response_envelope",
@@ -82,6 +85,23 @@ async def failure(f, tid, mode, tmp_path):
     gateway.complete.assert_awaited()
 
 
+@pytest.mark.parametrize("kind", ["alert", "incident"])
+async def test_scheduled_retry_keeps_failed_run_but_waits_to_suggest_review(flow, kind, tmp_path):
+    f = flow
+    sid, tid = await subject(f, kind)
+    await failure(f, tid, "retry", tmp_path)
+    state = await f.repo.task(tid)
+    assert state["state"] == "waiting" and state["reason_code"] == "retry_scheduled"
+    advice = await ResponseAdviceService(f.read.sessions).read(f.tenant, kind, sid)
+    assert advice.review_hint is None
+    async with client(f) as api:
+        url = path(kind, sid)
+        current = (await api.get(url)).raise_for_status().json()
+        assert current["task_state"] == "waiting" and current["status"] == "queued"
+        past = (await api.get(url, params={"run_id": current["run_id"]})).raise_for_status().json()
+        assert past["status"] == "failed"
+
+
 @pytest.mark.parametrize("kind", ["alert", "incident", "case"])
 @pytest.mark.parametrize("mode, expected", [
     ("unavailable", "failed"), ("timeout", "unknown"),
@@ -89,6 +109,9 @@ async def failure(f, tid, mode, tmp_path):
 ])
 async def test_gateway_failure(flow, kind, mode, expected, tmp_path):
     f = flow
+    if mode == "unavailable":
+        # Exercise terminal unavailability here. The scheduled retry is tested separately.
+        f.tasks.policy = replace(f.tasks.policy, retry_limit=0)
     sid, tid = await subject(f, kind)
     await failure(f, tid, mode, tmp_path)
     before = await f.tasks.read_task(f.tenant, kind, sid, tid)
@@ -110,6 +133,12 @@ async def test_gateway_failure(flow, kind, mode, expected, tmp_path):
             assert "失败" not in status["explanation"] and "重试" not in status["next_step"]
         if mode == "unavailable":
             assert "不可用" in status["explanation"]
+        if kind in ("alert", "incident"):
+            advice = await ResponseAdviceService(f.read.sessions).read(f.tenant, kind, sid)
+            assert advice.source_state == "missing" and advice.state == "not_generated"
+            assert advice.task_id is None and advice.advice is None
+            assert advice.review_hint and status["next_step"] in advice.review_hint
+            assert "待复核" in advice.review_hint
     after = await f.tasks.read_task(f.tenant, kind, sid, tid)
     assert before["attempts"] == after["attempts"] and before["results"] == after["results"]
 

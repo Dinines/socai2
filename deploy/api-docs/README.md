@@ -1,5 +1,7 @@
 # Swagger 与机器可读合同
 
+1.2 沿用现行 [OpenAPI 与调用顺序](../../docs/integration/README.md)。已处理的状态说明和未生成建议的 `review_hint` 见[复核合同](../../docs/integration/response-advice.md)，以当前服务导出文件核对路径和 Schema。
+
 ## 选择调用哪个 API
 
 从[接口目录](../../docs/integration/README.md)选择适合调用方的 OpenAPI。

@@ -1,6 +1,6 @@
 # socai2 单机服务配置参考
 
-现场部署、验证及清理请使用[离线部署指南](../../../docs/operations/offline-deployment-steps.md)。以下保留各服务的配置合同及既有升级命令的技术说明。本页使用单个 `-f` 的示例适用于部署记录仅列一个 Compose 文件的站点。启用 Kafka 宿主监听时，启动、诊断、升级和清理均使用[部署指南第 2 节](../../../docs/operations/offline-deployment-steps.md#2-导入介质并生成整套配置)的 `select_compose`、`dc` 及文件顺序核对命令。
+1.2 昇腾环境请查[预设参数](../../../docs/operations/ascend-1.2.md#presets)和[分步测试](../../../docs/operations/ascend-1.2.md#checks)。其他部署、验证及清理请使用[离线部署指南](../../../docs/operations/offline-deployment-steps.md)。以下保留各服务的配置合同及既有升级命令的技术说明。本页使用单个 `-f` 的示例适用于部署记录仅列一个 Compose 文件的站点。启用 Kafka 宿主监听时，启动、诊断、升级和清理均使用[部署指南第 2 节](../../../docs/operations/offline-deployment-steps.md#2-导入介质并生成整套配置)的 `select_compose`、`dc` 及文件顺序核对命令。
 
 ### 必须配置的项目
 
@@ -9,7 +9,7 @@
 | 填写顺序 | 必填、可沿用或按需配置 | 在哪一步检验，什么结果算通过 |
 | --- | --- | --- |
 | 1. 站点身份与网络 | 核对 `project`、`bind_address`、宿主端口、`tenant_id`、`actor_id`、`source_namespace` 和 `dispatch_namespace`。新库可生成 UUID，原站点沿用其身份。 | 生成后用 `dc config --quiet` 验 Compose。核 `compose.env` 的项目和端口、`config/context.json` 与 `config/dispatcher.json` 的租户。 |
-| 2. PostgreSQL → HTTP、dispatcher、Fusion、UEBA | `connections.postgres` 填主机、端口、连接方式，`database` 和 `ueba_database` 指定库，`roles` 指定用户，密码在 `credentials.database_roles`。内置可沿用 `postgres:5432`。新装留空的密码首次生成，已有站点复用原密码。 | 先用 `pg_isready` 查服务。使用已就绪的读、写和 UEBA 账号各查 `SELECT current_database(), current_user`，核库名和身份。新库在第 4 步后验应用账号。 |
+| 2. PostgreSQL → HTTP、dispatcher、Fusion、UEBA | `connections.postgres` 填主机、端口、连接方式，`database` 和 `ueba_database` 指定库，`roles` 指定用户，密码在 `credentials.database_roles`。内置可沿用 `postgres:5432`。新装必须填写 `credentials.database_roles.owner`。生成器用同一口令初始化五个 PG 角色，已有站点复用原密码。 | 先用 `pg_isready` 查服务。使用已就绪的读、写和 UEBA 账号各查 `SELECT current_database(), current_user`，核库名和身份。新库在第 4 步后验应用账号。 |
 | 2. Redis → Fusion、dispatcher | `connections.redis` 填 scheme、主机、端口、ACL 用户（如有）和各自的逻辑库，密码在 `credentials.redis_password`。内置可沿用 `redis:6379`、Fusion 库 2 和 dispatcher 库 3。 | 带各自的连接参数在两个逻辑库分别执行 `PING`，均需返回 `PONG`。 |
 | 2. ClickHouse → Fusion 写湖、调查侧查询 | `connections.clickhouse` 填 Native 主机和端口，另填 `lake_database`、湖读写角色及 `credentials.database_roles` 中的对应密码。内置可沿用 `clickhouse:9000`。 | 管理连接先查 `SELECT 1`。应用账号就绪后，分别用 `clickhouse-access/lake_reader.env` 和 `lake_writer.env` 查 `SELECT currentDatabase(), currentUser()`，两次均要匹配。 |
 | 3. ZooKeeper → Kafka → Fusion、UEBA | 内置 broker 使用 `zookeeper:2181`。`connections.kafka.transport` 填消费者可达的 broker 及协议，`topics` 填四个实际 Topic，`groups.fusion` 和 `groups.ueba` 分别指定消费组。开启认证时填 `credentials.kafka`。 | 内置先核 ZooKeeper，再读 broker 元数据。外部 Kafka 从 broker 开始探测。新装在初始化后 `--describe` 四个 Topic。已有站点在启动消费者前再核原组的各分区位点。 |
@@ -155,7 +155,7 @@ dc config --quiet && dc config --services
 
 ### ClickHouse 密码保存和模块接入
 
-新站点未提供密码时，为管理员、读账号、写账号各生成一个独立密码，格式为固定的 `Ch` 加 32 个随机字节的完整 Base64url 编码（43 个字符）。账号名在 `$SITE/site.json` 的 `roles` 中，密码在 `credentials.database_roles` 中；`db-credentials.json` 为派生文件，不再手工维护。首次生成后沿用原值，主配置和派生文件随站点一起私密备份。
+内置新站点未提供密码时，生成一个以 `Ch` 开头的随机密码，供湖管理员、读账号和写账号初始化使用。复用现有服务时核实账号与已有凭据。账号名在 `$SITE/site.json` 的 `roles` 中，密码在 `credentials.database_roles` 中；`db-credentials.json` 为派生文件，不再手工维护。首次生成后沿用原值，主配置和派生文件随站点一起私密备份。
 
 | 用途 | 模块使用的站点文件 |
 | --- | --- |

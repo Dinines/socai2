@@ -6,10 +6,10 @@ from flow_query_policy import upgrade
 REFERENCE = (Path(__file__).resolve().parents[1] / "local-investigation" / "investigation-policy.toml").read_text()
 
 
-def policy(alert, incident, rows):
+def policy(alert, incident, rows, case=6):
     return f"""# keep site overrides
 [case]
-max_tool_calls = 5
+max_tool_calls = {case}
 [alert_basic] # site
     max_tool_calls={alert} # query budget
 max_rows_per_query = 87
@@ -24,7 +24,7 @@ endpoint = "https://model.invalid/#site"
 
 
 def test_release_floors_preserve_site_overrides_and_formatting():
-    result = upgrade(policy(3, 0, 0), REFERENCE)
+    result = upgrade(policy(3, 0, 0, case=4), REFERENCE)
     assert result == policy(4, 1, 1)
     assert upgrade(result, REFERENCE) == result
 
@@ -32,6 +32,7 @@ def test_release_floors_preserve_site_overrides_and_formatting():
 def test_independent_increases_respect_higher_limits_and_custom_reference():
     assert upgrade(policy(9, 0, 7), policy(6, 3, 2)) == policy(9, 3, 7)
     assert upgrade(policy(9, 8, 7), REFERENCE) == policy(9, 8, 7)
+    assert upgrade(policy(9, 8, 7, case=9), REFERENCE) == policy(9, 8, 7, case=9)
 
 
 @pytest.mark.parametrize("bad", ["", "false", "-1", "1.5"])

@@ -13,9 +13,13 @@ def enabled(source):
 
 
 def lake_database():
-    name = os.getenv("SOCAI2_LAKE_DATABASE", "aisoc")
+    name = os.getenv("SOCAI2_LAKE_DATABASE")
+    if not name:
+        raise SourceUnavailable("lake_query_profile_required")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", name):
         raise ValueError("invalid_socai2_lake_database")
+    if os.getenv("CLICKHOUSE_DATABASE") and os.environ["CLICKHOUSE_DATABASE"] != name:
+        raise SourceUnavailable("frozen_lake_database_changed")
     return name
 
 

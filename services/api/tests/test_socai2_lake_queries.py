@@ -220,6 +220,7 @@ def test_c4_v2_frozen_roles_and_v1_compatibility(profile, monkeypatch, hostname)
     assert len(ranked_bindings(catalog, {})) == len(catalog["bindings"])
     monkeypatch.setattr(settings, "SOCAI2_LAKE_QUERY_PROFILE_FILE", str(PROFILE))
     monkeypatch.setattr(settings, "CLICKHOUSE_DATABASE", profile.database)
+    monkeypatch.delenv("SOCAI2_LAKE_DATABASE", raising=False)
     assert tools.catalog(context, TENANT) == catalog
     binding = next(b for b in bindings if b["selector"]["role"] == "device" and b["tool_name"] == "network_connections")
     args = {"contract_version": v2.VERSION, "tool_name": binding["tool_name"], "scope": binding["scope"],
@@ -231,6 +232,13 @@ def test_c4_v2_frozen_roles_and_v1_compatibility(profile, monkeypatch, hostname)
     with pytest.raises(LakeReadError, match="frozen_lake_query_profile_changed"):
         tools.query_sql(args)
     monkeypatch.setattr(settings, "SOCAI2_LAKE_QUERY_PROFILE_FILE", "")
+    with pytest.raises(LakeReadError, match="lake_query_profile_required") as missing:
+        tools.catalog(context, TENANT)
+    assert missing.value.status == 503
+    unavailable = tools.catalog(context, TENANT, optional_lake=True)
+    assert not unavailable["bindings"] and unavailable["omissions"] == [{"reason": "lake_query_profile_required"}]
+    monkeypatch.setenv("SOCAI2_LAKE_DATABASE", profile.database)
+    monkeypatch.setenv("CLICKHOUSE_DATABASE", profile.database)
     old = tools.catalog(context, TENANT)
     assert len(old["bindings"]) == 3 and all(b["contract_version"] == tools.VERSION for b in old["bindings"].values())
     assert old["omissions"] == [] and all(b["hostname"] == hostname for b in old["bindings"].values())

@@ -120,6 +120,55 @@ async def _steps(store, run_id):
     return (await store.db.execute(query)).mappings().all()
 
 
+async def _member_scope_rejected(store, run):
+    """Check the signed stage receipt, never the provider's response text."""
+    if not run or run["stop_reason"] != "stage_core_conclusion_unavailable":
+        return False
+    artifact = m.Artifacts.__table__
+    rejected = select(artifact.c.id).where(*store.where(
+        artifact, artifact.c.run_id == run["id"], artifact.c.kind == "source_snapshot",
+        artifact.c.schema_version == DELIVERY_VERSION, artifact.c.material_state == "complete",
+        artifact.c.content_json["type"].astext == "stage_delivery",
+        artifact.c.content_json["invalid_units"].contains([{"reason_code": "source_scope_mismatch"}]),
+    )).exists()
+    return await store.db.scalar(select(rejected))
+
+
+_REVIEW = {
+    "alert": "按原始告警核实时间、对象和活动是否获授权，核实前保留待复核。",
+    "incident": "逐条核对成员告警、时间线和各自的证据，未证实的关联保留待复核。",
+}
+
+
+async def _review_action(store, kind, run, status, explanation, next_step):
+    if kind not in _REVIEW or status not in {"unknown", "failed", "no_judgment", "partial"}:
+        return explanation, next_step
+    if kind == "incident" and await _member_scope_rejected(store, run):
+        explanation = "事件诊断已收到答复，部分引用超出对应成员的证据范围，未形成有效的全事件判断。"
+    if status == "unknown":
+        return explanation, "先核实本轮执行回执，结果未确认前不要重复派发。" + _REVIEW[kind]
+    return explanation, _REVIEW[kind]
+
+
+async def missing_source_review(store, kind, subject_id):
+    """A missing pointer alone doesn't tell us whether a new task has even started."""
+    task, attempt, run = await _execution(store, kind, subject_id, None)
+    if task and task["state"] in {"accepted", "waiting", "running"}:
+        return None
+    if (attempt and attempt["local_state"] == "running") or (
+        run and run["state"] not in {"unknown", "failed"}
+    ):
+        return None
+    if not run and (not task or task["state"] != "failed"):
+        return None
+    steps = await _steps(store, run["id"]) if run else []
+    status, _, why, _, action = _describe(_KINDS[kind][2], task, attempt, run, steps, None, False)
+    if status not in {"unknown", "failed", "no_judgment", "partial"}:
+        return None
+    why, action = await _review_action(store, kind, run, status, why, action)
+    return why + action
+
+
 _STAGES = {
     "A": "告警分诊", "I": "事件诊断", "C1": "调查取材", "C2": "背景查询",
     "C3": "调查初判", "C3.reanalysis": "补证复核", "C4": "调查取证",
@@ -267,6 +316,13 @@ async def read_status(store, kind, subject_id, *, run_id=None):
     result_id = result["id"] if result else None
     status, stage, explanation, missing, next_step = _describe(
         _KINDS[kind][2], task, attempt, run, steps, verdict, bool(result))
+    if (run_id is None and kind in _REVIEW and task and task["state"] == "waiting"
+            and task["reason_code"] == "retry_scheduled"):
+        status, stage = "queued", _KINDS[kind][2]
+        explanation = f"{stage}上次尝试失败，已安排自动重试。"
+        missing, next_step = ["重试结果"], "等待自动重试，稍后查看任务进度。"
+    if not result:
+        explanation, next_step = await _review_action(store, kind, run, status, explanation, next_step)
     evidence = _evidence(steps)
     explanation += _queries(steps, missing)
     if evidence and not result:

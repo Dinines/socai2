@@ -1,8 +1,10 @@
 # socai2 离线部署指南
 
+**1.2 昇腾应用站点**　参照[历史记录、预设参数和验收步骤](ascend-1.2.md)。安装介质中的 `site-ascend.example.json` 用于确认上游服务窗口为 262144 的新站。旧站先备份，保留任务和位点，跳过空库初始化。
+
 适用于 Linux x86-64 的全新站点。本文以基础服务全部自建为例，现场需要 Docker Engine、Docker Compose v2、Bash 和 `curl`。Python 由随附镜像提供。在同一 Bash 会话按顺序执行，每步成功再继续，并保存命令、非敏感参数、时间和退出码。
 
-全新站点安装和接口读回已实测。Case 调查需单独验收。本交付版本的事件诊断曾因模型输出截断未形成结论，该次没有进入 Case。
+早期介质做过全新安装及接口读回。1.2 的新装、升级、实际模型生成和案件交付分别验收，历史批次不替代本次现场验证。
 
 ## 1. 准备离线介质
 
@@ -64,9 +66,9 @@ docker run --rm --pull never --network none "$PY_IMAGE" python --version
 
 | 配置组 | 新站怎么填 | 如何验证 |
 | --- | --- | --- |
-| 站点和单租户 | `project` 唯一。默认租户短码 `tenant_slug=tjga01`。空站 `tenant_id=null` 时生成 UUID；对接已有平台须填平台原 UUID。`source_namespace` 和 `dispatch_namespace` 取本站值。 | 消息和平台都使用保存后的租户 UUID。安装后在 PG 核对 UUID 与短码。 |
+| 站点和单租户 | `project` 唯一。空站 `tenant_id=null` 时生成 UUID；对接已有平台须填平台原 UUID。`source_namespace` 和 `dispatch_namespace` 取本站值。 | 消息和平台都使用保存后的租户 UUID。安装后在 PG 核对租户 UUID。 |
 | 发布地址 | `bind_address` 默认回环，`http_port` 默认 18024，`workbench_port` 默认 4177。平台在另一网络时选择平台可达的宿主监听 IP。 | 宿主运行 `ss -ltn`，从调用方网络测试已发布地址。 |
-| PostgreSQL | `connections.postgres.mode=bundled`；内部 `postgres:5432`，库名见 `database`、`ueba_database`。必填 `credentials.database_roles.owner`，新建站点现有五个 PG 角色共用这一个密码，默认用户名见 `roles`。新装 `sslmode=disable`。需要跨网络访问时，在本组设 `public_listener={"bind_address":"<宿主实际IP>","port":15432}`，15432 是示例。 | 第 4 节按应用身份登录。后端连宿主发布地址。 |
+| PostgreSQL | `connections.postgres.mode=bundled`；内部 `postgres:5432`，库名见 `database`、`ueba_database`。必填 `credentials.database_roles.owner`，新建站点现有五个 PG 角色共用这一个密码，默认用户名见 `roles`。新装 `sslmode=disable`。本版安装器默认仅在内部网络提供 PostgreSQL，不读取 PG 的 `public_listener`。 | 第 4 节按应用身份登录。跨网使用另行核实的可达地址。 |
 | Redis / ClickHouse | `connections.redis.mode` 与 `connections.clickhouse.mode` 默认 `bundled`。Redis 内部 `redis:6379`，Fusion 库 2、dispatcher 库 3，各用同一密码。ClickHouse 内部 `clickhouse:9000`（Native）、库 `lake_database`。自建时 `credentials.redis_password` 和 `credentials.database_roles.lake_admin` 可填写，留 `null` 时各生成一次。 | Redis 两个客户端分别 PING；ClickHouse 用读写账号分别核身份与库。 |
 | Kafka / ZooKeeper | 自建选 `connections.kafka.mode=bundled`，内部 `kafka:9092`，新站采用 PLAINTEXT。必填 `public_listener.advertised_host` 为发布方可达的宿主 IP 或 DNS；`port` 默认 9092，监听可用 `bind_address=0.0.0.0`。四个 Topic 名及两个消费组在 `topics` 和 `groups`。ZooKeeper 随自建 Kafka 启动。 | 从另一网络读 broker 通告和 Topic 元数据。 |
 | 生成模型 | 先填 `model.api_base`（上游 vLLM 的 `/v1`）、`served_model`（真实模型名）、`tokenizer_url`（同模型 `/tokenize`）、`context_tokens`（实际窗口）。无鉴权内网 vLLM 的 `credentials.upstream_api_key` 留 `null`。再选内置 LiteLLM，调查填写 `connections.llm_gateway.OPENAI_MODEL` 中已登记的别名，默认 `aisoc-investigation`。 | 第 5 节核上游模型列表、别名和同模型计量，再验一条短生成。仅开放聊天接口时需由服务方补开同模型计量端点。 |
@@ -107,7 +109,7 @@ dc() (
   set -e
   . "$OPS/compose-selection.env"
   files=(-f "$DEP/compose.yaml")
-  if [[ -n "$SOCAI2_POSTGRES_COMPOSE_OVERRIDE" ]]; then files+=(-f "$SOCAI2_POSTGRES_COMPOSE_OVERRIDE"); fi
+  if [[ -n "${SOCAI2_POSTGRES_COMPOSE_OVERRIDE:-}" ]]; then files+=(-f "$SOCAI2_POSTGRES_COMPOSE_OVERRIDE"); fi
   if [[ -n "$SOCAI2_KAFKA_COMPOSE_OVERRIDE" ]]; then files+=(-f "$SOCAI2_KAFKA_COMPOSE_OVERRIDE"); fi
   docker compose -p "$PROJECT" --env-file "$SITE/compose.env" "${files[@]}" "$@"
 )
@@ -140,11 +142,11 @@ sh "$DEP/check-site.sh" --site "$SITE" --stage storage
 
 混合部署按 PG → ClickHouse → Kafka 的顺序，只为显式 `bundled` 的组件启动服务，Kafka 先启动 ZooKeeper。PG、ClickHouse、Kafka 三项含 `existing` 时，逐个执行 `sh "$DEP/initialize.sh" --site "$SITE" --component postgres`、`--component clickhouse` 或 `--component kafka` 中适用的一项并核对应的完成标记。若三项全部复用，直接按实际身份执行 `--stage storage`。Redis 按自身模式启动，只需就绪检查。混合组合须按交付版本在目标环境单独验收。
 
-**后端跨网络验证 PG**：先确认后端所在 Docker 网络能访问配置的宿主 IP，PG 可留在自己的 Compose 网络。以下在另一网络的临时客户端执行只读查询，按提示输入 PG 写账号的密码。将 `BACKEND_NET` 设为已有的独立网络名，`PG_HOST` 填后端实际可达的宿主地址。
+**可选的跨网络验证**　仅在已按部署要求提供专用访问地址和端口时执行。默认内置库跳过此项。介质中的 `compose.postgres-public.yaml` 是可选覆盖文件，默认流程和站点检查工具均不会自动选择它。先确认后端所在 Docker 网络能访问配置的宿主 IP，PG 可留在自己的 Compose 网络。以下在另一网络的临时客户端执行只读查询，按提示输入 PG 写账号的密码。将 `BACKEND_NET` 设为已有的独立网络名，`PG_HOST` 填后端实际可达的宿主地址。
 
 ```bash
 : "${BACKEND_NET:?后端所在网络}" "${PG_HOST:?后端可达的部署机地址}"
-PG_PORT=$(field connections postgres public_listener port)
+: "${PG_PORT:?指定已核实并允许访问的 PG 宿主端口}"
 PG_USER=$(field roles writer); PG_DB=$(field database)
 PG_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$(dc ps -q postgres)")
 docker run --rm -it --pull never --network "$BACKEND_NET" --entrypoint psql \
@@ -157,7 +159,7 @@ docker run --rm -it --pull never --network "$BACKEND_NET" --entrypoint psql \
 
 ## 5. 启动模型网关和应用
 
-内置网关先启动 LiteLLM，外部网关直接执行模型检查：
+内置网关先启动 LiteLLM。使用外部网关时跳过第一行。模型列表和分词检查通过后，再发一次最小生成请求。
 
 ```bash
 start_one litellm
@@ -240,7 +242,7 @@ dc ps --all
 | 已判定的 OCSF 告警 | Topic 取 `connections.kafka.topics["alerts.raw"]`。每条一个含 `schema_version="v1"` 的 RawAlert JSON 信封，`identity_version=source-v1`，包含本站租户 UUID、稳定的 `source_alert_id` UUID、`source`、`connector_type`、`title`，原始 OCSF finding 放入 `raw_event.ocsf_event`。 |
 | OCSF 原始行为 | Topic 取 `connections.kafka.topics["raw_events"]`。每条一个含 `schema_version="v1"` 的 JSON 信封，含本站租户 UUID、稳定的 `event_id`、`source`、`connector_type` 和顶层 `ocsf_event`。双侧落库的验收按同条消息分别查 Fusion 与 UEBA 的实际记录。 |
 | 调查接口和租户 | 给平台后端 `SOC_ORIGIN`、`tenant_id` UUID、`deployment/openapi.json`。SpiritHub 的平台后端设置 `SPIRITHUB_SOC_HTTP_BASE_URL`、`SPIRITHUB_SOC_TENANT_ID` 及既有用户映射，平台前端经其后端调用调查 HTTP。最终从平台以已绑定用户读一条获准告警。 |
-| PG 与工作台 | 填宿主地址、已发布端口、库、角色、SSL 模式与凭据交付方式；给运维人员工作台 Origin。资产表由平台维护，连接测试用只读查询。 |
+| PG 与工作台 | 跨网启用时填已核验地址、端口、库、角色、SSL 模式与凭据交付方式；给运维人员工作台 Origin。资产表由平台维护，连接测试用只读查询。 |
 
 <a id="7-按需接知识库图数据库和-spirithub"></a>
 
@@ -319,7 +321,7 @@ dc config --quiet
 dc ps --all
 . "$OPS/compose-selection.env"
 expected_sources="$DEP/compose.yaml"
-if [[ -n "$SOCAI2_POSTGRES_COMPOSE_OVERRIDE" ]]; then expected_sources+=",$SOCAI2_POSTGRES_COMPOSE_OVERRIDE"; fi
+if [[ -n "${SOCAI2_POSTGRES_COMPOSE_OVERRIDE:-}" ]]; then expected_sources+=",$SOCAI2_POSTGRES_COMPOSE_OVERRIDE"; fi
 if [[ -n "$SOCAI2_KAFKA_COMPOSE_OVERRIDE" ]]; then expected_sources+=",$SOCAI2_KAFKA_COMPOSE_OVERRIDE"; fi
 http_id=$(dc ps --all -q investigation-http)
 [[ -n "$http_id" && "$http_id" != *$'\n'* ]]

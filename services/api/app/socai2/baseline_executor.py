@@ -68,7 +68,7 @@ class BaselineExecutor(ModelSteps):
             await self.idle(store, run_id)
             context = await store.read_context(case_id, run_id)
             from .baseline_evidence_tools import catalog
-            capability_catalog = catalog(context, tenant_id)
+            capability_catalog = catalog(context, tenant_id, optional_lake=True)
             _, enabled_bindings, excluded = offered_bindings(capability_catalog,
                 Limits.model_validate(run["limits"]), await store.now(), [], self.lake)
             from .baseline_analysis import reserved_calls

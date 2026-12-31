@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 from ipaddress import ip_address
 from uuid import uuid4
 
@@ -35,8 +34,12 @@ _ALGORITHMS = {1: "md5", 2: "sha1", 3: "sha256", 4: "sha512", 8: "sha224", 9: "s
 
 _USERS = ("actor.user", "user", "src_endpoint.user", "dst_endpoint.user", "target_user")
 _FILES = ("file", *(p + ".file" for p in _PROCESSES))
+_FINGERPRINTS = ("hashes", "fingerprints")
+_HASH_OWNERS = frozenset((*_FILES, *_PROCESSES))
 _CONTEXT = (
-    "process.name",
+    *(f"{process}.{field}" for process in _PROCESSES
+      for field in ("name", "uid", "pid", "cmd_line")),
+    "activity_id",
     "activity.action",
     "activity_name",
     "action",
@@ -51,11 +54,17 @@ _MODEL_FIELDS = {
     "event_time", *_CONTEXT, "device.name",
     "src_endpoint.ip", "src_endpoint.port", "dst_endpoint.ip", "dst_endpoint.port",
     "connection_info.protocol_name",
-    *(p + ".uid" for p in _PROCESSES),
     *(p + ".path" for p in _FILES),
     *(f"{p}.{field}" for p in _USERS for field in ("domain", "name", "uid")),
 }
-_HASH_FIELD = re.compile(r"(.+)\.(?:hashes|fingerprints)\[[0-9]+\]\.value")
+
+
+def _fingerprint_path(key):
+    owner, _, leaf = key.removesuffix(".value").rpartition(".")
+    field, bracket, ordinal = leaf.partition("[")
+    return (key.endswith(".value") and owner in _HASH_OWNERS and field in _FINGERPRINTS
+            and bool(bracket) and ordinal.endswith("]") and ordinal[:-1].isascii()
+            and ordinal[:-1].isdecimal())
 
 
 def model_observations(observations):
@@ -69,9 +78,15 @@ def model_observations(observations):
                     {k: obj[k] for k in ("type", "role", "value") if k in obj}
                     for obj in value
                 ]
-            elif key in _MODEL_FIELDS or (
-                (match_field := _HASH_FIELD.fullmatch(key)) and match_field[1] in _FILES
-            ):
+            elif key == "activity_id":
+                # Activity codes are class-local source labels. Preserve their
+                # context without passing an OCSF envelope or making a claim.
+                if type(value) is int:
+                    label = {"code": value}
+                    if type(row.get("class_uid")) is int:
+                        label["event_class"] = row["class_uid"]
+                    facts["source_activity_label"] = label
+            elif key in _MODEL_FIELDS or _fingerprint_path(key):
                 facts[key] = value
         result[ref] = facts
     # Check individual strings before JSON escaping can obscure embedded logs.
@@ -93,7 +108,7 @@ def _fingerprints(file, path, obj):
         return []
     algorithm = obj.hash_algorithm.lower().replace("-", "")
     out = []
-    for key in ("hashes", "fingerprints"):
+    for key in _FINGERPRINTS:
         entries = file.get(key)
         if not isinstance(entries, list):
             continue
@@ -193,6 +208,17 @@ def _scope_paths(record, scope):
 
 def _observation(record, paths, occurred):
     view = {"event_time": occurred}
+    # Keep process fingerprints attached to their own observed process.
+    # A process hash is not an independent file match.
+    for process in _PROCESSES:
+        for field in _FINGERPRINTS:
+            entries = _get(record, f"{process}.{field}")
+            if not isinstance(entries, list):
+                continue
+            for index, entry in enumerate(entries):
+                value = entry.get("value") if isinstance(entry, dict) else None
+                if isinstance(value, str) and value.strip():
+                    view[f"{process}.{field}[{index}].value"] = value
     for key in dict.fromkeys(
         [
             *paths,

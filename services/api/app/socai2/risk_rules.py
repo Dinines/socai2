@@ -4,6 +4,34 @@ from datetime import datetime, timedelta
 
 from .baseline_store import digest
 
+IMPACT_LEVELS = ("critical", "high", "medium", "low", "info")
+JUDGMENT_ORDER = ("feedback", "triage")
+ALERT_ORDER = (
+    "explicit_exclusion", "judgement_required", "conflicting_impact",
+    "confirmed_high_impact", "confirmed_intel", "confirmed", "impact_required",
+)
+
+
+def policy_snapshot(policy):
+    """Preserve the actual evaluator as well as the operator's thresholds."""
+    return {
+        **policy,
+        "sequence_seconds": policy.get("sequence_seconds", policy["ttl_seconds"]),
+        "rules": {
+            "version": "socai2.risk-rules.v1",
+            "judgment_precedence": list(JUDGMENT_ORDER),
+            "impact_levels": list(IMPACT_LEVELS),
+            "alert_precedence": list(ALERT_ORDER),
+            "incident_precedence": [
+                "member_gap", "confirmed_sequence", "high_member", "confirmed", "explicit_exclusion"
+            ],
+            "confirmed_sequence": {
+                "members": "confirmed", "same": "device.uid", "different": "dst_endpoint.ip",
+                "elapsed": "0 < seconds <= sequence_seconds", "order": "adjacent_by_device_time",
+            },
+        },
+    }
+
 
 def grade_alert(basis, policy):
     factors = list(basis["tools"])
@@ -21,7 +49,7 @@ def grade_alert(basis, policy):
         )
     gaps = list(basis["gaps"])
     verdict = None
-    for role in ("feedback", "triage"):
+    for role in JUDGMENT_ORDER:
         item = basis[role]
         if not item:
             continue
@@ -64,7 +92,7 @@ def grade_alert(basis, policy):
         v["reason"] in policy.get("high_impact", []) for v in observations.values()
     )
     impact = any(
-        v["reason"] in ("critical", "high", "medium", "low", "info")
+        v["reason"] in IMPACT_LEVELS
         for v in observations.values()
     )
     intel = any(

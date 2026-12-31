@@ -44,6 +44,9 @@ def closed(mother):
 
 
 def test_unresolved_is_complete_without_removing_caveats(closed):
+    closed[3]["omissions"].extend([
+        {"reason": "history_catalog_only"}, {"reason": "same_prose_not_independent_evidence"},
+    ])
     initial, notes = make_publication(*closed)
     assert initial.delivery_state == "complete"
     assert any(q.state == "unresolved" for q in initial.questions)

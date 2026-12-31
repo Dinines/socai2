@@ -235,11 +235,16 @@ class ResponseAdviceService(BaselineService):
                 task = await _lookup(store, source)
             if task and task["source"] != source.model_dump(mode="json"):
                 raise StoreError("service_unavailable", 503)
+            hint = _review_hint(resolution, task)
+            if (resolution.state == "missing" and kind in ("alert", "incident")
+                    and run_id is None and result_id is None and assessment_id is None):
+                from .analysis_status import missing_source_review
+                hint = await missing_source_review(store, kind, subject_id)
             view = AdviceView(
                 subject_type=kind,
                 subject_id=subject_id,
                 source_state=resolution.state,
-                review_hint=_review_hint(resolution, task),
+                review_hint=hint,
                 source=source,
                 task_id=task["id"] if task else None,
                 state=task["state"] if task else "not_generated",

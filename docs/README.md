@@ -1,5 +1,7 @@
 # socai2 文档目录
 
+**1.2**　[功能清单](requirements/features-1.2.md) · [设计](design/README.md) · [接口](integration/README.md) · [昇腾部署](operations/ascend-1.2.md) · [21 联调实测](operations/evidence/release-v12-20261231-01/README.md)
+
 [平台后端交接](integration/backend-handoff-20261230/README.md) · [调查服务接入](../FRONTEND_BACKEND_HANDOFF.md) · [实际部署和未完项](../PROGRESS.md)
 
 | 想核对的内容 | 阅读入口 |

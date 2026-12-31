@@ -32,6 +32,9 @@ _PRESENTATION_ONLY = frozenset({
     "incident_no_business_limitations", "incident_program_markers_not_business_limits",
     "query_identity_kept_in_backend", "shared_exact_value", "c6_prior_context_dependency_only",
     "c6_reassesses_from_facts_and_findings",
+    # C3 filters catalog wrappers without business values and references exact
+    # repeats of prior prose at the original location. Both keep their ledger.
+    "history_catalog_only", "same_prose_not_independent_evidence",
 })
 _OPTIONAL_CONTEXT = {("case", "description_not_provided"), ("tasks", "no_current_completed_feedback")}
 

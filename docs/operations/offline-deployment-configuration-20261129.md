@@ -1,5 +1,7 @@
 # 调查服务离线部署配置参考
 
+**1.2 昇腾现场**　先看[实装问题、256K 窗口核对及升级顺序](ascend-1.2.md)。新站用[昇腾示例](../../deploy/offline/standalone/site-ascend.example.json)，已安装站点沿用现有配置做增量升级。
+
 现场安装、逐服务验证、清理和版本升级统一使用[离线部署指南](offline-deployment-steps.md)。本页保留配置字段、组件合同和来源索引。站点实际配置保存在 `$SITE/site.json`。
 
 全新内置 PostgreSQL 默认用账号密码连接，TLS 关闭。复用后端库时按实际地址、身份和 TLS 模式填写。目标机提供 Linux x86-64、Docker 和 Compose，Python 3.11.17 由离线镜像提供。

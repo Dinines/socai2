@@ -18,6 +18,9 @@ S = RunSteps.__table__
 # Translate only documented coverage flags. Execution messages may contain private
 # transport data and are never a source of evidence or diagnostic copy.
 _GAPS = {
+    "initial_members_not_analyzed": "调查初判中有告警未分析，需结合综合研判核对覆盖范围。",
+    "C3_delivery_incomplete": "初判答复存在未交付的内容。",
+    "C6_delivery_incomplete": "综合研判未交付全部内容。",
     "member_coverage_incomplete": "分析未覆盖本轮范围内的所有告警。",
     "member_material_incomplete": "部分告警的原始材料不完整。",
     "members_not_read": "部分告警材料尚未完整读取。",
@@ -32,6 +35,21 @@ _GAPS = {
     "unresolved_conflicts": "已有证据之间仍存在未解决的冲突。",
     "no_accepted_final_model_conclusion": "未取得通过校验的综合研判结论。",
     "invalid_final_claims_excluded_valid_analysis_retained": "最终结论未通过校验，仅保留可核对的分析。",
+}
+_BACKGROUND = {
+    "assets": "资产", "history": "历史记录", "knowledge": "知识库",
+    "threat_intel": "威胁情报", "ueba": "用户行为分析", "graph": "关系图谱",
+}
+_QUERY_GAPS = {
+    "source_not_connected": "未接入，本轮无查询结果。",
+    "tool_budget_reserved_for_evidence": "未查询，本轮剩余额度已预留给后续取证。",
+    "tool_budget_exhausted": "未查询，本轮查询额度已用完。",
+    "no_supported_frozen_objects": "没有可用于查询的调查对象。",
+}
+_INVALID = {
+    "c6_statement_needs_one_sentence": "单条陈述没有按一句一条提交，无法逐句核对依据。",
+    "c6_statement_needs_support": "陈述缺少直接支持它的原始观察，请核对该项的材料与引用。",
+    "delivery_source_coverage_missing": "引用的依据没有覆盖全部声明的告警。",
 }
 _MISSING = {
     "C1": "缺少完整的本轮调查范围或初始材料。",
@@ -66,6 +84,9 @@ def _issue(step):
     )
     if step["kind"] == "tool":
         missing = "没有取得本次查询的有效结果，不能按查无记录处理。"
+        source = _BACKGROUND.get(step.get("name")) if stage == "C2" else None
+        if source:
+            missing = source + _QUERY_GAPS.get(code, "查询未取得有效结果，不能按查无记录处理。")
     if state == "timeout" or code == "call_timeout":
         reason = "call_timeout"
     elif state == "skipped" or (step["error"] or {}).get("request_dispatched") is False:
@@ -119,7 +140,8 @@ def _delivery_gaps(detail, result):
                 parts = [piece.partition("[")[0] for piece in path.split(".")]
                 field = next((_UNITS[k] for k in reversed(parts) if k in _UNITS), None)
                 if field:
-                    gaps.append(f"{label} · {field}")
+                    detail_text = _INVALID.get(unit.get("reason_code")) if key == "invalid_units" else None
+                    gaps.append(f"{field}未通过校验，{detail_text}" if detail_text else f"{label} · {field}")
     if not result.conclusion:
         gaps.append("未保存可供核对的全案结论。")
     gaps.extend(result.case_impact.cannot_generalize)

@@ -31,6 +31,24 @@ def saved(content, schema=reports.final.SCHEMA):
     }
 
 
+def test_partial_reasons_keep_query_and_validation_gaps_separate():
+    skipped = attempt("C2", "skipped", kind="tool", error={"code": "source_not_connected"})
+    assert "用户行为分析未接入" in reports._issue({**skipped, "name": "ueba"})["missing_basis"]
+    skipped.update(name="history", error={"code": "tool_budget_reserved_for_evidence"})
+    assert "历史记录未查询" in reports._issue(skipped)["missing_basis"]
+    detail = {"limitations": ["initial_members_not_analyzed"], "stage_delivery": {"invalid_units": [
+        {"path": "$.analysis.questions[0]", "reason_code": "c6_statement_needs_one_sentence"},
+        {"path": "$.conclusion", "reason_code": "c6_statement_needs_support"},
+        {"path": "$.impact", "reason_code": "delivery_source_coverage_missing"},
+    ]}}
+    result = SimpleNamespace(conclusion=True, case_impact=SimpleNamespace(cannot_generalize=[]))
+    gaps = reports._delivery_gaps(detail, result)
+    assert any("未分析" in gap for gap in gaps)
+    assert any("逐句" in gap for gap in gaps)
+    assert any("全案结论" in gap and "原始观察" in gap for gap in gaps)
+    assert any("影响范围" in gap and "覆盖" in gap for gap in gaps)
+
+
 def setup_read(run, steps, *records):
     cursor = Mock()
     cursor.mappings.return_value.all.return_value = steps

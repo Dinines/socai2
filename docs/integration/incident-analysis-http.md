@@ -1,5 +1,7 @@
 # 事件诊断：本轮范围与实际覆盖查询
 
+**1.2 诊断读取**　若本轮签收报告判定引用超出成员范围，`analysis-status` 会说明未形成全事件判断的原因。已发布诊断只覆盖对应轮次。当前没有有效判断时可调用 [response-advice](response-advice.md) 查询复核提示，不能因为没有建议就推断风险已排除。
+
 事件详情以已发布诊断为准，历史尝试独立展示。`input_selection` 记录当轮选入成员，`analysis_coverage` 记录结论实际覆盖。案件使用时保留来源范围及本案交集。另见[更新](change-updates.openapi.json)及[联合研判](joint-runs.openapi.json)。
 
 [模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)

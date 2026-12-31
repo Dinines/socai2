@@ -1,0 +1,8 @@
+# Select only after compose.yaml for an explicitly bundled PostgreSQL listener.
+services:
+  postgres:
+    ports:
+      - target: 5432
+        published: "${POSTGRES_PUBLIC_PORT:?set the site's published PostgreSQL port}"
+        host_ip: "${POSTGRES_PUBLIC_BIND_ADDRESS:?set the site's PostgreSQL bind address}"
+        protocol: tcp

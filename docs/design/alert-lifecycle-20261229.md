@@ -1,5 +1,11 @@
 # 一条告警如何进入事件和案件
 
+**1.2 处理规则**　Fusion 按[已登记的来源合同](../../services/fusion/README.md)选择提取器。通过平台投递校验后才能按触发活动关联。OCSF 仅使用已信任的规则字段。新事件登记首诊，已有事件收到新成员时走变更检查。人工结论与模型尝试分别保存。
+
+风险评估读取已采用的判断与已验证的证据。人工反馈优先于分诊，已确认的同设备相邻活动按目的地址和生效时间窗核对序列。缺少成员依据时保留缺口。阈值与时间窗可配置，规则顺序与组合为版本化内置逻辑，随新评估保存快照。见[实现](../../services/api/app/socai2/risk_rules.py)和[接口](../integration/risk-levels.openapi.json)。
+
+分诊或诊断的主任务仍在等待重试时，当前进度显示排队，指定运行可查上次失败。没有可用判断且任务已停止时，建议接口可以提供程序核对步骤。案件初判和综合研判分别签收，缺少直接依据或引用越界的陈述不能成为全案结论。详见[报告与采用](../investigation/README.md)。
+
 [设计目录](README.md) · [调用路径](../integration/README.md) · [字段合同](socai2-independent-api-v2.openapi.json) · [更新与记忆](../investigation/knowledge-memory.md)
 
 ## 主流程

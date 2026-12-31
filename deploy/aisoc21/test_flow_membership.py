@@ -23,6 +23,7 @@ def test_bind_selected_lake_and_detection_domains():
     assert bind(updated, rules, route, lake, receive) == updated
     assert current["sources"] == []
     platform, ocsf = updated["sources"]
+    assert platform["extractor"] == "platform_detection" and ocsf["extractor"] == "ocsf"
     assert platform["connector_id"] == route["connector_id"]
     assert set(platform["trusted_fields"]) == {"event_time", "raw_event.trigger_event_id"}
     assert ocsf["lake_namespace"] == lake["source_namespace"]

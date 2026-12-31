@@ -1,5 +1,7 @@
 # socai2 · 安全调查服务
 
+**1.2**　[功能范围](docs/requirements/features-1.2.md) · [昇腾部署预设](docs/operations/ascend-1.2.md#presets) · [测试流程](docs/operations/ascend-1.2.md#checks) · [昇腾新装模板](deploy/offline/standalone/site-ascend.example.json) · [21 联调配置](deploy/aisoc21/release-1.2.md) · [21 验收记录](docs/operations/evidence/release-v12-20261231-01/README.md)
+
 socai2 负责告警入站后的归并、分诊、事件诊断和案件调查。平台负责页面、身份与租户上下文，以及业务接口转发。分析由后台任务执行，读取页面不会发起新调查。
 
 [设计与流程](docs/design/README.md) · [接口与调用顺序](docs/integration/README.md) · [当前进展](PROGRESS.md) · [运行与部署](deploy/README.md)

@@ -1,5 +1,7 @@
 # 分析任务列表与详情接口
 
+**1.2 当前状态与历史尝试**　告警或事件主任务等待重试时，不指定 `run_id` 的 `analysis-status` 返回 `status=queued`，`task_state=waiting`。同一响应的 `run_state` 可保留上一次失败。带该 `run_id` 查询保留失败原因。当前建议不提前提示人工复核。排队耗时与每次执行耗时见任务详情，未记录的值为空。
+
 任务列表及明细按主体限定。页面可先用[分析状态](analysis-status.openapi.json)判断是否需要刷新，再沿任务、尝试和[运行记录](run-records-http.md)定位结果。
 
 [模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)

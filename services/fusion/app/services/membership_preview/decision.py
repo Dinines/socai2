@@ -40,8 +40,7 @@ def _weak(left, right):
 def _compare(incoming: Observation, member: Observation, policy):
     left, right = incoming.values, member.values
     checks, matches, conflicts = {}, [], []
-    platform = TRIGGER in incoming.paths or TRIGGER in member.paths
-    rules = {"platform_trigger": (TRIGGER,)} if platform else RULES
+    rules = incoming.contract.rules if incoming.contract else RULES
     for name, keys in rules.items():
         missing = [k for k in keys if k not in left or k not in right]
         different = [k for k in keys if k in left and k in right and left[k] != right[k]]
@@ -252,6 +251,8 @@ def decide_membership(snapshot: Snapshot, policy: MembershipPolicy) -> dict:
     incoming = observe(alert, policy)
     if incoming.contract:
         result["parameters"].update(
+            extractor=incoming.contract.extractor,
+            rules={name: list(fields) for name, fields in incoming.contract.rules.items()},
             trusted_fields=sorted(incoming.contract.trusted_fields),
             timeless_group=incoming.contract.timeless_group,
         )

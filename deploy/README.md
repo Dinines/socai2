@@ -1,5 +1,7 @@
 # 全模块部署与配置入口
 
+**1.2 发布**　[昇腾应用站点部署](../docs/operations/ascend-1.2.md) · [站点模板](offline/standalone/site-ascend.example.json) · [离线通用步骤](../docs/operations/offline-deployment-steps.md) · [21 联调与回退](aisoc21/release-1.2.md)
+
 21 从[当前站点配置](aisoc21/flow-runtime.md)和[现行调查迁移](database/CURRENT.md)核对版本。对接时使用[独立 HTTP](http-service/README.md)和[三份 OpenAPI](api-docs/README.md)。当前状态与历史部署证据见[项目进展](../PROGRESS.md)。
 
 新环境从[调查服务离线部署指南](../docs/operations/offline-deployment-configuration-20261129.md)开始，按基础依赖、服务和平台接线填写配置。指南包含[一条命令打包镜像](../docs/operations/offline-deployment-configuration-20261129.md#构建机上一条命令出镜像包)及[分模块最小测试](../docs/operations/offline-deployment-configuration-20261129.md#5-每个模块怎么做最小测试)。21 的具体切换与恢复见[完整 main 部署手册](../docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)。
