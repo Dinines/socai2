@@ -1,8 +1,10 @@
 # socai2 1.2 部署、配置与回退
 
-适用于 SpiritHub 的 `server` 子模块及本次 21 联调站点。升级以 socai2 的 `v1.2.0` 和父项目记录的同一子模块提交为准。1.2 冻结现有功能，修复告警归并、调查取数、风险留痕和复核提示。数据库沿用调查 161、平台 0095。已在这两个版本的站点无需重建库、修改表、重置位点或重跑历史任务。
+适用于 SpiritHub 的 `server` 子模块及本次 21 联调站点。使用父项目记录的子模块提交。以 `v1.2.0` 为程序与配置基线，允许该标签之后的 Markdown 文档修订。1.2 冻结现有功能，修复告警归并、调查取数、风险留痕和复核提示。数据库沿用调查 161、平台 0095。已在这两个版本的站点无需重建库、修改表、重置位点或重跑历史任务。
 
 [21 实测记录](../../docs/operations/evidence/release-v12-20261231-01/README.md) · [归并与知识接线](flow-runtime.md) · [数据库安装与增量](../database/CURRENT.md) · [业务接口](../../docs/integration/README.md)
+
+昇腾旧站下一次按[清理旧版并全新安装](../../docs/operations/ascend-1.2.md#clean-install)执行。下文的增量升级及回退适用于 21。
 
 ## 1. 选择部署方式
 
@@ -17,7 +19,8 @@
 ```sh
 git submodule update --init -- server
 test "$(git rev-parse HEAD:server)" = "$(git -C server rev-parse HEAD)"
-test "$(git -C server rev-parse HEAD)" = "$(git -C server rev-parse 'v1.2.0^{commit}')"
+git -C server merge-base --is-ancestor 'v1.2.0^{commit}' HEAD
+git -C server diff --quiet 'v1.2.0^{commit}' HEAD -- . ':(exclude,glob)**/*.md'
 npm ci --prefix web
 npm run build --prefix web
 ```

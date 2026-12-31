@@ -1,6 +1,6 @@
 # socai2 离线部署指南
 
-**1.2 昇腾应用站点**　参照[历史记录、预设参数和验收步骤](ascend-1.2.md)。安装介质中的 `site-ascend.example.json` 用于确认上游服务窗口为 262144 的新站。旧站先备份，保留任务和位点，跳过空库初始化。
+**1.2 昇腾旧站重装**　按[专用清理清单](ascend-1.2.md#clean-install)退役旧版，再使用 `site-ascend.example.json` 和独立空库。本次不保留旧版和历史业务数据。通用的原地升级、仅卸载应用及保留旧库流程不适用于本次重装。
 
 适用于 Linux x86-64 的全新站点。本文以基础服务全部自建为例，现场需要 Docker Engine、Docker Compose v2、Bash 和 `curl`。Python 由随附镜像提供。在同一 Bash 会话按顺序执行，每步成功再继续，并保存命令、非敏感参数、时间和退出码。
 
@@ -312,6 +312,8 @@ dc config --quiet
 <a id="6-清理服务与测试数据"></a>
 
 ## 9. 服务清理和测试数据
+
+本次昇腾旧站按[旧版清理与重新安装](ascend-1.2.md#clean-install)执行。该节仅用于其他站点需要保留原库时的应用维护。
 
 只清理应用时，在原站目录用第 3 节相同的项目名及 Compose 文件顺序执行 `dc ps --all` 预览。核对每个目标容器的 `com.docker.compose.project`、`com.docker.compose.project.config_files` 和站点挂载路径。只停止、移除确认归属的 6 个业务容器，复用外部 LiteLLM 时只选其余 5 个。核 PostgreSQL、Redis、ClickHouse、ZooKeeper、Kafka 及其卷仍在，凭据和 Kafka 消息仍可读。
 

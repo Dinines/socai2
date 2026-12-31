@@ -4,9 +4,9 @@
 
 21 沿用调查迁移 161 和平台 0095。已核实 7 个角色、有效文件和页面。新批次 7 条告警、6 个事件的分析任务均完成。双成员案件综合研判有 4 条陈述缺少直接依据，能查部分成果和失败原因，未生成正式报告。原任务不重跑，模型提示调整后的效果尚未实测。
 
-**部署与测试**　[21 配置、队列和回退](deploy/aisoc21/release-1.2.md) · [昇腾预设](docs/operations/ascend-1.2.md#presets) · [测试步骤](docs/operations/ascend-1.2.md#checks) · [新装参数模板](deploy/offline/standalone/site-ascend.example.json)。历史资料中推理服务后续复测为 256K，旧应用快照仍为 32K。本轮只在本地核过新装配置及升级，不具备昇腾实装环境。
+**部署与测试**　[21 配置、队列和回退](deploy/aisoc21/release-1.2.md) · [昇腾预设](docs/operations/ascend-1.2.md#presets) · [测试步骤](docs/operations/ascend-1.2.md#checks) · [新装参数模板](deploy/offline/standalone/site-ascend.example.json)。历史资料中推理服务后续复测为 256K，旧应用快照仍为 32K。现场已安装旧版，本轮未操作现场。
 
-**待验证**　保留模型报告缺口和未接入来源。目标环境具备后按手册执行 T1–T7。上轮业务和模块验证分别见[12 月 30 日联验](docs/operations/evidence/flow-enable-21-20261230-01/README.md)和[接口核对](docs/operations/evidence/module-contracts-21-20261231-01/README.md)。下方内容仅适用于各自批次。
+**下次昇腾重装**　[先清理旧版](docs/operations/ascend-1.2.md#clean-install)，独占程序、配置、数据库和历史业务数据均不保留，不留旧版回退副本。保护共用服务及知识原件，使用新目录与空库。已在本地隔离 PostgreSQL 验证清理和八项空态检查，现场 T1–T7 待执行。保留模型报告缺口和未接入来源。上轮业务和模块验证分别见[12 月 30 日联验](docs/operations/evidence/flow-enable-21-20261230-01/README.md)和[接口核对](docs/operations/evidence/module-contracts-21-20261231-01/README.md)。下方内容仅适用于各自批次。
 
 ## 前次 21 部署
 
