@@ -2,7 +2,17 @@
 
 socai2 负责告警入站后的归并、分诊、事件诊断和案件调查。平台负责页面、身份与租户上下文，以及业务接口转发。分析由后台任务执行，读取页面不会发起新调查。
 
-**平台后端从[交接清单](docs/integration/backend-handoff-20261230/README.md)开始。** [设计与流程](docs/design/README.md) · [接口与调用顺序](docs/integration/README.md) · [当前进展](PROGRESS.md) · [运行与部署](deploy/README.md)
+[设计与流程](docs/design/README.md) · [接口与调用顺序](docs/integration/README.md) · [当前进展](PROGRESS.md) · [运行与部署](deploy/README.md)
+
+## 平台后端后续工作
+
+| 文档 | 内容 |
+|---|---|
+| [SOC 运营指标](docs/integration/backend-handoff-20261230/statistics.md) | [81 项指标及计算方式](docs/integration/backend-handoff-20261230/metrics.csv)。首页先接入 8 项，卡片、趋势和明细统一使用现有统计接口。[接口示例](docs/integration/backend-handoff-20261230/examples/statistics-alerts.json) |
+| [BDW 边界管理](docs/integration/backend-handoff-20261230/boundary.md) | 按功能需求新增 5 个查询接口，覆盖安装包、设备和关联告警。另开发 1 个后台任务接入告警并保存平台告警映射。[接口草案](docs/integration/backend-handoff-20261230/boundary-p0.proposed.openapi.json) · [请求与返回示例](docs/integration/backend-handoff-20261230/examples/boundary.proposed.json) |
+| [安全助手](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md) | 沿用平台 10 个快捷入口，围绕告警研判、事件补证和案件复盘完善 [20 个办案场景](docs/integration/backend-handoff-20261230/assistant-scenarios.csv)，先核对 9 个高频场景。[查询字段](docs/integration/backend-handoff-20261230/assistant-query-fields.md) · [会话示例](docs/integration/backend-handoff-20261230/examples/conversation.json) |
+
+[交接清单与验收标准](docs/integration/backend-handoff-20261230/README.md) · [接口索引与可用状态](docs/integration/backend-handoff-20261230/routes.csv)
 
 ## 接口从哪里查
 
@@ -22,7 +32,6 @@ socai2 负责告警入站后的归并、分诊、事件诊断和案件调查。�
 | 从一条告警找到所属事件、补证并判断是否升案 | [主流程](docs/design/alert-lifecycle-20261229.md) · [告警、事件、案件交接](FRONTEND_BACKEND_HANDOFF.md) |
 | 新建主动案，跟进在办调查，复核判断与报告 | [调查模块](docs/investigation/README.md) · [案件操作](docs/integration/case-workspace-actions.md) · [攻击链](docs/integration/case-attack-chain.md) |
 | 回查历史经验、记忆与建议 | [知识和记忆](docs/investigation/knowledge-memory.md) · [响应建议](docs/integration/response-advice.md) |
-| 接首页统计、助手及 BDW | [运营指标](docs/integration/backend-handoff-20261230/statistics.md) · [助手场景](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md) · [BDW 分工与查询草案](docs/integration/backend-handoff-20261230/boundary.md) |
 
 ## 开发与验证
 
