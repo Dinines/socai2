@@ -1,67 +1,67 @@
-﻿场景,建议批次,对象,页面入口,用户问法,助手应答,操作边界与验收,现有助手,主查询（按需选用）,单独确认后可选的办理入口（非自动调用）,后端接入提示
-A01,1,告警,告警列表,今天高风险且未分派的，先看哪几条？,复述实际时间窗和筛选，按综合风险列出对象、首要原因、处理状态、关联事件和遗漏范围,点开原筛选结果。明确原始严重性与综合风险的区别，未分派不能推断没人读过,补接,"GET /api/v1/socai2/risk-levels
-GET /api/v1/socai2/alerts",只读,按综合风险筛选，用 assignment_state 表达未分派，保留时间窗和游标
-A02,1,告警,告警详情,这条像误报吗？依据是什么？,先给当前分诊结论和人工反馈，再列触发规则、可核实观察、反证和最缺的一项资料,查看原材料和分诊轮次。只有检测标签时不能确认入侵，问是否误报不会提交反馈,可复用,"GET /api/v1/socai2/alerts/{alert_id}
+﻿场景,建议批次,页面入口,用户问法,主查询（按需选用）,用户明确办理时的操作（非自动调用）,核对说明
+A01,1,告警列表,今天高风险且未分派的，先看哪几条？,"GET /api/v1/socai2/risk-levels
+GET /api/v1/socai2/alerts",只读,按综合风险等级查询，kind=alert 或 incident。用 assignment_state 表达未分派，保留时间窗和游标
+A02,1,告警详情,这条像误报吗？依据是什么？,"GET /api/v1/socai2/alerts/{alert_id}
 GET /api/v1/socai2/alerts/{alert_id}/analysis
 GET /api/v1/socai2/alerts/{alert_id}/analysis/runs/{run_id}
 GET /api/v1/socai2/alerts/{alert_id}/materials/{material_id}",只读,既有分诊与材料查询，页面带上材料版本、反馈及所选轮次
-A03,1,告警,告警详情,这个账号、终端或文件还在哪些告警里出现过？,固定选中对象和时段，给出去重命中数、共用字段、时间线及各自所属事件。说明索引未覆盖的范围,选中对象回查，点到原警。只同名或仅共享地址时保留弱关联，不自动合并,补接,"GET /api/v1/socai2/alerts/{subject_id}/clues
+A03,1,告警详情,这个账号、终端或文件还在哪些告警里出现过？,"GET /api/v1/socai2/alerts/{subject_id}/clues
 GET /api/v1/socai2/alerts/{alert_id}/same-host-alerts
 GET /api/v1/socai2/alerts/{alert_id}/records/incidents",只读,先列可检索对象，再用 object_id 和窗口回查，返回索引覆盖及来源
-A04,2,告警,告警详情,这台设备有无相关漏洞，以前同类情况怎么判的？,说明资产是否唯一匹配、已有发现的时点与适用性。历史案例和知识条目需标出处，区分本轮引用和助手另查,未登记对象允许按观察回查。无法唯一绑定时不借用同名设备的漏洞，无记录也不能称安全,需补依据,"GET /api/v1/socai2/alerts/{alert_id}/records/objects
+A04,2,告警详情,这台设备有无相关漏洞，以前同类情况怎么判的？,"GET /api/v1/socai2/alerts/{alert_id}/records/objects
 GET /api/v1/socai2/alerts/{alert_id}/analysis/runs/{run_id}",只读,结合平台已有资产、发现和知识查询，核实身份与时点。核不到本轮引用时仅列额外背景
-A05,2,告警,多选告警,这批都是批准的变更吗？帮我标记误报,先按依据列出支持、冲突和缺证三组，预览实际选中项、理由和涉及事件,明确确认后只提交勾选项，逐条回读成功、冲突和失败。未勾选的相似警不动，不代改事件和案件,补接,"GET /api/v1/socai2/alerts/{alert_id}/review-candidates
+A05,2,多选告警,这批都是批准的变更吗？帮我标记误报,"GET /api/v1/socai2/alerts/{alert_id}/review-candidates
 GET /api/v1/socai2/alerts/{alert_id}",POST /api/v1/socai2/alerts/feedback-reviews,既有助手基础反馈要对齐所见材料和上次人工反馈校验，批量操作展示勾选项和逐条回执
-E01,2,事件,事件详情,这些告警为什么合在一起？有没有不相关的？,先读成员的加入时间、归属来源和当时的归并依据，区分程序归并与人工调整，再列差异,点击成员和变化记录核对。归并依据缺失时只说明可见共性，不能推断原始规则或自动移出,补接,"GET /api/v1/socai2/incidents/{incident_id}/records/members
-GET /api/v1/socai2/incidents/{subject_id}/updates",只读,成员查询需保留 linked_at、membership_source、correlation_basis、basis_version，当前共同字段仅作辅助
-E02,1,事件,诊断记录,这轮到底看了几条，漏了哪些？,分列当轮成员、选入、已明确、待核、选入未分析和未选入。把取材后新增成员另列,点选对应轮次。只有集合齐全才能列出遗漏 ID，待核计入已分析，不用当前总数倒推,补接,"GET /api/v1/socai2/incidents/{incident_id}/analysis
+E01,2,事件详情,这些告警为什么合在一起？有没有不相关的？,"GET /api/v1/socai2/incidents/{incident_id}/records/members
+GET /api/v1/socai2/incidents/{subject_id}/updates",只读,以 linked_at、membership_source、correlation_basis、basis_version 解释当前归属。完整历史需平台转发 membership-history
+E02,1,诊断记录,这轮到底看了几条，漏了哪些？,"GET /api/v1/socai2/incidents/{incident_id}/analysis
 GET /api/v1/socai2/incidents/{incident_id}/analysis/runs/{run_id}
 GET /api/v1/socai2/incidents/{incident_id}/records/members",只读,程序核 input_selection 与 analysis_coverage，区分当时和当前成员
-E03,1,事件,事件更新,新告警到了，为什么结论还没变？,按时间列新增成员、晚到分诊、人工改判或成员纠正，再查更新检查、在途任务、最新尝试和已发布诊断,支持跳到变化与任务。已登记、等待检查、未触发、已排队、已发布分别说明。查进度不重跑,补接,"GET /api/v1/socai2/incidents/{subject_id}/updates
+E03,1,事件更新,新告警到了，为什么结论还没变？,"GET /api/v1/socai2/incidents/{subject_id}/updates
 GET /api/v1/socai2/incidents/{subject_id}/analysis-tasks
 GET /api/v1/socai2/incidents/{subject_id}/analysis-status
 GET /api/v1/socai2/incidents/{incident_id}/analysis",POST /api/v1/socai2/incidents/{incident_id}/diagnose,更新及状态只读。用户另行决定重新诊断才发操作
-E04,2,事件,关联事件,这两起有没有关系？需要一起看吗？,先读系统候选，给出共同证据、反证、弱线索和已做过的联合研判是否仍有效,先展示建议。人选定事件并点击后才发起新一轮联合研判。完成后仍保留独立事件和案件,补接,"GET /api/v1/socai2/incidents/{incident_id}/joint-candidates
+E04,2,关联事件,这两起有没有关系？需要一起看吗？,"GET /api/v1/socai2/incidents/{incident_id}/joint-candidates
 GET /api/v1/socai2/incidents/{incident_id}/joint-runs
 GET /api/v1/socai2/joint-runs/{run_id}",POST /api/v1/socai2/incidents/{incident_id}/joint-runs,打开候选仅查询，区分当前与过期历史，点击时固定选择
-E05,1,事件,事件详情,要不要升案？之前有没有人在查？,结合已发布诊断、风险、实际影响和待核问题，区分在办接收案、历史关联案和只选了部分告警的案件,优先打开已有接收案。新建时说明整事件还是所选告警，确认后读回实际案件与首查任务。自动升案只按已启用策略,补接,"GET /api/v1/socai2/incidents/{incident_id}
+E05,1,事件详情,要不要升案？之前有没有人在查？,"GET /api/v1/socai2/incidents/{incident_id}
 GET /api/v1/socai2/incidents/{subject_id}/updates
 GET /api/v1/socai2/incidents/{incident_id}/records/cases
 GET /api/v1/socai2/risk-levels/{kind}/{subject_id}",POST /api/v1/socai2/incidents/{incident_id}/investigation-cases,核对 active_case_id 和接收资格，整事件明确升案才提交，部分告警另选
-C01,1,案件调查,案件概览,先告诉我结论、影响和还差什么,首先说明当前采用判断、来源与时间，再列已证实影响、影响未知项、未核问题和最新未采用结果,进入依据或报告。人工版优先按有效采用记录解释，未采用时明确标注。已有结果时计划默认收起,补接,"GET /api/v1/socai2/cases/{case_id}
+C01,1,案件概览,先告诉我结论、影响和还差什么,"GET /api/v1/socai2/cases/{case_id}
 GET /api/v1/socai2/cases/{case_id}/assessments
 GET /api/v1/socai2/cases/{case_id}/investigations
-GET /api/v1/socai2/cases/{case_id}/results/{result_id}",只读,检查 current_assessment_id、判断来源和有效性，展示实际影响及未核项
-C02,2,案件调查,主动调查,没有告警，能查这个账号昨晚的活动吗？,显示账号身份、解析后的时间窗和要回答的问题。创建后说明已查到的证据、建议计划和待确认项,明确发起后建主动案，自动取证和准备，人工确认计划后调查。查到的告警先作证据，需选入才成为成员,补接,"GET /api/v1/socai2/cases/{case_id}/preparation
+GET /api/v1/socai2/cases/{case_id}/results/{result_id}",只读,先核对当前采用判断的标识、有效性和来源。摘要中有文字不足以证明已采用
+C02,2,主动调查,没有告警，能查这个账号昨晚的活动吗？,"GET /api/v1/socai2/cases/{case_id}/preparation
 GET /api/v1/socai2/cases/{case_id}/investigation-plan
 GET /api/v1/socai2/cases/{case_id}/plan-start","POST /api/v1/socai2/cases/proactive
 POST /api/v1/socai2/cases/{case_id}/plan-start
-POST /api/v1/socai2/cases/{case_id}/select-alert",分成明确发起建案、确认启动和按需选警三个独立意图，不能依次自动提交
-C03,1,案件调查,调查进度,为什么还在准备？这轮失败了吗？,对照准备、确认、排队、执行和报告状态。失败说明具体环节和已保存产物，回执未知时标明未知,报告可读就先给入口。查到完成时显示刷新结果。任务未返回不盲目补发，旧轮成果标出轮次,补接,"GET /api/v1/socai2/cases/{subject_id}/analysis-tasks
+POST /api/v1/socai2/cases/{case_id}/select-alert",单独确认主动建案和启动调查。查到告警先作关联证据，明确选中后才加入案件
+C03,1,调查进度,为什么还在准备？这轮失败了吗？,"GET /api/v1/socai2/cases/{subject_id}/analysis-tasks
 GET /api/v1/socai2/cases/{subject_id}/analysis-status
 GET /api/v1/socai2/cases/{case_id}/plan-start
-GET /api/v1/socai2/cases/{case_id}/investigations/{run_id}/partial-report",只读,普通轮读任务、分析状态和部分报告。主动案另查确认轮报告，核实与当前所选轮次是否匹配
-C04,2,案件调查,更新提示,新告警、事件改判影响这轮吗？要重查吗？,核查接收案、排除项、范围版本、本轮冻结材料和变化记录，指出已覆盖与仍待核的对象,旧轮继续，变化按策略合并检查。扩大范围须人工确认，确认后按增量调查规则执行。同范围重做另行说明,补接,"GET /api/v1/socai2/cases/{subject_id}/update-status
+GET /api/v1/socai2/cases/{case_id}/investigations/{run_id}/partial-report",只读,根据所选轮次查执行和部分报告。主动案另查计划确认及启动状态，已交付的结果优先呈现
+C04,2,更新提示,新告警、事件改判影响这轮吗？要重查吗？,"GET /api/v1/socai2/cases/{subject_id}/update-status
 GET /api/v1/socai2/cases/{case_id}/members/{alert_id}/relations
 GET /api/v1/socai2/incidents/{subject_id}/updates
 GET /api/v1/socai2/cases/{subject_id}/analysis-tasks","POST /api/v1/socai2/cases/{case_id}/scope
-POST /api/v1/socai2/cases/{case_id}/investigations",范围调整与显式重查是两种操作，确认增量后不得再附加重做
-C05,2,案件调查,攻击链,从哪里开始，哪些设备真的受影响？,按时间说明首个可证实活动、相关实体、传播关系、支持证据、反证和缺口，区分最早观察与真实入口,点到节点、边和证据。确认实线、推测虚线。模型提出假设，人工可凭专业判断补录并确认，记录理由、操作者及版本,补接,GET /api/v1/socai2/cases/{case_id}/attack-chain,POST /api/v1/socai2/cases/{case_id}/attack-chain/reviews,绑定 case_id、run_id 和 version_id，未确认关系保留为推测。只有明确核改才提交
-C06,3,案件调查,问题与协作,同事已反馈，为什么原题还没解决？,串起问题版本、负责人、提交的任务修订、候选引用、人工确认和正式答案。列出还要谁核实什么,回到原题。任务完成、反馈被引用、原题确认、整案判断变化分别核对，不重复派同一任务,补接,"GET /api/v1/socai2/cases/{case_id}/war-room/actions
+POST /api/v1/socai2/cases/{case_id}/investigations",范围调整与同范围重查分开。确认扩围后按增量调查跟进，在途轮次保持原范围
+C05,2,攻击链,从哪里开始，哪些设备真的受影响？,GET /api/v1/socai2/cases/{case_id}/attack-chain,POST /api/v1/socai2/cases/{case_id}/attack-chain/reviews,绑定 case_id、run_id 和 version_id，未确认关系保留为推测。只有明确核改才提交
+C06,3,问题与协作,同事已反馈，为什么原题还没解决？,"GET /api/v1/socai2/cases/{case_id}/war-room/actions
 GET /api/v1/socai2/cases/{case_id}/war-room/replies
 GET /api/v1/socai2/cases/{case_id}/tasks/{task_id}/revisions/{revision_id}",POST /api/v1/socai2/cases/{case_id}/war-room/questions/{question_id}/confirm,按原题、题版和反馈修订号关联。只问处理进度不执行确认
-C07,3,案件调查,调查记忆,上次查到哪里？哪些经验真的用上了？,按上次可核对的序号或指定时间列新增证据、已排除假设和未决问题。分开本案历史、知识检索、送入、引用和人工采纳,回查原题、材料和知识版本。只有命中记录时不能说已采用。跨案经验不能顶替本案证据,需补依据,"GET /api/v1/socai2/cases/{case_id}/war-room
+C07,3,调查记忆,上次查到哪里？哪些经验真的用上了？,"GET /api/v1/socai2/cases/{case_id}/war-room
 GET /api/v1/socai2/cases/{case_id}/investigation-plan
 GET /api/v1/socai2/cases/{case_id}/results/{result_id}",只读,核对 since_sequence 与题目、文档版本。计划含知识不等于模型引用或人工采纳，缺项按未知
-C08,2,案件调查,报告与复核,两轮结论为什么不一样？人工改过什么？,先比较两轮范围、证据和结论，再说明人工方向、变更理由、当前采用版及受影响内容,现有结果对比可复用。打开差异预览、原报告和人工复核版。仅询问差异不切换采用版,补接,"GET /api/v1/socai2/cases/{case_id}/assessments
+C08,2,报告与复核,两轮结论为什么不一样？人工改过什么？,"GET /api/v1/socai2/cases/{case_id}/assessments
 GET /api/v1/socai2/cases/{case_id}/results/{result_id}
 GET /api/v1/socai2/cases/{case_id}/results/{result_id}/adoption-preview
 GET /api/v1/socai2/cases/{case_id}/results/{result_id}/reports","POST /api/v1/socai2/cases/{case_id}/assessments
 POST /api/v1/socai2/cases/{case_id}/results/{result_id}/adopt
 POST /api/v1/socai2/cases/{case_id}/results/{result_id}/reports",人工改判、采用模型、人工复核版报告是三个独立操作。只问差异不会提交
-C09,1,案件调查,响应建议,这个案件为什么没有建议？,按请求是否成功、是否有采用依据、依据是否仍有效、任务状态和建议缺口依次回答,依据为空、尚未生成、处理中、失败、查询超时分开显示。已有建议不代表已执行，本期不发起处置,补接,"GET /api/v1/socai2/cases/{case_id}/assessments
+C09,1,响应建议,这个案件为什么没有建议？,"GET /api/v1/socai2/cases/{case_id}/assessments
 GET /api/v1/socai2/cases/{subject_id}/response-advice",只读,按版本核实 source_state、state 和 advice.gaps，无执行动作
-C10,3,案件调查,交接与结案,帮我写交班摘要，这案能关吗？,输出当前判断、影响、关键证据、变化、未决项、负责人和下一步。列出关闭前需确认的风险和依据,可复制草稿、跳转未完成任务及阶段报告。生成摘要不结案，明确办理时按现有结案确认及回执执行,补接,"GET /api/v1/socai2/cases/{case_id}
+C10,3,交接与结案,帮我写交班摘要，这案能关吗？,"GET /api/v1/socai2/cases/{case_id}
 GET /api/v1/socai2/cases/{case_id}/war-room
 GET /api/v1/socai2/cases/{case_id}/tasks
 GET /api/v1/socai2/cases/{case_id}/war-room/stage-reports",POST /api/v1/socai2/cases/{case_id}/close,交班摘要为草稿，用户单独明确结案才提交，最终以页面规则和回执为准

@@ -1,0 +1,767 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BDW 边界管理首批查询（讨论稿，尚未上线）",
+    "version": "0.1.0-draft",
+    "description": "供接口评审与模拟使用。平台根据登录态确定租户、站点和唯一来源，前端不传数据库或文件路径。下载校验、探针状态和告警回执分别核实。枚举、单位、错误体及来源切换方式待双方确认。"
+  },
+  "paths": {
+    "/api/v1/socai2/boundary/client-packages": {
+      "get": {
+        "operationId": "boundaryClientPackages",
+        "summary": "首装清单",
+        "description": "无已注册设备也可查，首版只允许一个本站适用的 Linux x86_64 包。",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用平台错误响应。访问失败、来源不可用及制品不可用均不得报告为空列表或正常文件。"
+          }
+        }
+      }
+    },
+    "/api/v1/socai2/boundary/client-packages/{release_id}/download": {
+      "get": {
+        "operationId": "boundaryClientDownload",
+        "summary": "下载首装包",
+        "description": "重新验证站点、发布状态、文件大小及摘要。下载不触发注册或升级。",
+        "parameters": [
+          {
+            "name": "release_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "清单中可用的发行标识"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment，包含安全的文件名"
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "description": "整包长度"
+              }
+            }
+          },
+          "default": {
+            "description": "沿用平台错误响应。访问失败、来源不可用及制品不可用均不得报告为空列表或正常文件。"
+          }
+        }
+      }
+    },
+    "/api/v1/socai2/boundary/devices": {
+      "get": {
+        "operationId": "boundaryDevices",
+        "summary": "边界设备列表",
+        "description": "先按服务端时间和站点阈值计算在线状态，再筛选、分页。默认不足 3 小时在线。",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "按名称或探针标识查找"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "设备类别"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "online",
+                "offline",
+                "unknown"
+              ],
+              "description": "最后联系与服务端时间按站点阈值判定。缺失、非正或未来时间均为未知。"
+            },
+            "description": "在线状态"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "从 1 开始"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "每页记录数，限制按平台约定"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用平台错误响应。访问失败、来源不可用及制品不可用均不得报告为空列表或正常文件。"
+          }
+        }
+      }
+    },
+    "/api/v1/socai2/boundary/devices/{agent_guid}": {
+      "get": {
+        "operationId": "boundaryDevice",
+        "summary": "设备与心跳",
+        "description": "按来源与安装标识查询。最后联系、最近心跳和进程状态分别展示。",
+        "parameters": [
+          {
+            "name": "agent_guid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "当前来源内的一次安装标识"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用平台错误响应。访问失败、来源不可用及制品不可用均不得报告为空列表或正常文件。"
+          }
+        }
+      }
+    },
+    "/api/v1/socai2/boundary/devices/{agent_guid}/alerts": {
+      "get": {
+        "operationId": "boundaryAlerts",
+        "summary": "设备关联告警",
+        "description": "按源告警独立展示，平台关联按接收回执读回。源事件编号不可替代平台事件标识。",
+        "parameters": [
+          {
+            "name": "agent_guid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "当前来源内的一次安装标识"
+          },
+          {
+            "name": "time_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "含起点"
+          },
+          {
+            "name": "time_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "不含终点"
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "核准的等级"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "从 1 开始"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "每页记录数，限制按平台约定"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用平台错误响应。访问失败、来源不可用及制品不可用均不得报告为空列表或正常文件。"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PackageList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientPackage"
+            },
+            "maxItems": 1
+          }
+        }
+      },
+      "ClientPackage": {
+        "type": "object",
+        "required": [
+          "release_id",
+          "display_version",
+          "platform",
+          "arch",
+          "requirements",
+          "filename",
+          "size_bytes",
+          "sha256",
+          "available",
+          "reason"
+        ],
+        "properties": {
+          "release_id": {
+            "type": "string",
+            "description": "受控发行标识，文件变化应换标识"
+          },
+          "display_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "展示版本"
+          },
+          "platform": {
+            "type": "string",
+            "description": "系统平台"
+          },
+          "arch": {
+            "type": "string",
+            "description": "架构"
+          },
+          "requirements": {
+            "type": "string",
+            "description": "适用环境"
+          },
+          "filename": {
+            "type": "string",
+            "description": "安装包文件名"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "整包摘要"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "不可下载原因，可用时允许为空"
+          }
+        }
+      },
+      "NetworkInterface": {
+        "type": "object",
+        "required": [
+          "name",
+          "ip_addr"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "网卡名称"
+          },
+          "ip_addr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "网卡地址"
+          }
+        }
+      },
+      "DevicePage": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "page",
+          "size",
+          "total",
+          "items"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "required": [
+          "agent_guid",
+          "name",
+          "category",
+          "interfaces",
+          "display_version",
+          "last_contact_at",
+          "status"
+        ],
+        "properties": {
+          "agent_guid": {
+            "type": "string",
+            "description": "按安装区分，同名重装不合并"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "设备名称"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "设备类别"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkInterface"
+            }
+          },
+          "display_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "经发行清单映射的展示版本，未知时为空"
+          },
+          "last_contact_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近有效联系时间，按站点时限判断在线"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline",
+              "unknown"
+            ],
+            "description": "最后联系与服务端时间按站点阈值判定。缺失、非正或未来时间均为未知。"
+          }
+        }
+      },
+      "DeviceDetail": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "agent_guid",
+          "name",
+          "category",
+          "interfaces",
+          "display_version",
+          "last_contact_at",
+          "status",
+          "registered_at",
+          "last_heartbeat_at",
+          "processes",
+          "asset_id"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "agent_guid": {
+            "type": "string",
+            "description": "按安装区分，同名重装不合并"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "设备名称"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "设备类别"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NetworkInterface"
+            }
+          },
+          "display_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "经发行清单映射的展示版本，未知时为空"
+          },
+          "last_contact_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近有效联系时间，按站点时限判断在线"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline",
+              "unknown"
+            ],
+            "description": "最后联系与服务端时间按站点阈值判定。缺失、非正或未来时间均为未知。"
+          },
+          "registered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近一次安装的注册时点"
+          },
+          "os": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "系统名称，有来源时返回"
+          },
+          "kernel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "内核版本，有来源时返回"
+          },
+          "last_heartbeat_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近心跳，独立于最后联系"
+          },
+          "processes": {
+            "type": "object",
+            "required": [
+              "collector",
+              "scheduler",
+              "watchdog"
+            ],
+            "properties": {
+              "collector": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "采集状态"
+              },
+              "scheduler": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "调度状态"
+              },
+              "watchdog": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "守护状态"
+              }
+            }
+          },
+          "asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "唯一可信关联的资产标识，未登记或不确定时为空"
+          }
+        }
+      },
+      "AlertPage": {
+        "type": "object",
+        "required": [
+          "page",
+          "size",
+          "total",
+          "items"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoundaryAlert"
+            }
+          }
+        }
+      },
+      "BoundaryAlert": {
+        "type": "object",
+        "required": [
+          "external_id",
+          "source_alert_id",
+          "incident_uuid",
+          "occurred_at",
+          "category",
+          "title",
+          "inv_id",
+          "ingestion_state",
+          "alert_id"
+        ],
+        "properties": {
+          "external_id": {
+            "type": "string",
+            "description": "保留源 alert.uuid 原始字符串"
+          },
+          "source_alert_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "按租户、稳定来源和原标识映射"
+          },
+          "incident_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BDW 当前源事件，仅用于源侧关联"
+          },
+          "occurred_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "源告警发生时点"
+          },
+          "category": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "源模板编号"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "按模板生成，无法映射时保留缺口"
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "核准的等级。具体码表待确认"
+          },
+          "inv_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "源取证任务引用"
+          },
+          "ingestion_state": {
+            "type": "string",
+            "enum": [
+              "linked",
+              "pending",
+              "failed",
+              "unknown"
+            ],
+            "description": "拟定状态依次为接收并读回、待接收、明确失败、结果未知。只有 linked 可跳转。"
+          },
+          "alert_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "经回执和读回确认的平台告警 ID，其他状态均为空"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "缺口或不能跳转的原因"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "ingestion_state": {
+                  "const": "linked"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "alert_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "alert_id": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

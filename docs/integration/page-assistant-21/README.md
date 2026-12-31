@@ -1,8 +1,8 @@
-# 安全助手三页接口交接 · R2
+# 安全助手三页接口历史验证 · R2
 
 2026-12-23 · SpiritHub 后端联调
 
-先看[逐页接口和业务问题](../page-assistant-pending.md)，再查[接口参考](../page-assistant-api-reference.md)。[首次实测](../page-assistant-21-validation.md)与[同案追问复验](../page-assistant-21-question-check.md)分开保留。
+当前对接请看[安全助手功能场景](../backend-handoff-20261230/assistant-functional-scenarios.md)和[查询索引](../backend-handoff-20261230/assistant-scenarios.csv)。本目录只记录当批验证。[首次实测](../page-assistant-21-validation.md)与[同案追问复验](../page-assistant-21-question-check.md)分开保留。
 
 | 文件 | 如何使用 |
 | --- | --- |

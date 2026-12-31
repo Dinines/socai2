@@ -23,7 +23,7 @@
 
 既有验收入口：[4177 六步](workbench-inspection-20261129.md)、[U5 直接检查及独审](../../../docs/operations/evidence/standalone-pg-password-default-20261130/README.md)、[U6 与部署文档复核](site-configuration-20261129.md)、[离线初始化及本批历史读回](main-pinned-release-21-20261128.md)。规划已确认部署文档收口并暂停编辑，说明了原生安装入口与实际离线初始化的证据边界；本次沿用这些记录，不重复业务、模型或现场测试。
 
-「整理页面助手相关接口」会话已确认本轮只有两份文档和一条交接入口，没有生产代码修改或其他在编文件。文档按上述两仓基线及既有合同整理，简表覆盖 14 个 GET 和 2 个占位 POST。该会话回报占位接口 3 项及 12 个子测试通过；此前定向测试中有 8 组旧快照因缺少 `business_verdict` 未通过，来源轮次与前轮链接已单独核对。不能据此宣称全部接口回归通过。本轮统筹只读复核分诊轮次、结果引用、请求约束及 501 路由；没有重测，也没有新增问答验收。简表与详细参考分别见[页面助手功能清单](../../../docs/integration/page-assistant-read-api.md)和[页面助手接口参考](../../../docs/integration/page-assistant-api-reference.md)。
+「整理页面助手相关接口」会话已确认本轮只有两份文档和一条交接入口，没有生产代码修改或其他在编文件。文档按上述两仓基线及既有合同整理，简表覆盖 14 个 GET 和 2 个占位 POST。该会话回报占位接口 3 项及 12 个子测试通过；此前定向测试中有 8 组旧快照因缺少 `business_verdict` 未通过，来源轮次与前轮链接已单独核对。不能据此宣称全部接口回归通过。本轮统筹只读复核分诊轮次、结果引用、请求约束及 501 路由；没有重测，也没有新增问答验收。简表与详细参考分别见[页面助手功能清单](https://github.com/Dinines/socai2/blob/b967a105c41e7b937325607c711f811ccd6b89f6/docs/integration/page-assistant-read-api.md)和[页面助手接口参考](https://github.com/Dinines/socai2/blob/b967a105c41e7b937325607c711f811ccd6b89f6/docs/integration/page-assistant-api-reference.md)。
 
 按三项逻辑内容组织提交，在本批内容收齐后一次推送并同步父项目：
 

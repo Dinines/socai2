@@ -1,11 +1,11 @@
 # 告警、事件与 Case 前后端交接
 
+**平台后端从[交接清单](docs/integration/backend-handoff-20261230/README.md)开始。** [运营指标](docs/integration/backend-handoff-20261230/statistics.md) · [BDW 边界管理](docs/integration/backend-handoff-20261230/boundary.md) · [安全助手功能场景](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md) · [接口索引](docs/integration/backend-handoff-20261230/routes.csv)。已登记、待转发、预留与拟议接口分开列示。下方分批记录的接口数量和环境仅适用于各自验收日期。
+
 2026-12-30 · [21 归并与调查验收](docs/operations/evidence/flow-enable-21-20261230-01/README.md) · [上批发布](docs/operations/evidence/flow-release-21-20261230-01/README.md)。告警交接字段保持。平台同触发活动可合并，页面按服务端实际归属展示。案件有有效主结论时，即使报告部分交付，也要展示已保存结论、影响、待核项和缺口。
 
 - [经验审核](docs/integration/experience-review.openapi.json)按推荐项读取 `selectable_conditions_available`。显式为假提示配置不可用，真且 `selectable_conditions` 为空表示暂无可选条件。旧响应缺字段按原列表展示。
 - [独立响应建议](docs/integration/response-advice.md)按当前来源、任务状态和 `review_hint` 展示。提示非空时单列“程序复核提示”，保留失败或未知状态。不得将提示展示为模型建议或处置结果。本站新批告警、事件、案件均有模型建议。异常提示经本地替身和组件验证。
-
-**2026-12-30 工作树**　先看[后端交接清单、接口索引和合成示例](docs/integration/backend-handoff-20261230/README.md)。包含 SOC 指标、态势分布、安全助手、BDW 和响应建议。历史接口数量和站点验证仅适用于各自批次。
 
 2026-12-15 · [本机 4188 案件列表](http://127.0.0.1:4188/cases) → 在办案件 → 协作与跟进 → **War Room**。[分歧复核与阶段稿](docs/operations/evidence/investigation-v2-parallel-20261215-01/README.md) · [原题办理和记忆验收](docs/operations/evidence/investigation-v2-stage-20261215-01/README.md) · [前批桌面三案复测](docs/operations/evidence/investigation-v2-desktop-audit-20261214-01/README.md) · [前批本机装配](docs/operations/evidence/investigation-v2-manual-questions-20261214-01/README.md) · [分析员指南](docs/investigation/v2-case-design.md#分析员从哪里开始) · [验收入口](docs/investigation/v2-release-acceptance.md)。
 
@@ -91,11 +91,11 @@
 
 当前完整部署以 [PROGRESS](PROGRESS.md) 和 [21 手册 §12](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)为准。2026-11-29 负责人指定直接发布并验收正式 8080；本机 8181 不再作为本批切换目标。下列日期批次中的端口、版本与“当前”仅代表当时快照，不替代本轮六组件的实际加载回执。
 
-**21 调查 HTTP 当前为 `c173-alert-attck-readback-20261125-01`，83 个业务操作。** 正式 web 和平台 API 已随告警候选发布；独立 Swagger 18080 保持 82 操作的旧版本，现网完整合同以调查 HTTP `/openapi.json` 为准。[告警发布回执](docs/operations/evidence/alert-git-21-release-20261125-01/README.md)
+**2026-11-25 历史验收。** 该批调查 HTTP 与独立 Swagger 版本不同，接口数量仅适用于当时环境。[告警发布回执](docs/operations/evidence/alert-git-21-release-20261125-01/README.md)
 
 告警本批：Q04 负责人目录、E48–E51 管理/反馈和 E54 勾选导出按已确认合同交付；无理由改派、单条标签、明确选中批量、最后成功保存及显式字段更新保持。固定 Run 的 Q27–Q29 已接平台代理；同轮 ATT&CK 随最近已发布 AI 分诊展示，新鲜度与采用资格单独返回。规则名称/ID、OCSF 源置信度、Fusion 分数和 AI 自评各保留来源及空值含义。现有 8181 业务验收复用，本次发布独立核版本、源码和接口状态，未采集正式页面业务正文。
 
-产品端接入C173仍沿[后端联调交接清单](docs/integration/c173-backend-handoff-20261121.md)查看入口。[五会话职责](openspec/changes/complete-socai2-investigation-chain/integration-coordination-audit-20261124.md#当前会话分工与任务对齐)保持。11-26事件反馈的正式E27/E29接线与8181独立验收已通过：列表统计来自真实成员，概览/摘要直接读取E29保存诊断与独立最近尝试；E23/E25按需历史入口保持。关系图默认视角、右侧资料和列表/摘要原生资产展示已收口，额外对象补资产逻辑已删除。[本批合同、部署及验收](docs/operations/evidence/incident-saved-diagnosis-read-20261126-01/README.md)。告警现有字段合同保持；不为测试或页面补值增加分支，具体长期规则见AGENTS.md。
+C173 历史联调见[该批清单](docs/integration/c173-backend-handoff-20261121.md)。[五会话职责](openspec/changes/complete-socai2-investigation-chain/integration-coordination-audit-20261124.md#当前会话分工与任务对齐)保持。11-26事件反馈的正式E27/E29接线与8181独立验收已通过：列表统计来自真实成员，概览/摘要直接读取E29保存诊断与独立最近尝试；E23/E25按需历史入口保持。关系图默认视角、右侧资料和列表/摘要原生资产展示已收口，额外对象补资产逻辑已删除。[本批合同、部署及验收](docs/operations/evidence/incident-saved-diagnosis-read-20261126-01/README.md)。告警现有字段合同保持；不为测试或页面补值增加分支，具体长期规则见AGENTS.md。
 
 11-26后续截图已收口两项8181展示：关系图对象/分组右栏明确所选类型和材料引用关系，去除空资料及重复告警列表；概览涉及资产数沿已有E30缓存及 useIncidentAssets 完整集合按asset_id去重，不用匹配边total冒充数量。两项均经实际页面独验，无HTTP合同变更。最新战术原因核查已独验：事件 derived.tactics 只汇总检测源标签，批准原组未供；一笔A原答非空但因Schema/接收角色约束不一致被拒收，同Run解析/保存一致，另确认提示冲突及标准行为角色缺口。I输出无战术字段，事件页未接AI映射；不要把告警AI attck_mappings 混入检测源字段。原生OCSF映射随后已按明确授权用于21受控单次链路，唯一副本的保存/HTTP及8181检测标签与事件计数通过，原组保持；不宣称常驻服务全局换版或AI质量通过。负责人随后明确先理解4173整页功能与样式再迁移，当前以[调查功能/测试/迁移前规划](openspec/changes/complete-socai2-investigation-chain/investigation-test-plan-20261126.md)及88项矩阵为准；主机多行为数据包保留候选，尚未生成。[本轮方案与回执](openspec/changes/complete-socai2-investigation-chain/incident-integration-acceptance-plan-20261125.md#负责人追问现有数据为何一直没有战术标签)。
 
@@ -222,11 +222,11 @@ Content-Type: application/json
 
 [接口](docs/integration/case-attack-chain.openapi.json)通过案件业务端口提供当前和固定版读取、单项复核。调查图谱默认展示攻击链路，切换对象关系沿用原轮。C6 报告留原版，复核只追加新版本。当前案件建议按直接引用显示需重评条目。活动的 `mappings` 分检测标签和原分诊判断，点击按各自冻结身份读取。修正可带 `marks` 标注可能入口或关键活动。历史 C6 报告不随复核变更。展开「复核记录」才按本版前驱核两版差异。活动内的「查看涉及对象」按同一记录和字段定位原轮对象图，沿用现有读取接口。[本机示例](http://127.0.0.1:51190/context) · [真实模型案例](http://127.0.0.1:51190/live) · [同案建议](http://127.0.0.1:51190/cases/3e1c37a5-d691-4d00-8e1e-0feacf31e74b/case-info)在「查看依据与风险」内可[核对本轮原版活动时间](docs/operations/evidence/case-activity-time-20261229-01/README.md) · [读回与限制](docs/operations/evidence/case-attack-context-20261229-01/README.md)。[中断案](docs/operations/evidence/case-network-boundary-20261229-01/README.md)现可[从链路页进入调查历史](docs/operations/evidence/case-interrupted-chain-20261229-01/README.md)。没有正式结果时，草稿不作可复核原版，建议等待采用。[报告页](docs/operations/evidence/case-report-links-20261229-01/README.md)可按原版活动定位，采用后的独立建议与调查提议分开，固定跳转后可直接阅读建议。21 未部署本次变更。
 
-**BDW 边界管理（待开发）**　[页面分工与需求依据](docs/design/bdw-boundary-requirements.md) · [页面查询和管理接口草案](docs/design/bdw-boundary-fields.md#platform) · [首装下载字段](docs/design/bdw-boundary-fields.md#downloads)。从边界设备列表及空状态进入下载子页，按已注册探针查看运行信息、配置、调查与升级。[运行信息](docs/design/bdw-boundary-fields.md#runtime)按各类定时清单的完成时间显示，保留查空与未接收的区别。设备侧关联告警使用平台已确认的告警 ID 打开原详情。既有资产和告警字段不变。上述接口未上线，勿用旧 Java 路径接线。
+**[BDW 边界管理与接入](docs/integration/backend-handoff-20261230/boundary.md)（拟议）**　[页面分工与需求依据](docs/design/bdw-boundary-requirements.md) · [页面查询和管理接口草案](docs/design/bdw-boundary-fields.md#platform) · [首装下载字段](docs/design/bdw-boundary-fields.md#downloads)。从边界设备列表及空状态进入下载子页，按已注册探针查看运行信息、配置、调查与升级。[运行信息](docs/design/bdw-boundary-fields.md#runtime)按各类定时清单的完成时间显示，保留查空与未接收的区别。设备侧关联告警使用平台已确认的告警 ID 打开原详情。既有资产和告警字段不变。上述接口未上线，勿用旧 Java 路径接线。
 
-现有“询问 AI”入口可以接入的三类问法、对应接口、参数和主要返回字段，见[页面助手功能清单](docs/integration/page-assistant-read-api.md)。
+平台安全助手沿用现有快捷入口。[功能场景](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md)说明用户问题与期望答案，[查询索引](docs/integration/backend-handoff-20261230/assistant-scenarios.csv)按同一编号列出可复用的业务查询和需另行确认的操作。
 
-[三页接口交接包与实测清单](docs/integration/page-assistant-21/README.md)提供 37 种业务调用、两项人工任务操作、请求示例和 21 实测结果。先看[原题反馈复验](docs/integration/page-assistant-21-question-check.md)区分人工任务办结、候选采用和正式确认。
+[12 月 23 日三页接口历史验证](docs/integration/page-assistant-21/README.md)提供 37 种业务调用、两项人工任务操作、请求示例和 21 实测结果。先看[原题反馈复验](docs/integration/page-assistant-21-question-check.md)区分人工任务办结、候选采用和正式确认。
 
 表内路径均为 `/api/v1/socai2` 下的 GET。使用响应中的业务 ID 和链接。告警、事件和 Case 的取数与跳转已在候选 HTTP 和隔离 PostgreSQL 对照验证。[告警取数与跳转验收](docs/operations/evidence/product-http-navigation-20261120-01/README.md)
 
@@ -255,7 +255,7 @@ Content-Type: application/json
 
 21 现场预检已确认正式 HTTP 与 Swagger 同一合同，共 80 个业务操作。HTTP 与调度连接同一 `aisoc.socai2`，32 张调查基础表与代码清单一致。历史清理后正式接口保持可用，告警、事件和 Case 列表均以真实空态通过。最终将 HTTP、Swagger 与交接文档统一到验收通过的版本，数据库在这套正式表上原位升级。[正式验收预检](docs/operations/evidence/product-acceptance-preflight-20261121-01/README.md)
 
-本版事件诊断和 Case Result 已提供 `business_verdict`。旧记录与未获有效判定的记录返回 `null`，模型明确待复核返回 `needs_review`。当前 Case 只沿唯一已采用的模型 Result 读判定。接口字段位置和验证见[业务判定合同](docs/integration/product-api-data-requirements-20261114.md#sf04事件与case业务判定)及[正式读回](docs/operations/evidence/c173-bounded-json-20261121-01/README.md)。
+本版事件诊断和 Case Result 已提供 `business_verdict`。旧记录与未获有效判定的记录返回 `null`，模型明确待复核返回 `needs_review`。案件按当前有效判断的来源取值，人工判定读 `human_verdict`，已采用模型结果读 `business_verdict`。接口字段位置和验证见[业务判定合同](docs/integration/product-api-data-requirements-20261114.md#sf04事件与case业务判定)及[正式读回](docs/operations/evidence/c173-bounded-json-20261121-01/README.md)。
 
 ## 1 接手入口
 
@@ -264,7 +264,7 @@ Content-Type: application/json
 | 产品功能与规则确认 | [逐页功能清单](deliverables/investigation-validation-20261106/frontend-feature-list.md)：目的、操作结果、后端实现状态与接口；[规则记录：D01–D07 全部已确认](docs/design/investigation-product-decisions.md)；[产品需求](docs/design/alert-incident-case-product-requirements.md) |
 | 功能对应字段及跳转 | [F01–F28 字段／J01–J14 跳转附录](deliverables/investigation-validation-20261106/frontend-data-navigation-contract.md) |
 | 字段到存储、关联及读取 | [服务端数据交接](docs/investigation/socai2-page-data-handoff-20261106.md) |
-| 当前调查表与写入边界 | 正式 `aisoc.socai2` 应用增量 130–135，实际为 35 张表、566 列。[正式验收](docs/operations/evidence/c173-escalation-release-20261121-04/README.md) |
+| 该批调查表与写入边界 | 正式 `aisoc.socai2` 应用增量 130–135，实际为 35 张表、566 列。[正式验收](docs/operations/evidence/c173-escalation-release-20261121-04/README.md) |
 | HTTP字段审计来源 | [基于原三份资料的核对结论](deliverables/investigation-validation-20261106/http-handoff-audit/README.md)：先按告警22/事件15/调查88项，原43操作/522字段已审，Case管理增加4操作/10字段，前批告警/事件管理增加6操作/8字段，前批列表封套增加2字段，前批新增3个CSV操作，前批新增E57归并统计，前批E58/E59普通评论、本批E60–E62附件引用；该历史批次为71操作，原JSON有542个固定字段出现位置，E57新增12个、评论新增22个、附件引用新增37个、采用新增42个、故事查询新增13个、候选查询新增35个、保存恢复新增22个、告警相似复核新增27个、同主机近期查询新增12个（合计764）与35组既有动态说明；新graph/view_state展示JSON见E67–E69指南，CSV另说明104个允许列；字段说明已合入当前Swagger |
 | HTTP逐项对接与在线文档 | 调查 HTTP 18024 为 83 操作，Swagger 18080 仍为旧 82 操作。[告警发布回执](docs/operations/evidence/alert-git-21-release-20261125-01/README.md) |
 | HTTP功能验证与后续实施 | [本机路由/真实隔离库验证](openspec/changes/complete-socai2-investigation-chain/http-functional-validation-20261112.md)：31项检查、43操作回执，模型为替身，真实质量未核销；[未实现功能计划](docs/investigation/http-implementation-plan-20261112.md)。[统一独立入口验收](openspec/changes/archive/2026-11-12-serve-investigation-api/validation-20261112.md)已完成本机/21 TCP Case/H与SQL读回，详见下表 |
@@ -278,7 +278,7 @@ Content-Type: application/json
 
 ## 2 当前运行环境
 
-当前六组件整栈发布沿 [部署手册第 12 节](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)，实际完成范围见 [PROGRESS](PROGRESS.md) 与 [本批分步回执](docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)。使用现有业务库和 SSH 接入；以下按日期保留的端口、镜像和演练状态只代表当时快照，不作为此次加载版本或新建库指令。
+历史六组件整栈发布沿 [部署手册第 12 节](docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)，实际完成范围见 [PROGRESS](PROGRESS.md) 与 [本批分步回执](docs/operations/evidence/main-pinned-release-21-20261128-01/README.md)。使用现有业务库和 SSH 接入；以下按日期保留的端口、镜像和演练状态只代表当时快照，不作为此次加载版本或新建库指令。
 
 ### 2026-11-27 环境记录
 

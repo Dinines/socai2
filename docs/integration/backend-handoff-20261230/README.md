@@ -1,65 +1,52 @@
-# SOC 前后端功能清单与后端交接
+# 平台后端交接清单
 
-2026-12-30 · socai2 与 SpiritHub 的 `codex/case-workspace-advice` 本机工作树。读者为调查服务、平台后端、Web 和数据接入同学。[21 实际发布与验收](../../operations/evidence/flow-release-21-20261230-01/README.md)单独记录。下文标为拟议的接口和接线仍待实施，BDW 的采集工程引用需配套代码。
+**先复用现有统计和安全助手，新增 BDW 管理查询及告警接入。** 三项工作的范围和验收分别见下表。助手部分说明业务场景和可用依据，平台沿用自己的会话与交互设计。
 
-**建议先做三件事**。平台总览接现有统计，安全助手接调查只读查询，BDW 先通设备与告警身份。响应暂只消费建议结构。
+| 工作 | 现在可直接复用 | 平台还要做什么 | 第一批怎么验 |
+|---|---|---|---|
+| [SOC 运营指标与首页](statistics.md) | 指标目录和六类查询已转发，共 81 项定义 | 首页的 8 项指标、趋势和明细改读同一套统计。其余卡片保留现有来源 | 同一窗口下，卡片能点回贡献明细。MTTD 样例显示 60 秒，2 条有效、1 条未知 |
+| [BDW 边界管理](boundary.md) | 已有探针、采集服务和数据表。告警接入后复用 Fusion 和调查链 | 新增 **5 个 GET 和 1 个后台接入任务**。绑定来源，提供安装包、设备与告警查询，保存接收进度和平台告警映射 | 同一源事件的两条告警分别可追溯。重读不新增，未确认关联时禁用跳转 |
+| [安全助手功能场景](assistant-functional-scenarios.md) | 10 个快捷入口、通用会话、单警研判、事件补证、案件复盘和交班 | 围绕 20 个办案问题完善回答，先核对 9 个高频场景和统计追问。沿用现有业务入口办理 | 从告警追问到事件和案件，分清当轮覆盖、后到告警、当前判断、部分报告和建议状态。只读问答不改变案件 |
 
-## 交接入口
+## 1. 直接调用与待补能力
 
-| 要查什么 | 使用哪份材料 |
-|---|---|
-| 从页面到接口，后台和 Web 各做什么 | 下方分工表、[可分派任务表](backlog.csv) |
-| MTTD、归并、调查、模型、知识、人工 | [81 项中文清单与公式](metrics.csv) · [接线与计算](statistics.md) · [完整 JSON 示例](examples/statistics-alerts.json) · [指标目录](../soc-operations-metrics.catalog.json) · [统计 OpenAPI](../soc-operations-metrics.openapi.json) |
-| 态势首页、来源与目标统计、运营日报 | [页面和拟议合同](overview.md) · [分布与下钻](examples/distribution.proposed.json) |
-| 告警、事件和案件调查中怎么问助手 | [20 个办案场景与连续追问示例](assistant-scenarios.md) · [场景与接口对照表](assistant-scenarios.csv) |
-| 安全助手如何查到证据 | [会话、工具及问题清单](assistant.md) · [会话收发](examples/conversation.json) · [拟议工具](examples/assistant-tool.proposed.json) |
-| BDW 如何接入已有告警链 | [功能 1–10](boundary.md) · [拟议交互](examples/boundary.proposed.json) |
-| 响应一直读取，或读完没有建议 | [判断方法](#响应建议和旧方案) · [三层读例和两种有效空态](examples/advice.json) · [建议对象 Schema](../response-advice.delivery.json) |
-| 已有路由和模型名 | [接口对照表](routes.csv) · [工作树核对说明](#核对范围) |
+页面从平台访问业务接口，示例省略域名。[接口索引](routes.csv)按方法和路径列出已登记、预留、仅调查服务提供和旧合同残留的操作。登记表示有这条路由，是否已在页面使用、是否有数据需分别核对。
 
-示例全部为独立构造的虚构数据。`*.proposed.json` 是建议稿，不可复制到现网调用。示例中的 `request`、`response` 是展示 HTTP 的外层容器，只发送其中的请求体和相应请求头。统计样例直接是响应体。
-
-## 谁来做，做到哪里
-
-P0 优先复用现有接口，P1 新增跨模块能力，P2 依赖另外的数据或产品决定。各项的完成标准见任务表。未核实现场的功能保留“待联验”。
-
-| 工作 | 现状 | socai2 / 数据接入 | SpiritHub 平台后端 | Web |
-|---|---|---|---|---|
-| P0 运营指标 | 已有统计与桥接，总览仍用旧表 | 维护指标公式、分母和原件引用 | 统一时间窗与访问范围，沿用统计 GET | 总览卡片、趋势、分组、明细，未知值分列 |
-| P0 助手 | 通用会话和部分调查查询已有 | 复用任务、诊断、采用、攻击链及建议查询 | 在现有工具注册表加受限读取，校验对象与版本 | 从当前对象提问，列来源和可点击证据 |
-| P0 BDW | 探针与安装材料已具备，管理 API 尚待开发 | 维护单路成警、回执和稳定身份 | 接固定来源，提供列表、详情、下载及关联查询 | 设备页、下载页与原告警跳转 |
-| P1 态势总览 | 有趋势和排行，缺同口径来源、目标与依据 | 提供标准活动角色和事实关联 | 按实体角色聚合，核实资产关联 | 分组排行，点击回查原告警 |
-| P1 报告 | 有调查报告和人工复核，运营报告需另接 | 复用结果版、部分报告和指标 | 保存统计时点、模板版本、审核状态和引用 | 日报、周报、阶段稿、审核和导出 |
-| P1 生产数据 | 本机合成链路有据，正式源需单验 | 平台规则警、湖与接收回执按来源核实 | 核实资产、漏洞、知识来源及未登记对象 | 明示查空、未查询、查询失败、无可用关联 |
-| P2 模型质量与系统管理 | 用量有接口，复核评价和全平台管理要另核 | 保存模型版本与有人工依据的结果关系 | 核实模板比较、数据源健康、审计与平台运维缺口 | 不拿失败率或改判率当模型准确率 |
-| 后置 响应执行 | 三层建议可读，本站未启用生成 | 保留独立判断版本，按策略生成 | 本期不接审批执行、回写或处置报告 | 区分建议、执行、暂无依据和请求失败 |
-
-### 现成的业务链，避免重做
-
-以下路径统一省略 `/api/v1/socai2`。`{id}` 表示对应的主体标识，精确参数名见 CSV。沿用平台登录态及租户绑定，不新增身份探测依赖。页面从已授权业务接口取数，浏览器不连调查内部服务。
-
-| 入口与动作 | 现有读写 | 页面或助手必须区分 |
+| 需求 | 使用方式 | 还要留意 |
 |---|---|---|
-| 告警筛选、分诊、线索回查 | GET `/alerts`、`/alerts/{id}/analysis`、`/alerts/{id}/clues`、`/risk-levels` | 原始警与后续分诊、人工反馈分开。只展示风险等级 |
-| 事件更新与跨事件联合研判 | GET `/incidents/{id}/updates`、`/analysis-tasks`（接在同一事件后）、`/joint-candidates`，人工点击后 POST `/incidents/{id}/joint-runs` | 新成员触发更新检查，任务与已发布诊断分开。联合研判不自动并案 |
-| 普通或主动调查 | POST `/incidents/{id}/investigation-cases` 或 `/cases/proactive`。GET `/cases/{id}/preparation`、`/cases/{id}/plan-start`，确认用 POST 同一启动地址 | 普通案自动执行，主动案先准备再确认。零成员允许，相关告警先是证据。自动升案按策略，默认关闭 |
-| 调查变更 | GET `/cases/{id}/update-status`，POST `/cases/{id}/scope`、`/cases/{id}/investigations` | 人工确认扩围后增量执行，在途轮保留原范围。扩围与同范围重查分计 |
-| 报告、攻击链与人工判断 | GET `/cases/{id}/investigations/{run_id}/partial-report`、`/cases/{id}/attack-chain`、`/cases/{id}/assessments`。人工判断 POST 同一 assessments 路径，链路核改 POST `/cases/{id}/attack-chain/reviews` | 优先结论、影响、缺口。版本化原报告和复核版并存。业务判定、采用和执行状态独立。确认实线，推测虚线，人工补录留痕 |
-| 协作与经验 | GET `/cases/{id}/war-room`、`/cases/{id}/related-cases`、`/experiences/recommendations` | 记忆是当前调查上下文。知识有出处与版本。普通经验至少两次独立支持，重要人工改判一次可推荐，发布另审。事件和案件无期限 |
+| 运营数据 | `GET /api/v1/socai2/statistics/catalog`，再查 `alerts`、`incidents`、`investigations`、`models`、`knowledge` 或 `human` | [81 项公式与请求](metrics.csv) · [统计合同](../soc-operations-metrics.openapi.json) · [MTTD 返回](examples/statistics-alerts.json)。5 项依赖真实处置记录的指标暂未开放 |
+| 告警、事件、案件 | 按 [20 个场景的查询索引](assistant-scenarios.csv) 从现有业务接口取证，具体字段见[调查字段速查](assistant-query-fields.md) | 只用用户选定的对象和轮次。通用助手问答走 `/api/v1/assistant/conversations`，见[会话请求和返回](examples/conversation.json) |
+| 告警归属 | `GET /api/v1/socai2/incidents/{incident_id}/records/members` 查当前成员及已有加入依据 | 完整历史、预览和纠正操作待平台转发。只解释当时的归属时先补历史读取，不能根据当前共同字段倒推原因 |
+| 经验与知识 | 经验推荐查询走 `/api/v1/socai2/experiences/recommendations`，发布与撤回走平台 `/api/v1/knowledge/investigation-experiences` 相关操作 | 普通经验至少两次独立验证，重要人工改判一次可推荐。推荐、发布、被本轮引用和人工采纳分开记录 |
+| 响应建议 | [只读建议](../response-advice.md)及[三层示例](examples/advice.json) | 本期保留建议结构和显示，不开发处置执行、回写或独立处置报告 |
 
-### 响应建议和旧方案
+### 待平台转发的告警归属操作
 
-`GET /api/v1/socai2/{alerts|incidents|cases}/{subject_id}/response-advice` 只读。分诊、发布诊断、采用案件判断分别提供该层生成依据。案件报告完成也可能还没有采用判断。查询历史用[对应版本参数](../response-advice.md)。生成依赖服务配置和任务消费，页面刷新不派任务。
+以下为调查服务[现有合同](../../../services/api/investigation_http/external_routes/membership.py)，前缀均为 `/api/v1/socai2/alerts/{alert_id}`。先读历史即可支持归并解释。预览和提交用于明确的人工纠正，不由对话自动触发。
 
-1. 请求尚未返回，检查接口耗时、错误及授权。[本机事件与相邻读取复测](../../operations/evidence/flow-close-01-06-20261230-01/response-read.md)包含不同数据库连接设置的对照。
-2. 请求成功先读 `source_state`。`missing` 缺判断依据，`stale` 已过期，`unavailable` 不可核实，`historical` 是指定历史，`current` 是当前有效依据。
-3. 再读 `state`。`not_generated` 没有生成任务，仅凭它无法推断开关状态。仅对匹配当前依据且 `queued/running` 的任务继续自动刷新。`failed/skipped/unknown` 分别说明失败、跳过、结果未知。`completed` 再读 `advice.status/items/gaps`，建议无执行效力。
-4. [三层示例](examples/advice.json)依次给出事件已有诊断尚未生成、案件缺采用依据、告警已有一条核实建议。第三条为结构示例，未在站点触发。
-5. 平台早期 `/cases/{case_id}/results/{result_id}/response` 查询或导入既有 proposal。`POST /cases/{case_id}/responses/{plan_id}/sync` 当前预留 501。上游 `POST /cases/{case_id}/response-links` 未注册到平台。不要把这三条当成新版建议生成接口。
+| 方法和后缀 | 用途 |
+|---|---|
+| `GET /membership-history` | 按归入时间查各版有效期间。缺少历史依据时保留未知 |
+| `POST /membership-preview` | 只读预览调整归属的影响 |
+| `POST /membership-reviews` | 人工确认后按预览版本提交，影响变化时重新预览 |
 
-## 核对范围
+### 避免误接的接口
 
-- [原始需求索引](../../requirements/ai-soc2-requirements.md#p286)、[历史差异](../../requirements/socai2-functional-gaps-20261228.md)、[近期修订与验收](../../operations/evidence/flow-close-01-06-20261230-01/README.md)。历史差异只用于找问题，后续实现和用户已定取舍优先。
-- 调查侧检视 `services/api/investigation_http/external_routes` 与 `services/api/app/socai2`。平台从本机运行镜像的 `spirithub.api.routes` 读取四个路由模块的注册结构，与 `backend/src/spirithub/soc/bridge_contract.json` 和 `web/src/shared/api/generated/live.ts` 按方法加路径对照。无生产数据导出。
-- `/api/v1/socai2` 有 141 个转发操作、3 个文件操作、3 个平台案件方案操作。147 个均有生成类型，含 3 个预留 501。另列上游独有的 1 个操作。助手会话模块另有 30 个登记操作，其中 9 个在本次 Web 生成类型中未匹配，须一并看手写 `features/assistant/api.ts`。例如 stream、skills、promptbooks 已有手写调用。CSV 合计 178 行操作，不等于全部可用或均已接页面。
-- CSV 中上游参数和响应类型取自桥合同，平台自有接口在这些列留空，不能理解成没有参数。`—` 表示该列没有找到对应项。示例只验证所列结构和必要计算，未发真实问题、代人工采用或执行处置。
+- 两个案件专用操作 `POST /api/v1/socai2/cases/{case_id}/ai/messages` 及其下的 `POST /{message_id}/save` 仍预留 501。普通问答、人工判断、调查结果采用分别办理。
+- `GET /api/v1/socai2/{alerts|incidents|cases}/{subject_id}/response-advice` 中的大括号表示三种主体任选其一。先看 `source_state`，区分缺少依据、过期和不可核实，再看 `state`。`not_generated` 表示尚未生成。仅当依据匹配且任务处于 `queued` 或 `running` 时继续刷新。失败或未知时保留错误及可用的 `review_hint`。
+- 案件旧方案读取和导入不负责生成建议。`POST /api/v1/socai2/cases/{case_id}/responses/{plan_id}/sync` 仍预留 501。平台未提供 `response-links`，不能据此宣称执行回写已打通。
+
+## 2. 后续安排
+
+| 事项 | 后续需要的交付 |
+|---|---|
+| 首页分布、运营简报 | [来源和目标分布、运营报告](statistics.md#后续需求)依赖可回查的对象关系、统计快照和版本审核。重点资产和漏洞按可信关系展示，未登记资产仍可查已有观察 |
+| BDW 第二批 | [运行资料、设置、名单和模块取证](boundary.md)另行联验。首装可独立交付，实时调查与在线升级不在本包范围 |
+| 助手补证与交接 | [分批核对 20 个场景](assistant-functional-scenarios.md#建议核对顺序)，包括主动案、攻击链、人工协作、复核报告、知识与记忆 |
+| 数据质量 | 按来源核对投递回执、资产与组织映射、扫描覆盖和知识命中。模型评价需可比样本与人工复核，不能用失败率或改判率代替准确率 |
+
+## 3. 核对范围
+
+2026-12-31 整理，依据 socai2 `b967a105c`、SpiritHub `d78c17f4`、[原始需求](../../requirements/ai-soc2-requirements.md)和[21 调查链验收](../../operations/evidence/flow-enable-21-20261230-01/README.md)。平台 `/api/v1/socai2` 下登记 147 个操作，其中 3 个为 501 预留。索引中还有 30 个助手路由、6 个调查服务独有操作和 1 项仅在旧桥接合同出现的记录。平台与调查服务的同名路径按各自合同解释。
+
+文件名含 `proposed` 的是讨论稿，供评审和模拟。示例均为合成数据。示例中的 `request` 和 `response` 用于展示 HTTP 往返，实际调用只发送相应请求头和请求体。统计示例直接给出响应体。BDW 管理和助手连续问答尚未做端到端验收。
