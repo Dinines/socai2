@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import os
 from datetime import datetime, timedelta
 from ipaddress import ip_address
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -122,9 +124,22 @@ def policy(tenant):
     try:
         return asset_platform.policy(str(tenant))
     except NotImplementedError:
-        return {"reason": "disabled"}
+        reason = "disabled"
     except Exception:  # noqa: BLE001 - isolate adapter failures
-        return {"reason": "configuration_error"}
+        reason = "configuration_error"
+    profile = {"reason": reason}
+    if path := os.getenv("SOCAI2_ASSET_LOCAL_PROFILE"):
+        try:
+            ttl = json.loads(Path(path).read_text(encoding="utf-8"))[
+                "finding_ttl_seconds"
+            ]
+            if type(ttl) is not int or ttl <= 0:
+                raise ValueError
+            timedelta(seconds=ttl)
+            profile.update(finding_ttl_seconds=ttl, digest=digest(["local", ttl]))
+        except (OSError, OverflowError, ValueError, KeyError, TypeError):
+            profile["reason"] = "configuration_error"
+    return profile
 
 
 async def prepare(
@@ -389,6 +404,8 @@ def classify_findings(scope, target, links, rows):
             [
                 links[0]["platform"]["platform_asset_id"]
                 if links
+                else ["local", row["asset_id"]]
+                if row["channel"] == "local"
                 else [
                     target["target_ref"],
                     row["run_target_id"],
@@ -430,12 +447,70 @@ def classify_findings(scope, target, links, rows):
     return list(grouped.values())
 
 
-async def read_findings(service, scope, links, sources):
-    rows = []
+async def independent_local(service, scope, target, result):
+    # The inventory query echoes the request namespace. Check the actual
+    # registration separately before relying on it without a platform link.
+    if (
+        scope["truncated"]
+        or not target.get("namespace")
+        or len(target["local_assets"]) != 1
+    ):
+        return
+    local = target["local_assets"][0]
+    if not covers(scope, target, local) or not all(
+        isinstance(local.get(k), str) and local[k].strip()
+        for k in ("source", "external_id", "version")
+    ):
+        return
+    sources = result["sources"]
+    if not scope.get("max_age_seconds"):
+        sources["local"] = "not_configured"
+        return
+    async with service.transaction(UUID(scope["tenant_id"]), readonly=True) as store:
+        confirmed = await store.db.scalar(
+            text("""
+            SELECT 1 FROM public.assets
+             WHERE tenant_id=:tenant AND id=:id AND updated_at=:updated
+               AND metadata->>'source_namespace'=:namespace
+               AND metadata->>'source'=:source AND metadata->>'external_id'=:external_id
+               AND metadata->>'version'=:version
+        """),
+            {
+                "tenant": store.tenant_id,
+                "id": UUID(local["asset_id"]),
+                "updated": time_of(local["updated_at"]),
+                "namespace": target["namespace"],
+                "source": local["source"],
+                "external_id": local["external_id"],
+                "version": local["version"],
+            },
+        )
+        if not confirmed:
+            return
+        rows = await read_local(
+            store, local["asset_id"], time_of(scope["as_of"]), scope["limit"]
+        )
+    sources["local"] = (
+        "partial" if len(rows) > scope["limit"] else "completed" if rows else "empty"
+    )
+    rows = rows[: scope["limit"]]
+    for row in rows:
+        row["channel"] = "local"
+        if not scope.get("include_title"):
+            row.pop("title", None)
+    result["local_identity"] = dict(local, source_namespace=target["namespace"])
+    result["refs"] = classify_findings(scope, target, [], rows)
+    return rows
+
+
+async def read_findings(service, scope, links, sources, local_rows):
+    rows = list(local_rows or [])
     cutoff = time_of(scope["as_of"])
     tenant = scope["tenant_id"]
     limit = scope["limit"]
     for channel in ("local", "platform"):
+        if channel == "local" and local_rows is not None:
+            continue
         batch = []
         overflow = False
         try:
@@ -670,10 +745,18 @@ async def collect(service, prepared, *, deadline=None):
             identities=[],
         )
         results.append(result)
-        if scope["unavailable"]:
-            continue
         if not scope["limit"] or len(results) > scope["limit"]:
             sources["identity"] = "omitted"
+            continue
+        local_rows = None
+        try:
+            async with asyncio.timeout_at(deadline):
+                local_rows = await independent_local(service, scope, target, result)
+        except TimeoutError:
+            sources["local"] = "unknown"
+        except Exception:  # noqa: BLE001 - independent inventory failure
+            sources["local"] = "failed"
+        if scope["unavailable"]:
             continue
         try:
             async with asyncio.timeout_at(deadline):
@@ -685,7 +768,9 @@ async def collect(service, prepared, *, deadline=None):
                 status, links = resolve_target(scope, target, identities)
                 result.update(mapping_status=status, links=links)
                 if links:
-                    rows = await read_findings(service, scope, links, sources)
+                    rows = await read_findings(
+                        service, scope, links, sources, local_rows
+                    )
                     result["refs"] = classify_findings(scope, target, links, rows)
                 elif status == "unregistered":
                     sources["scans"] = "not_queried"
@@ -771,6 +856,8 @@ async def save_finding_refs(store, result):
     if row.receipt is not None or result["replay"]:
         return result["query_id"]
     receipt = {k: result[k] for k in ("mapping_status", "sources", "identities")}
+    if "local_identity" in result:
+        receipt["local_identity"] = result["local_identity"]
     if "scan_coverage" in result:
         receipt["scan_coverage"] = result["scan_coverage"]
     receipt["invalidated"] = await current(store, scope)
@@ -854,6 +941,8 @@ def model_findings(basis):
                         "observed_at": ref["observed_at"],
                         "basis": "未登记目标的已有服务扫描发现，仅说明潜在影响"
                         if row["channel"] == "scan"
+                        else "本地登记资产已有发现，未核实平台关联，仅说明潜在影响"
+                        if row["channel"] == "local" and not query["links"]
                         else "登记资产已有发现，仅说明潜在影响",
                     }.items()
                     if v is not None

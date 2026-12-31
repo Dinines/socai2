@@ -9,6 +9,8 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from pydantic import ValidationError
+
 from app.models.alert import CorrelationBasis, FusedAlert, RawAlert
 from app.services.delivery_recovery import make_snapshot
 from app.services.membership_preview import (
@@ -19,7 +21,6 @@ from app.services.membership_preview import (
 )
 from app.services.membership_preview.identity import freeze
 from app.services.membership_preview.snapshot import Candidate, Member
-from pydantic import ValidationError
 
 ROOT = "raw_event.ocsf_event."
 AT = datetime(2026, 1, 1, tzinfo=UTC)
@@ -464,3 +465,51 @@ async def test_isolated_postgres():
         assert before == await _state(conn, t)
     finally:
         await conn.close()
+
+
+def platform_rules(tenant):
+    from .test_platform_detection import detection
+
+    connector = str(uuid4())
+    first = detection(1)
+
+    def make(same_trigger):
+        payload = detection(1)
+        payload.update(tenant_id=str(tenant), connector_id=connector, source="lyc-platform", connector_type="lyc-platform")
+        if same_trigger:
+            for key in ("event_time", "source_event_ids"):
+                payload[key] = first[key]
+            for key in ("trigger_event_id", "detection_sources", "window_start_at", "window_end_at"):
+                payload["raw_event"][key] = first["raw_event"][key]
+        raw = RawAlert.model_validate_json(json.dumps(payload))
+        raw.id = raw.deterministic_id()
+        return raw
+
+    return make(True), make(True), make(False)
+
+
+def platform_policy(raw):
+    contract = policy(raw).sources[0].model_dump()
+    contract["trusted_fields"] = ["event_time", "raw_event.trigger_event_id"]
+    return policy(raw, sources=[contract])
+
+
+def test_platform_trigger_requires_verified_envelope_contract_and_clock():
+    first, second, other = platform_rules(uuid4())
+    site = platform_policy(first)
+    assert first.rule_id != second.rule_id
+    pair = snapshot(second, candidate(first), received=second.event_time)
+    report = decide_membership(pair, site)
+    assert report["action"] == "join"
+    member = report["candidates"][0]["members"][0]
+    assert member["matches"] == ["platform_trigger"]
+    check = member["checks"]["platform_trigger"]
+    assert check["incoming_paths"] == check["member_paths"] == ["raw_event.trigger_event_id"]
+    assert decide_membership(pair, policy(first))["action"] == "new_incident"
+    assert decide_membership(pair, policy(first, sources=[]))["action"] == "new_incident"
+    late = replace(pair, received_at=second.event_time + timedelta(seconds=31))
+    assert decide_membership(late, site)["action"] == "new_incident"
+    vendor = second.model_copy(update={"field_metadata": {}})
+    for incoming, members in [(other, [first]), (second, [first, other]), (vendor, [first])]:
+        state = snapshot(incoming, candidate(*members), received=incoming.event_time)
+        assert decide_membership(state, site)["action"] == "new_incident"

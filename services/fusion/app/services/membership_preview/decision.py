@@ -14,6 +14,7 @@ from .policy import (
     PROCESS,
     RULES,
     SESSION,
+    TRIGGER,
     MembershipPolicy,
 )
 from .snapshot import Candidate, Snapshot
@@ -39,18 +40,20 @@ def _weak(left, right):
 def _compare(incoming: Observation, member: Observation, policy):
     left, right = incoming.values, member.values
     checks, matches, conflicts = {}, [], []
-    for name, keys in RULES.items():
+    platform = TRIGGER in incoming.paths or TRIGGER in member.paths
+    rules = {"platform_trigger": (TRIGGER,)} if platform else RULES
+    for name, keys in rules.items():
         missing = [k for k in keys if k not in left or k not in right]
         different = [k for k in keys if k in left and k in right and left[k] != right[k]]
         if not missing and not different:
             matches.append(name)
         checks[name] = {
-            "incoming_paths": [incoming.paths[k] for k in keys],
-            "member_paths": [member.paths[k] for k in keys],
+            "incoming_paths": [incoming.paths[k] for k in keys if k in incoming.paths],
+            "member_paths": [member.paths[k] for k in keys if k in member.paths],
             "missing_or_invalid": missing,
             "different": different,
         }
-    for key in (GROUP, DEVICE, PROCESS, *ACCOUNT, *SESSION):
+    for key in (TRIGGER, GROUP, DEVICE, PROCESS, *ACCOUNT, *SESSION):
         if key in left and key in right and left[key] != right[key]:
             conflicts.append(key)
 

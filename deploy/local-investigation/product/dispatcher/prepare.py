@@ -137,6 +137,7 @@ def overlay(kit, history=None):
             env[MANIFEST] = history["manifest"]["target"]
     mounts = [
         bind(ROOT / "services/api/app", "/app/app"),
+        bind(ROOT / "deploy/local-investigation/asset-local-policy.json", env["SOCAI2_ASSET_LOCAL_PROFILE"]),
         *(history.values() if history else [bind(ROOT / CFG["profile"], env[MEMORY])]),
         *(
             bind(ROOT / "services" / adapter / name, str(Path("/app") / adapter / name))

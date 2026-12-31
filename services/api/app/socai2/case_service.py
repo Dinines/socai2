@@ -631,15 +631,12 @@ class CaseService(BaselineService):
             return await report_entities(store, draft)
 
     async def experience_recommendations(self, tenant_id):
-        from .experience_publication import selectable_conditions
+        from .experience_publication import with_selectable_conditions
         from .experience_recommendations import recommendations
 
         async with self.transaction(tenant_id, readonly=True) as store:
             page = await recommendations(store)
-        return page.model_copy(update={"items": [
-            row.model_copy(update={"selectable_conditions": selectable_conditions(row)})
-            for row in page.items
-        ]})
+        return with_selectable_conditions(page)
 
     async def experience_publications(self, tenant_id):
         from .experience_publication import publications

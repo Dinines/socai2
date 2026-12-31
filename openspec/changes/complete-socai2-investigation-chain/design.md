@@ -1,5 +1,8 @@
 # 调查链设计
 
+
+[21 功能接通、程序兜底与直接验收](investigation_interfaces/flow-enable-21-20261230.md)
+
 本轮已确认的执行口径及分工见[实施合同](investigation_interfaces/alert-investigation-implementation-20261229.md#实施约定)。R1a 只处理当前诊断和下一轮取材，R1b 处理已经冻结的案件依赖。下文历史批次中仅人工首案、案件必须有成员、知识只在案件中检索等约束按对应步骤替换，不能用后续设计解释当前运行行为。
 
 2026-12-29 · [分步实施设计与首个修改范围](investigation_interfaces/alert-investigation-implementation-20261229.md) · [跨工作台人工协作](../../../docs/design/alert-incident-case-collaboration-20261229.md) · [现有操作及入口](../../../docs/integration/case-workspace-actions.md)。R 系列先核入选材料换版的全程时效，再处理知识、归并、触发与题级更新。页面 20 系列仍按各自记录验收，不能据此认定后台增量已实现。

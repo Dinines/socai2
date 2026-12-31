@@ -4,10 +4,10 @@ import sys
 
 from config import API_ROLE, DATABASE, FUSION_ROLE, LAKE, ROOT
 
-SUPPORT_TABLES = {"tenants", "users", "api_keys", "connectors", "tenant_llm_credentials", "assets", "threat_intel_iocs",
+SUPPORT_TABLES = {"tenants", "users", "api_keys", "connectors", "tenant_llm_credentials", "assets", "asset_vulnerabilities", "threat_intel_iocs",
     "user_risk_profiles", "insider_indicators", "roles", "permissions", "role_permissions", "user_roles",
     "privilege_grants", "permission_conditions"}
-CONTEXT_TABLES = {"assets", "threat_intel_iocs", "user_risk_profiles", "insider_indicators", "aisoc_kb_documents",
+CONTEXT_TABLES = {"assets", "asset_vulnerabilities", "threat_intel_iocs", "user_risk_profiles", "insider_indicators", "aisoc_kb_documents",
                   "connectors", "tenant_llm_credentials"}
 HISTORY_TABLES = {"alert_materials", "alert_source_refs", "alert_objects", "alert_assessments", "case_assessments",
     "case_assessment_sources", "case_assessment_members", "artifacts", "results", "result_members", "task_revisions",

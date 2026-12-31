@@ -507,3 +507,99 @@ async def test_unproven_or_conflicting_mapping(inventory, monkeypatch, scenario)
 
 def _denied(tenant_id):
     raise PermissionError("asset_platform_tenant_mismatch")
+
+
+@pytest.mark.parametrize(
+    "failure", ["disabled", "timeout", "other_namespace", "expired"]
+)
+async def test_independent_local(inventory, monkeypatch, failure):
+    from pathlib import Path
+
+    from app.socai2.case_preparation_contracts import ProactiveCaseCreate
+    from app.socai2.proactive_assets import collect_background
+    from test_socai2_proactive_http_pg import proactive_body
+
+    inv = inventory
+    monkeypatch.setenv(
+        "SOCAI2_ASSET_LOCAL_PROFILE",
+        str(
+            Path(__file__).resolve().parents[3]
+            / "deploy/local-investigation/asset-local-policy.json"
+        ),
+    )
+    if failure != "timeout":
+        monkeypatch.setattr(asset_platform, "policy", lambda tenant: _disabled())
+    identity = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(asset_platform, "read_identity", identity)
+    namespace = "fusion.v1"
+    async with inv.flow.service.transaction(inv.tenant) as store:
+        await store.db.execute(
+            text("""
+            UPDATE public.assets SET ip_addresses='{}'
+            WHERE tenant_id=:tenant AND id=:other
+        """),
+            {"tenant": inv.tenant, "other": inv.asset_ids[1]},
+        )
+        await store.db.execute(
+            text("""
+            UPDATE public.assets SET metadata=metadata || jsonb_build_object('source_namespace', CAST(:ns AS text))
+            WHERE tenant_id=:tenant AND id=:aid
+        """),
+            {
+                "tenant": inv.tenant,
+                "aid": inv.asset_ids[0],
+                "ns": namespace if failure != "other_namespace" else uuid4().hex,
+            },
+        )
+        if failure == "expired":
+            await store.db.execute(
+                text("""
+                UPDATE public.assets SET metadata=metadata || jsonb_build_object('valid_to', CAST(:until AS text))
+                WHERE tenant_id=:tenant AND id=:aid
+            """),
+                {
+                    "tenant": inv.tenant,
+                    "aid": inv.asset_ids[0],
+                    "until": inv.flow.event_time.isoformat(),
+                },
+            )
+    rid = await inv.run(available=False)
+    basis, risk, links = await inv.basis(rid)
+    (query,) = basis["queries"]
+    assert not links and risk["gaps"] and inv.registered_calls == 0
+    assert query["sources"]["platform"] == "not_queried"
+    assert query["sources"]["identity"] == (
+        "unknown" if failure == "timeout" else "disabled"
+    )
+    if failure in {"other_namespace", "expired"}:
+        assert not risk["findings"] and not basis["model_items"]
+        return
+    assert query["sources"]["local"] == "completed"
+    assert query["local_identity"]["source_namespace"] == namespace
+    assert len(risk["findings"]) == len(basis["model_items"]) == 1
+    assert basis["model_items"][0]["component"] == inv.local_component
+    scope = ProactiveCaseCreate.model_validate(proactive_body())
+    evidence = {
+        "logs": [],
+        "alerts": [
+            {
+                "source_namespace": namespace,
+                "observations": {
+                    "dst_endpoint.ip": inv.flow.dst,
+                    "dst_endpoint.port": inv.port,
+                    "connection_info.protocol_name": "tcp",
+                    "event_time": inv.flow.event_time.isoformat(),
+                },
+            }
+        ],
+    }
+    items, state = await collect_background(
+        inv.flow.service, inv.tenant, scope, evidence
+    )
+    assert state == "partial" and items[0]["gaps"]
+    assert items[0]["findings"][0]["component"] == inv.local_component
+    assert items[0]["sources"]["platform"] == "not_queried"
+
+
+def _disabled():
+    raise NotImplementedError

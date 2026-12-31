@@ -118,6 +118,8 @@ def _view(result):
                 "title": row.get("title"),
                 "basis": "未登记目标的已有服务扫描发现，仅说明潜在影响"
                 if row["channel"] == "scan"
+                else "本地登记资产已有发现，未核实平台关联，仅说明潜在影响"
+                if row["channel"] == "local" and not result["links"]
                 else "登记资产已有发现，仅说明潜在影响",
             }
         )
@@ -151,16 +153,13 @@ async def collect_background(service, tenant, scope, evidence):
             }
             for t in selected
         ]
-        if not profile.get("reason"):
-            params = {
-                "tenant": tenant,
-                "keys": json.dumps(list({digest(k): k for k in keys}.values())),
-                "fetch_limit": limit + 1,
-            }
-            rows = (await store.db.scalars(text(QUERIES["assets"]), params)).all()
-            asset_context.attach_local_assets(selected, rows[:limit])
-        else:
-            rows = []
+        params = {
+            "tenant": tenant,
+            "keys": json.dumps(list({digest(k): k for k in keys}.values())),
+            "fetch_limit": limit + 1,
+        }
+        rows = (await store.db.scalars(text(QUERIES["assets"]), params)).all()
+        asset_context.attach_local_assets(selected, rows[:limit])
     query = {
         "tenant_id": str(tenant),
         "instance": profile.get("instance"),
@@ -194,7 +193,11 @@ async def collect_background(service, tenant, scope, evidence):
     )
     items = [_view(r) for r in results]
     evidence["asset_basis"] = results
-    if all(item["mapping_status"] == "unavailable" for item in items):
+    if all(
+        item["mapping_status"] == "unavailable"
+        and item["sources"]["local"] == "not_queried"
+        for item in items
+    ):
         return items, "unavailable"
     if len(targets) > limit or any(item["gaps"] for item in items):
         return items, "partial"

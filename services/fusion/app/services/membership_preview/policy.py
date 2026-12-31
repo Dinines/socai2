@@ -18,6 +18,8 @@ Positive = Annotated[StrictInt, Field(gt=0)]
 
 # Keys are scoped to one received observation. In particular, process !=
 # actor.process, and a user name, PID or endpoint address is never an instance.
+TRIGGER = "trigger_event_id"
+TRIGGER_PATH = "raw_event." + TRIGGER
 GROUP = "metadata.correlation_uid"
 DEVICE = "device.uid"
 PROCESS = "process.uid"
@@ -33,7 +35,7 @@ RULES = {
 }
 OCSF_FIELDS = {field for rule in RULES.values() for field in rule if field != "rule_id"} | {OUTCOME}
 ROOTS = ("raw_event.ocsf_event.", "raw_event.")
-PATHS = {"rule_id", "event_time"} | {root + key for root in ROOTS for key in OCSF_FIELDS}
+PATHS = {"rule_id", "event_time", TRIGGER_PATH} | {root + key for root in ROOTS for key in OCSF_FIELDS}
 
 
 class SourceContract(BaseModel):

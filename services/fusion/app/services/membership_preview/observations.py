@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from uuid import UUID
 
 from app.models.alert import RawAlert
 from app.services.lake_alert_selection import field
@@ -17,6 +18,8 @@ from .policy import (
     OUTCOME,
     ROOTS,
     SESSION,
+    TRIGGER,
+    TRIGGER_PATH,
     MembershipPolicy,
     SourceContract,
 )
@@ -111,6 +114,17 @@ def observe(alert: RawAlert, policy: MembershipPolicy) -> Observation:
     contract = next((s for s in policy.sources if s.domain == domain(alert)), None)
     trusted = contract.trusted_fields if contract else frozenset()
     raw = alert.raw_event
+    # thaw() validates the reserved platform envelope and detection sources
+    # via RawAlert. Vendor fields and extra OCSF projections cannot opt in.
+    if "platform_detection" in alert.field_metadata:
+        at, time_issue = _clock(alert, {}, trusted)
+        values, gaps = {}, {}
+        if TRIGGER_PATH in trusted:
+            values[TRIGGER] = str(UUID(str(raw[TRIGGER])))
+        else:
+            gaps[TRIGGER_PATH] = "untrusted"
+        return Observation(alert, contract, at, time_issue, values, {TRIGGER: TRIGGER_PATH}, gaps, [], False)
+
     wrapped = "ocsf_event" in raw
     doc = raw["ocsf_event"] if wrapped else raw
     if not isinstance(doc, dict) or (not wrapped and type(doc.get("class_uid")) is not int):

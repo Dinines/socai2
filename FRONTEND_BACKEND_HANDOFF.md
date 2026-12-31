@@ -1,6 +1,9 @@
 # 告警、事件与 Case 前后端交接
 
-2026-12-30 · [21 发布与新批验收](docs/operations/evidence/flow-release-21-20261230-01/README.md)。线上实际服务、建议失败、可信来源和部分报告的验收范围见回执。
+2026-12-30 · [21 归并与调查验收](docs/operations/evidence/flow-enable-21-20261230-01/README.md) · [上批发布](docs/operations/evidence/flow-release-21-20261230-01/README.md)。告警交接字段保持。平台同触发活动可合并，页面按服务端实际归属展示。案件有有效主结论时，即使报告部分交付，也要展示已保存结论、影响、待核项和缺口。
+
+- [经验审核](docs/integration/experience-review.openapi.json)按推荐项读取 `selectable_conditions_available`。显式为假提示配置不可用，真且 `selectable_conditions` 为空表示暂无可选条件。旧响应缺字段按原列表展示。
+- [独立响应建议](docs/integration/response-advice.md)按当前来源、任务状态和 `review_hint` 展示。提示非空时单列“程序复核提示”，保留失败或未知状态。不得将提示展示为模型建议或处置结果。本站新批告警、事件、案件均有模型建议。异常提示经本地替身和组件验证。
 
 **2026-12-30 工作树**　先看[后端交接清单、接口索引和合成示例](docs/integration/backend-handoff-20261230/README.md)。包含 SOC 指标、态势分布、安全助手、BDW 和响应建议。历史接口数量和站点验证仅适用于各自批次。
 

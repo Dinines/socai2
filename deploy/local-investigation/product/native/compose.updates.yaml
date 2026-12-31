@@ -9,7 +9,11 @@ services:
     environment:
       SOCAI2_POSTGRES_JIT: "off"
       SOCAI2_MEMBERSHIP_CONFIG_FILE: /app/config/membership.json
+      SOCAI2_ASSET_LOCAL_PROFILE: /app/config/asset-local-policy.json
     volumes:
+      - <<: *update-file
+        source: ../../asset-local-policy.json
+        target: /app/config/asset-local-policy.json
       - <<: *update-file
         source: ../../../../services/api/app/core/config.py
         target: /app/app/core/config.py

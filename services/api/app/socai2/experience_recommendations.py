@@ -27,6 +27,7 @@ class ExperienceSource(Contract):
 
 class ExperienceRecommendation(Contract):
     selectable_conditions: list[str] = Field(default_factory=list)
+    selectable_conditions_available: bool = False
     id: UUID
     version: str
     topic: str

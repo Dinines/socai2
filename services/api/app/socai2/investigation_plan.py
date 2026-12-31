@@ -200,7 +200,7 @@ async def assemble_plan(
                 "findings": [{k: v for k, v in f.items() if k != "ref_id" and v is not None}
                              for f in item["findings"]],
             }
-            for item in background if item["mapping_status"] in ("matched", "unregistered")
+            for item in background if item["findings"] or item["mapping_status"] in ("matched", "unregistered")
         ]
     if scope:
         view.update(

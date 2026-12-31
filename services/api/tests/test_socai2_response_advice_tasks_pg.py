@@ -8,12 +8,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from response_advice_pg_sources import seed
-from sqlalchemy import URL, insert, text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_socai2_response_advice import choice, context
-
 from app.models.tenant import Tenant
 from app.socai2.baseline_store import StoreError, digest, encoded
 from app.socai2.response_advice_generation import AdvicePolicy, AdviceProjection
@@ -23,9 +17,14 @@ from app.socai2.response_advice_tasks import (
     enqueue_advice,
 )
 from app.socai2.runtime_policy import active_policy
+from httpx import ASGITransport, AsyncClient
 from investigation_http.adapters.identity import BusinessContext
 from investigation_http.dependencies import response_advice_service
 from investigation_http.main import app
+from response_advice_pg_sources import seed
+from sqlalchemy import URL, insert, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_socai2_response_advice import choice, context
 
 ROOT = Path(__file__).resolve().parents[3]
 PROFILE = os.getenv("SOCAI2_ADVICE_TEST_PROFILE")
@@ -71,11 +70,13 @@ async def test_source(database, kind):
     source = await seed(owner, tenant, kind)
     service = ResponseAdviceService(reader)
     before = await service.read(tenant, kind, source.subject_id)
+    assert before.review_hint and before.advice is None and before.task_id is None
     assert before.state == "not_generated" and before.source == source
     async with ResponseAdviceService(writer).transaction(tenant) as store:
         task = await enqueue_advice(store, source)
         assert task == await enqueue_advice(store, source)
     current = await service.read(tenant, kind, source.subject_id)
+    assert current.review_hint is None
     assert current.state == "queued" and current.task_id == task
 
 
@@ -180,6 +181,7 @@ async def test_pg_through_http(database, kind, monkeypatch):
 
     async def observe_running():
         view = await service.read(tenant, kind, source.subject_id)
+        assert view.review_hint is None
         assert view.state == "running" and view.advice is None
         assert await consumer.run_one(tenant) is None
 
@@ -206,6 +208,7 @@ async def test_pg_through_http(database, kind, monkeypatch):
         response = await http_read(monkeypatch, reader, tenant, source, query)
         assert response.status_code == 200
         data = response.json()
+        assert data["review_hint"] is None
         assert data["source_state"] == state and data["advice"] == current.advice.model_dump(mode="json")
         assert not {"request", "receipt"} & data.keys()
     wrong = {**params, ("assessment_id" if kind == "case" else "run_id"): uuid4()}
@@ -229,6 +232,42 @@ async def test_pg_through_http(database, kind, monkeypatch):
         assert snapshot["request"]["request"]["wire"] == wire
         assert snapshot["receipt"]["model"]["execution"] == "returned"
         assert snapshot["receipt"]["current_at_finish"]
+
+
+@pytest.mark.parametrize("kind,basis", [("alert", "分诊"), ("incident", "成员告警"), ("case", "成员事件")])
+@pytest.mark.parametrize("mode", ["invalid", "unknown", "unavailable", "mismatch"])
+async def test_current_review_hint_through_http(database, monkeypatch, kind, basis, mode):
+    tenant, owner, writer, reader = database
+    source = await seed(owner, tenant, kind)
+    task = await register(writer, tenant, source)
+    gateway = Gateway()
+    gateway.mode = mode
+
+    async def prepare(store, resolved):
+        if mode == "unavailable":
+            raise StoreError("model_not_configured", 503)
+        if mode == "mismatch":
+            raise StoreError("advice_projection_mismatch", 422)
+        return await project(store, resolved)
+
+    await worker(writer, gateway, prepare).run_one(tenant)
+    current = (await http_read(monkeypatch, reader, tenant, source, {})).json()
+    assert current["state"] == ("unknown" if mode == "unknown" else "failed")
+    assert current["advice"] is None and current["error_code"]
+    assert current["task_id"] == str(task) and current["attempt"] == 1
+    if mode == "mismatch":
+        assert current["review_hint"] is None
+    else:
+        assert basis in current["review_hint"]
+        assert current["review_hint"].startswith("先核对") == (mode == "unknown")
+    params = (
+        {"assessment_id": source.assessment_id}
+        if kind == "case"
+        else {"run_id": source.run_id, "result_id": source.result_id}
+    )
+    history = (await http_read(monkeypatch, reader, tenant, source, params)).json()
+    assert history == {**current, "source_state": "historical", "review_hint": None}
+    assert len(gateway.calls) == int(mode in ("invalid", "unknown"))
 
 
 async def test_retry_only_known_failure_keeps_original(database):
@@ -377,6 +416,7 @@ async def test_missing_candidates_never_sent(database):
 
     await worker(writer, gateway, empty).run_one(tenant)
     view = await ResponseAdviceService(reader).read(tenant, "case", source.subject_id)
+    assert view.review_hint and view.advice is None
     assert view.state == "skipped" and view.error_code == "no_eligible_target" and not gateway.calls
 
 
@@ -410,12 +450,13 @@ async def test_cancellation_after_return_still_saves_once(database, monkeypatch)
 async def test_no_source_no_work_and_disabled(database):
     tenant, owner, writer, reader = database
     source = await seed(owner, tenant, "alert")
-    async with owner.begin() as db:
-        await db.execute(
+    async with ResponseAdviceService(owner).transaction(tenant) as store:
+        await store.db.execute(
             text("UPDATE socai2.alerts SET latest_triage_id=NULL WHERE tenant_id=:t AND id=:i"),
             {"t": tenant, "i": source.subject_id},
         )
     view = await ResponseAdviceService(reader).read(tenant, "alert", source.subject_id)
+    assert view.review_hint is None
     assert view.source_state == "missing" and view.source is None and view.task_id is None
     with pytest.raises(StoreError):
         await register(writer, tenant, source)

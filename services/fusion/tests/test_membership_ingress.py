@@ -12,6 +12,7 @@ from uuid import uuid4
 import asyncpg
 import pytest
 import pytest_asyncio
+
 from app.core.config import settings
 from app.models.alert import FusedAlert, FusionDecision, RawAlert
 from app.services import socai2_analysis_tasks
@@ -295,3 +296,36 @@ def test_initial_wait_config_rejects_out_of_range_values():
         with pytest.raises(ValueError):
             socai2_analysis_tasks._wait_options({"incident_initial_wait_seconds": seconds,
                 "automatic_window_seconds": 12, "incident_check_interval_seconds": 10})
+
+
+@pytest.mark.asyncio
+async def test_platform_trigger_membership_and_replay(site):
+    from .test_membership_preview import platform_policy, platform_rules
+
+    tenant, sink, conn = site
+    first, second, other = platform_rules(tenant)
+    await conn.execute(
+        """INSERT INTO public.connectors
+           (id,tenant_id,name,connector_type,category,is_enabled,auth_config,connector_config,
+            health_status,events_ingested,events_dropped,error_count,oauth_provisioned,
+            oauth_refresh_failures,tags,created_at,updated_at)
+           VALUES ($1,$2,$3,$3,$3,true,'{}','{}',$3,0,0,0,false,0,'[]',now(),now())""",
+        first.connector_id, tenant, first.connector_type,
+    )
+    sink.membership_policy = platform_policy(first)
+    results = await asyncio.gather(*(sink.persist(prepared(raw)) for raw in (first, second)))
+    assert all(result.persisted for result in results)
+    assert (await sink.persist(prepared(other))).persisted
+    assert (await sink.persist(prepared(first))).outcome is PersistOutcome.DUPLICATE
+    target = (await receipt(sink, first)).incident_id
+    assert (await receipt(sink, second)).incident_id == target
+    assert (await receipt(sink, other)).incident_id != target
+    counts = await state(conn, tenant)
+    assert counts["alerts"] == counts["incident_alerts"] == counts["membership_decisions"] == 3
+    assert counts["incidents"] == 2 and counts["analysis_tasks"] == 5
+    rows = await conn.fetch("""SELECT alert_task_id,incident_task_id,report
+        FROM socai2.membership_decisions WHERE tenant_id=$1 AND incident_id=$2 ORDER BY member_version""",
+        tenant, target)
+    assert len({row["alert_task_id"] for row in rows if row["alert_task_id"]}) == 2
+    assert rows[0]["incident_task_id"] and rows[1]["incident_task_id"] is None
+    assert json.loads(rows[1]["report"])["candidates"][0]["members"][0]["matches"] == ["platform_trigger"]

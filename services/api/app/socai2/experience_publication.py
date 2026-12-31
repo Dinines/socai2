@@ -59,11 +59,28 @@ def _options(recommendation, profile):
 
 
 def selectable_conditions(recommendation) -> list[str]:
+    profile, _ = knowledge_config.load()
+    return _options(recommendation, profile)
+
+
+def with_selectable_conditions(page: experience_recommendations.RecommendationPage):
+    if not page.items:
+        return page
     try:
         profile, _ = knowledge_config.load()
     except SourceUnavailable:
-        return []
-    return _options(recommendation, profile)
+        # Raw recommendations default to unavailable and remain readable.
+        return page
+    items = [
+        row.model_copy(
+            update={
+                "selectable_conditions": _options(row, profile),
+                "selectable_conditions_available": True,
+            }
+        )
+        for row in page.items
+    ]
+    return page.model_copy(update={"items": items})
 
 
 class ExperiencePublications(Contract):

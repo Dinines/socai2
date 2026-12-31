@@ -41,6 +41,7 @@ def main():
         "SOCAI2_SUBJECT_RISK_CONFIG_FILE": str(defaults / "subject-risk.json"),
         "SOCAI2_CASE_ALLOCATION_CONFIG_FILE": str(defaults / "case-allocation.json"),
         "SOCAI2_MEMBERSHIP_CONFIG_FILE": str(defaults / "membership.example.json"),
+        "SOCAI2_ASSET_LOCAL_PROFILE": str(defaults / "asset-local-policy.json"),
     })
     # Importing ORM metadata must not search the repository's .env.
     previous = os.getcwd()

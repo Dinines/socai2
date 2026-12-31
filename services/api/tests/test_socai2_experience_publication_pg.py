@@ -9,6 +9,14 @@ import test_socai2_experience_recommendations_pg as reviews
 from app.socai2 import experience_publication as pub
 from app.socai2 import knowledge_config, knowledge_lifecycle, knowledge_source
 from app.socai2.baseline_store import StoreError, digest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from investigation_http.adapters.identity import (
+    BusinessContext,
+    configure_trusted_access,
+)
+from investigation_http.dependencies import case_service
+from investigation_http.external_routes.experiences import router
 from test_socai2_knowledge_lifecycle_pg import Index
 
 flow, pytestmark = reviews.flow, reviews.pytestmark
@@ -28,6 +36,45 @@ async def test_reviewed_guidance_publication(flow, monkeypatch):
         await reviews.feedback(api, f.moving)
         await reviews.feedback(api, other)
     (item,) = await reviews.read(f)
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    configure_trusted_access(app)
+    app.state.business_context = BusinessContext(
+        f.tenant, f.actor.user_id, f.actor.name
+    )
+    app.dependency_overrides[case_service] = lambda: f.cases
+
+    async def check_choices(available, expected):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as http:
+            response = await http.get("/api/v1/socai2/experiences/recommendations")
+        assert response.status_code == 200
+        (row,) = response.json()["items"]
+        assert row.pop("selectable_conditions_available") is available
+        assert row.pop("selectable_conditions") == expected
+        assert row == item.model_dump(
+            mode="json",
+            exclude={"selectable_conditions", "selectable_conditions_available"},
+        )
+
+    choices = pub.selectable_conditions(item)
+    assert choices
+    await check_choices(True, choices)
+    with monkeypatch.context() as patch:
+
+        def unavailable():
+            raise pub.SourceUnavailable("knowledge_profile_missing_or_invalid")
+
+        patch.setattr(knowledge_config, "load", unavailable)
+        await check_choices(False, [])
+        empty = profile.model_copy(deep=True)
+        for name, facet in empty.applicability.facets.items():
+            empty.applicability.facets[name] = facet.model_copy(update={"topic": False})
+        patch.setattr(knowledge_config, "load", lambda: (empty, fingerprint))
+        await check_choices(True, [])
+
     vectors = Index([])
     async with f.cases.transaction(f.tenant) as store:
         now = await store.now()

@@ -44,6 +44,32 @@ class AdviceView(Contract):
     attempt: int = Field(ge=0)
     error_code: str | None
     advice: ResponseAdvice | None
+    review_hint: str | None = None
+
+
+_REVIEW_HINTS = {
+    "alert": "对照当前分诊依据和告警原始记录，核实活动时间、涉及对象及该活动是否获授权。",
+    "incident": "对照当前事件诊断和成员告警时间线，逐条核实关联依据，标出尚未证实的受影响对象。",
+    "case": "对照案件当前采用的判断和成员事件证据，核实影响范围，记录仍需补证的结论。",
+}
+
+
+def _review_hint(resolution: ResolvedSource, task: Mapping | None) -> str | None:
+    if resolution.state != "current" or resolution.source is None:
+        return None
+    hint = _REVIEW_HINTS[resolution.source.subject_type]
+    if task is None:
+        return hint
+    state, code = task["state"], task["error_code"]
+    if state == "unknown":
+        return "先核对本次建议生成的调用回执，结果未确认前不要重复派发。" + hint
+    if state == "failed" and code not in {
+        "advice_source_invalid", "advice_identity_conflict", "advice_projection_mismatch", "source_changed"
+    }:
+        return hint
+    if state == "skipped" and code == "no_eligible_target":
+        return hint
+    return None
 
 
 class ChainAdviceReview(Contract):
@@ -213,6 +239,7 @@ class ResponseAdviceService(BaselineService):
                 subject_type=kind,
                 subject_id=subject_id,
                 source_state=resolution.state,
+                review_hint=_review_hint(resolution, task),
                 source=source,
                 task_id=task["id"] if task else None,
                 state=task["state"] if task else "not_generated",

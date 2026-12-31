@@ -54,6 +54,9 @@ def runtime_environment(kind, values):
         "KAFKA_TOPIC_RAW_EVENTS": TOPIC + ".raw_events", "KAFKA_TOPIC_ALERTS_FUSED": TOPIC + ".alerts.fused",
         "KAFKA_CONSUMER_GROUP": TOPIC + ".fusion", "LOG_LEVEL": "INFO"}
     if kind == "api":
+        env["SOCAI2_ASSET_LOCAL_PROFILE"] = values.get(
+            "SOCAI2_ASSET_LOCAL_PROFILE", str(ROOT / "deploy/local-investigation/asset-local-policy.json")
+        )
         for key in ("SECRET_KEY", "JWT_SECRET", "AISOC_CREDENTIAL_KEY", "REALTIME_INTERNAL_TOKEN",
                     "AISOC_REALTIME_JWT_SECRET", "METRICS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
             env[key] = values[key]
