@@ -293,12 +293,14 @@ def publish_pages(root, out, doc, features, endpoints, version, render, head, in
             head + nav + notice + render(links(root, source, text)) + '</main></html>')
     (out / 'audit/coverage.json').write_bytes((audit / 'coverage.json').read_bytes())
     for path in SOURCES:
+        # Resolve links using the original paths, but keep this historical bundle on its own inputs.
         source = root / path
+        frozen = root / 'deliverables/investigation-validation-20261106/http-handoff/sources' / source.name
+        target = out / 'sources' / source.name
+        if frozen.resolve() != target.resolve():
+            target.write_bytes(frozen.read_bytes())
         if source.suffix == '.md':
-            (out / 'sources' / source.name).write_bytes(source.read_bytes())
-            (out / 'sources' / (source.stem + '.html')).write_text(head + nav + render(links(root, source, source.read_text())) + '</main></html>')
-        else:
-            (out / 'sources' / source.name).write_bytes(source.read_bytes())
+            (out / 'sources' / (source.stem + '.html')).write_text(head + nav + render(links(root, source, frozen.read_text())) + '</main></html>')
     # 接入指南沿用既有人工内容；暂存目录生成也从仓库源读取。
     guide = root / 'deliverables/investigation-validation-20261106/http-handoff/README.md'
     (out / 'README.md').write_bytes(guide.read_bytes())

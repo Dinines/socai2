@@ -1,64 +1,23 @@
-# 当前调查业务表与写入职责
+# 调查数据库对象与写入职责
 
-2026-11-13，按当前 V1.1 实现分析。范围只包括本项目的 `socai2` 调查业务表；资产、用户、租户、来源配置等基础数据由业务后端负责。下文不把旧 AiSOC 的功能和公共表列入调查交付。
+[当前结构字典](../design/socai2-data-contract-current.json) · [迁移及依赖](../../deploy/database/CURRENT.md) · [业务操作](../integration/README.md)
 
-本页下表描述已部署127版本；本地隔离候选另有128任务三表及129排除表/续建字段，合计32表521列，未部署。增量职责及证据见[当前数据库入口](../../deploy/database/CURRENT.md)。
+按 21 已部署的调查库迁移 161 核对。下表覆盖 `socai2` 的 73 张表和 3 个视图，按用途分组。视图不作为写入入口。文档未逐表验证读写权限或当前数据量。
 
-**已部署保留 28 张调查表：25 张有业务写入、1 张有读取用途、2 张预留但仍有结构依赖。** 有写入路径不表示所有字段或所有产品操作都已实现；下表列出实际用途。清理完成状态见[本项任务](../../openspec/changes/archive/2026-11-12-remove-unused-investigation-graph-table/tasks.md)。
-
-## 1 当前有业务写入的 25 张表
-
-以下省略 `socai2.`。业务后端调用已有命令或供数适配入口，调查模块维护内部记录及版本；页面 GET 不写表。
-
-| 表 | 实际保存内容 | 当前写入者与时机 |
-| --- | --- | --- |
-| `alerts` | 调查所需的告警身份、来源事实、当前材料/分诊引用 | 入站适配保存告警事实；A 分诊保存后更新分诊/解释指针。通用管理字段存在，不代表状态、分派等所有写操作已接完。 |
-| `alert_materials` | 一份告警材料的原文、结构内容、版本、hash | 入站适配接到新材料时追加；历史材料不被新版本覆盖。 |
-| `alert_source_refs` | 材料引用哪些来源事件及其命名空间、路径 | 与材料同次写入；只保存来源引用，不生产或采集原始日志。 |
-| `alert_objects` | 材料中出现的主机、账号、IP、域名等对象和出处 | 入站适配从已收到材料提取。它是告警对象索引，不是资产库存表。 |
-| `incidents` | 调查使用的事件主体、当前诊断引用 | 入站适配保存来源事件；I 完成后维护诊断引用。 |
-| `incident_alerts` | 事件包含哪些告警、归并依据与关系来源 | 入站适配保存已确定关系；不是页面按主机/标题自行推定。 |
-| `alert_assessments` | 告警分诊判定、理由、置信度、建议及材料/Run 来源 | A 分诊通过保存校验后追加 `kind=triage`。E48/E49已提供单条/批量`human_feedback`写入，保留模型分诊。 |
-| `incident_diagnoses` | 事件诊断尝试的状态、摘要、诊断正文和待核事项 | I 开始时建立尝试，完成/失败时保存实际结果或错误。 |
-| `cases` | 案件主体、范围版本、分类/期限及当前判断、证据目录指针 | Case 命令建案、更新已接管理字段/范围，结果采用与证据保存更新对应指针。 |
-| `case_alerts` | Case 的当前正式告警成员 | 建案、替换成员、关联或跨案移动命令维护；已冻结 Run 的范围不随之重写。 |
-| `case_incidents` | Case 与事件的显式关联 | 建案/关联服务保存；与“共享某条告警”的间接关系分开。 |
-| `runs` | 每轮 A/I/Case 的主体、状态、时限、停止原因和交付状态 | 执行服务创建、领取、结束；Case 的 prepare 建待更新 Run，start 才执行。 |
-| `run_members` | 本轮成员及冻结的材料、分诊、反馈版本和分析状态 | 领取/冻结时保存输入指针，结束时保存实际处理情况。 |
-| `run_steps` | 本轮阶段、模型、工具等执行步骤及实际状态、用量、错误 | 执行器围绕实际调用写入；父阶段与调用步骤分别记录。 |
-| `artifacts` | 冻结输入、模型请求/原答、工具请求/结果、报告、图及证据目录 | 入站/执行/证据服务保存原件，按主体、Run、Step 及版本关联。不是让模型重写主体 ID 或执行状态。  E60另保存Case附件引用（blob_ref为业务后端文件ID的逻辑键，run为空）；E61/E62读取，不保存文件字节或触发调查。 |
-| `results` | Case 本轮正式结果：结论、发现、问题、建议、比较和影响 | Case 发布服务保存通过装配/校验的结果及状态；结果可以部分交付或无可用结论。 |
-| `result_members` | 正式结果对每个告警的分析与结论覆盖 | 与 Result 同次发布；被纳入 Run 不等于结论覆盖。 |
-| `case_assessments` | 本案当前采用判断的版本、来源与有效性 | 发布后的采用逻辑建立判断版本；系统交接说明单独标为系统来源。 |
-| `case_assessment_sources` | 该判断采用了哪些结果或系统交接工件 | 与判断一同保存来源；人工任务版本引用仍是预留能力，不列为已接写入。 |
-| `case_assessment_members` | 该判断实际覆盖的告警 | 采用逻辑保存覆盖成员；与 Case 当前全体成员分开。 |
-| `tasks` | Case 人工任务的稳定身份、来源及当前修订指针 | 人工任务 POST/PUT 创建任务或更新版本指针。 |
-| `task_revisions` | 任务的每版状态、负责人、期限、人工结果、范围、完成人/时刻 | 人工创建/修订时追加；下一轮调查冻结所选版本，不覆盖旧轮输入。 |
-| `activities` | 已实施的 Case/成员/任务/发布等业务操作及操作者 | 服务命令保存操作回执；不把模型调用步骤混作业务活动。 |
-| `activity_targets` | 一次业务操作具体影响的目标、前后值、结果和原因 | 与 activity 同次保存，可包含多个目标。 |
-| `comments` | Case普通协作说明、原文、作者及时间 | E58追加保存；E59分页读取，E17查活动。不会直接成为人工事实或案件判断；不含编辑/删除或附件。 |
-
-入站实现在 [socai2_sink.py](../../services/fusion/app/services/socai2_sink.py)；A/I 保存见 [stage_results.py](../../services/api/app/socai2/stage_results.py)；Case 命令见 [case_service.py](../../services/api/app/socai2/case_service.py)，执行发布见 [baseline_store.py](../../services/api/app/socai2/baseline_store.py)，人工版本见 [human_task_service.py](../../services/api/app/socai2/human_task_service.py)。这些代码路径已核对，本轮没有重新调用模型证明质量。
-
-## 2 不应算成当前完整功能的表
-
-| 表 | 当前实际使用 | 本轮处理 |
-| --- | --- | --- |
-| `response_links` | 告警/事件 `records/responses` 读取；证据校验会核处置回执关联。真实响应执行不由该表保证。 | 保留；不把它扩展成全套审批/处置平台交付。 |
-| `conversations` | Q 会话预留，仍被 messages 外键引用；Q 业务接口返回 501。 | 保留依赖，不列为已实现问答功能。 |
-| `messages` | Q 消息预留；results 外键、发布校验函数及兼容结果读取引用它。 | 保留。直接删掉会使当前工件/结果发布校验失效。 |
-| `graph_explorations` | 用户探索画布预留，无业务写入；清理前仅被全表导出工具查询。 | 已按迁移 127 删除：21 与本机均核为空表，工作台查询先完成适配。已保存调查图仍在 artifacts。 |
-
-21 正式 `aisoc`、本机当前 `v12_upgrade_dev` 及原调查库 `socai2_local_20261105` 已完成同一增量，均为 **28 表、450 列**。删除前目标表均为零行，其余表目录指纹和告警/Case/Run/工件数量保持；其他开发者及公共表没有删除。旧本机容器已恢复原先停止状态，历史验收数据库未清理。[实际回执](../operations/evidence/graph-table-cleanup-20261112-01/delivery-summary.json)
+| 业务 | 关系名 | 查询和写入边界 |
+|---|---|---|
+| 告警与分诊 | `alerts`、`alert_materials`、`alert_assessments`、`alert_objects`、`alert_source_refs`、`ingress_versions` | 保存来源及材料、观察对象和各版判断。当前分诊和人工反馈分别回查 |
+| 平台投递与湖接收 | `platform_detection_deliveries`、`platform_detection_receipts`（视图）、`platform_detection_sources`（视图）、`lake_alert_deliveries`、`lake_alert_delivery_attempts`、`lake_alert_receipts` | 不同来源分别核对投递、接收和历史尝试。平台已发送不能代替已接收 |
+| 事件、归属与诊断 | `incidents`、`incident_alerts`、`incident_diagnoses`、`incident_initial_waits`、`membership_changes`、`membership_conflicts`、`membership_decisions`、`membership_history`、`membership_reviews` | 当前成员、首次等待、归并依据、冲突、订正与发布诊断 |
+| 关联查询与联合研判 | `clue_index`、`clue_index_coverage`、`clue_index_entries`（视图）、`joint_candidates`、`joint_members`、`joint_runs`、`joint_work` | 线索覆盖与候选对独立于正式事件归属。人工选择后才运行联合研判 |
+| 资产与风险 | `asset_finding_queries`、`asset_finding_refs`、`asset_identity_links`、`risk_factors`、`risk_versions`、`risk_work` | 登记映射及查询依据。风险等级、判定和实际业务影响分别解释 |
+| 建案与范围 | `cases`、`case_alerts`、`case_alert_exclusions`、`case_incidents`、`case_preparations`、`case_investigation_plans`、`case_plan_starts` | 案件、接收关系、明确排除、准备材料、计划与启动回执 |
+| 调度与变化 | `analysis_tasks`、`analysis_attempts`、`analysis_subject_state`、`change_events`、`change_offsets`、`change_receipts`、`change_streams`、`change_targets`、`work_changes` | 异步任务、尝试、在途及待处理变化，按实际覆盖判断是否消费 |
+| 执行与结果 | `runs`、`run_members`、`run_steps`、`artifacts`、`results`、`result_members`、`baseline_source_revisions`、`context_items` | 冻结输入、步骤、工件及结果。报告及攻击链通过对应的业务接口读取 |
+| 当前判断与人工协作 | `case_assessments`、`case_assessment_members`、`case_assessment_sources`、`comments`、`tasks`、`task_revisions`、`activities`、`activity_targets` | 各版正式判断及其来源、覆盖、委托、修订和操作记录。人工任务与分析任务分别计数 |
+| 知识与案内记忆 | `knowledge_queries`、`knowledge_revisions`、`knowledge_uses`、`memory_events`、`memory_heads` | 检索和引用按来源与步骤核对，案内问题按序号及版本核对 |
+| 响应及会话 | `response_advice_tasks`、`response_advice_attempts`、`response_links`、`conversations`、`messages` | 建议登记和尝试可按主体读取。表存在不能证明处置回写或案件专用对话已经开放 |
 
 ## 3 后端接手边界
 
-- 业务后端提供告警材料及明确的事件关系、租户/用户身份、资产或其他查询来源；调查侧保存本次实际收到/查询到的材料及来源。已有接入代码仍有外部表依赖，这次表清理不宣称已完成对后端自有存储的适配。
-- 业务后端通过已接 Case/成员/人工任务命令发起操作；执行器保存 Run、Step、工件、正式结果和采用关系。接口细节见[数据交接](socai2-page-data-handoff-20261106.md)和[OpenAPI](../design/socai2-independent-api-v2.openapi.json)。
-- 证据、报告、调查图、查询回执复用 `artifacts`；当前没有要求后端另建独立 evidence、report、graph、资产库存或旧 AiSOC 调查表。
-- 告警人工反馈、普通评论和本服务附件关联已交付；Q问答、探索保存、真实响应操作、自动消费者和模型正文质量仍有未完项，不能因已有表而核销。文件上传/保存/下载由业务后端实现，本轮只验附件引用。
-- 当前表目录以[机器字典](../design/socai2-data-contract-current.json)和本项迁移结果为准；[冻结 V1 SQL](../../deploy/database/init_socai2_v1.sql)保留原件，包含的公共支撑表不是本次业务后端建表清单。
-
-## 4 分支可见性核验
-
-本轮已从 GitHub 读取 SpiritHub/add-server-submoudle 的提交树：父提交 `e95b289cddda6247088c25d0cf207242bc156fac`，`server` 为 `0f77c385e1b1ef3827c51b09c4e3504086fdebe1`，等于当时远端 V1.1；根交接文档可读。该结果只证明核验时的远端版本；本文及本轮后续清理说明尚需按实际 Git 发布状态区分，不提前声明已供远端读取。
+平台通过[业务合同](../integration/README.md)办理，避免按表跨层拼接当前判断。基础资产、用户和租户信息按平台来源读取。原始观察、历史引用、模型结论与人工采用各自保留版本。迁移前的职责分析仅用于[历史追溯](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/investigation/investigation-table-scope.md)。

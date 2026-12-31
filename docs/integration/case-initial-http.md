@@ -1,14 +1,12 @@
 # 建案后的首轮调查：后端接口对接
 
-2026-11-20接通核对：当前正式HTTP已挂载异步Incident `diagnose`、Case `investigations`及任务读取，现有建案按 `allocations/initial_task` 返回。本页请求与受理/执行区分仍适用；下述11-15部署端口与“尚未发布”仅为原批次状态，当前环境见[PROGRESS](../../PROGRESS.md)，本次完整候选及真实新批见[接通回执](../operations/evidence/http-real-data-20261120-01/README.md)。
+本页描述普通案件。事件直接升案按[接收回执](incident-investigation-cases.openapi.json)核对实际纳入的成员与首轮任务。主动立案可没有成员，先查[准备进度](case-preparation.openapi.json)和[调查计划](investigation-plan.openapi.json)，经人工[确认计划](case-plan-start.openapi.json)后启动。
 
-2026-11-15历史记录：当前21候选18424 API/18480 Swagger为80操作、默认内部可信、无鉴权，旧18024/18080已停止。此前第6步替身联验保留[原验收](../operations/evidence/case-initial-http-20261115-01/README.md)。S01真实A/I保存及62次GET之后，[整事件Case和A01固定范围对照](../operations/evidence/streaming-case-http-20261115-01/README.md)已完成2次POST/5次GET持久受理，再由唯一调度执行首轮；[结果58次GET](../operations/evidence/streaming-case-result-http-20261115-01/README.md)通过，2个Run/Result、34步骤、96工件目录及44份必要正文与测试快照一致。两案completed/accepted/uncertain/partial，实际范围分别3和1。Case为正常长文本，引用问题保留、正文全面评估未做，不算质量通过；S04和整个change验收仍待。
-
-业务后端创建案件后，调查服务会通过调度器完成首轮调查。后端使用创建回执中的任务地址查进度，再沿任务中的链接读结果。无需另发“准备Run”和“启动Run”。HTTP只负责业务受理与读取，执行由独立调查服务负责。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 输入、操作和结果
 
-以下路径省略`/api/v1/socai2`。服务默认内部可信，不要求登录、Token、角色或客户端提供租户/操作者。
+以下路径省略`/api/v1/socai2`。
 
 | 步骤 | 接口与输入 | 输出及用途 |
 | --- | --- | --- |
@@ -53,6 +51,4 @@
 
 ## 部署依赖与验证范围
 
-沿已确认128/129增量，无第6步新迁移。HTTP使用明确的业务上下文、任务policy、分配policy及Run记录读取配置；调查调度使用唯一的A/I/Case工厂`app.socai2.analysis_case_executor:executors`和独立显式配置。补查默认前后各3600秒、日志上限默认50且受Run额度约束，HTTP请求不接收这些执行参数。
-
-[HTTP发布片段](../../deploy/http-service/case-initial-release-fragment.json)组合[核心片段](../../deploy/local-investigation/analysis-case-release-fragment.json)；不能只替换路由、启动第二套调度器或在旧21数据库缺表时做兼容回退。该历史验证批次不部署、重启或推送Git。39次成功验收请求（1 POST/38 GET）及6项定向检查通过；读取前后19类记录一致。当前候选独立TCP、A/I及两案真实首轮保存/读取已通过；后续更新与完整change验收继续沿既有[测试方案](../../openspec/changes/schedule-streaming-investigation-updates/full-flow-test-plan-20261115.md)，原NOT_PASSED保持。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/case-initial-http.md)保留当时的接口和现场限制。

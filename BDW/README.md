@@ -1,5 +1,9 @@
 # BDW 边界设备监测
 
+[平台首批任务](../docs/integration/backend-handoff-20261230/boundary.md) · [拟议接口](../docs/integration/backend-handoff-20261230/boundary-p0.proposed.openapi.json) · [采集表和映射](docs/socai-handoff.md)
+
+本目录说明探针与采集端已有能力。平台仍需开发 5 项只读查询和 1 项后台告警接入任务。独立管理端的接口不能直接当作 SpiritHub 已开放路径。
+
 本目录包含 Linux x86_64 客户端和 Scala HTTP 服务端。可以单独取出 `BDW/` 使用。客户端主动联系服务端，获取规则和调查任务，回传清单、告警与调查材料。服务端负责登记、规则组装、告警关联和自动调查。SOCAI 负责把这些能力接入现有管理、告警和调查页面。
 
 | 你要做什么 | 从哪里开始 |

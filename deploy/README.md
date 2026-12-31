@@ -1,5 +1,7 @@
 # 全模块部署与配置入口
 
+21 从[当前站点配置](aisoc21/flow-runtime.md)和[现行调查迁移](database/CURRENT.md)核对版本。对接时使用[独立 HTTP](http-service/README.md)和[三份 OpenAPI](api-docs/README.md)。当前状态与历史部署证据见[项目进展](../PROGRESS.md)。
+
 新环境从[调查服务离线部署指南](../docs/operations/offline-deployment-configuration-20261129.md)开始，按基础依赖、服务和平台接线填写配置。指南包含[一条命令打包镜像](../docs/operations/offline-deployment-configuration-20261129.md#构建机上一条命令出镜像包)及[分模块最小测试](../docs/operations/offline-deployment-configuration-20261129.md#5-每个模块怎么做最小测试)。21 的具体切换与恢复见[完整 main 部署手册](../docs/operations/investigation-manual-deployment-21-20261127.md#12-完整-main-版本发布2026-11-28)。
 
 告警、事件与 Case 使用同一 A/I/Case 调度入口，对外调查 HTTP 受理任务和读取结果；前端/平台 API、Fusion 和 LLM 代理各有自己的配置。实际运行状态以 [PROGRESS](../PROGRESS.md)为准。[11-16 r4](../docs/operations/evidence/streaming-release-20261116-04/README.md)是历史记录，不能重放其清理或按其中的端口、表数、启用状态部署当前环境。未实施的人工定向/手动综合和知识后台调度不因本文列出而启用。

@@ -1,5 +1,7 @@
 # SOCAI 边界管理开发交接
 
+平台先按[首批职责与验收](../../docs/integration/backend-handoff-20261230/boundary.md)对照[5 个拟议查询](../../docs/integration/backend-handoff-20261230/boundary-p0.proposed.openapi.json)。本页说明采集端数据与身份关系。新增告警通过后台任务接入，在取得调查服务回执并核实映射后才提供平台告警跳转。设置、名单及设备取证分后续批次联验。
+
 **适用范围为 rc.10 离线监测包。** BDW 已提供客户端、Scala HTTP 服务、PostgreSQL 存储和 Redis 关联。SOCAI 需要接手原 Java 管理端中用得到的查询、设置、名单、普通模块调查、告警接入及首装包分发。本文中的平台资源是开发约定，尚未交付页面、管理 API、下载站或平台告警消费程序。监测包禁用实时终端，不允许在线升级。两项均不开放提交入口。
 
 [测试用例与页面预期](examples/README.md) · [可运行的数据库示例](examples/boundary.sql) · [安装](install.md) · [客户端功能](agent-functions.md) · [服务端功能](server-functions.md) · [告警模板](#templates) · [事件与调查联查](#relations) · [验收](#acceptance)

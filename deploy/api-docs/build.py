@@ -10,7 +10,8 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output',type=Path,default=SOURCE/'http-handoff')
 OUT=parser.parse_args().output.resolve()
 VERSION='2026-11-14.docs20-candidate'
-BASE=ROOT/'docs/design/socai2-independent-api-v2.openapi.json'
+# This builder reproduces the frozen 71-operation handoff, never the live API.
+BASE=ROOT/'deliverables/investigation-validation-20261106/http-handoff/sources/socai2-independent-api-v2.openapi.json'
 DOC=json.loads(BASE.read_text())
 DOC['paths']={k:v for k,v in DOC['paths'].items() if k.startswith('/api/v1/socai2')}
 SC=DOC['components']['schemas']

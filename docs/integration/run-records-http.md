@@ -1,8 +1,8 @@
 # 调查步骤与原件目录 HTTP 接口
 
-2026-11-15更新：完整步骤/原件三个GET、[统一Run列表](run-directory-http.md)及A/I/Case读取已进入当前21候选18424/18480的80操作合同，默认内部可信、无鉴权，旧18024/18080已停止。此前本机隔离验证、41次Case终态请求和47次周期边界读取保留原范围；本轮S01-r3的[真实A/I 62次GET](../operations/evidence/streaming-ai-http-20261115-01/README.md)也已通过，17步骤/45份Run工件目录和29份必要正文同源，质量NOT_PASSED保留，见[本步HTTP计划](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#已有ai任务执行后的http联验2026-11-15)。整体正式发布仍待，本机旧服务本轮未操作。以下路径均省略`/api/v1/socai2`。
+用[轮次目录](run-directory-http.md)或[任务回执](analysis-tasks-http.md)定位本次执行。报告不完整时按原轮次查[部分结果](case-partial-report.openapi.json)，保留缺口及失败状态。
 
-11-15[告警自动分诊查询联验](alert-auto-http.md)已完成，候选移除旧E36；原批OpenAPI/验收计数保留历史时点。已完成的第6步合同见[79操作快照](../operations/evidence/case-initial-http-20261115-01/candidate-openapi.json)；当前第7步[80操作候选](../operations/evidence/case-update-http-20261115-01/candidate-openapi.json)已装入21候选；Case本轮真实建案/执行尚待A/I通过。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 用途与调用
 
@@ -18,7 +18,7 @@ Case原Run详情E12和告警/事件trace E32新增`steps_url`、`artifacts_url`�
 
 **第7步比较读取（三任务闭环及周期样本读取已检）：** Case E12与E14响应顶层增加`previous_run_url`、`comparison_result_url`，分别进入同案冻结的上一实际Run和已选可用Result；ID为空或历史未记录则链接为null。E12的`run.comparison_context`、E14的`result.comparison_context`保存`previous_run_id/comparison_result_id/state/reason_code`；state为initial、eligible或unavailable。不可比较仍保留上一Run链接，原因区分前轮无可用结果、原输入不可读、范围不可读、范围无交集及结论不可用；不寻找更早采用结果补位。现有Case历史/故事/采用视图只复用核心四字段，不附这两个HTTP专属链接。契约详见[§8.21](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#821-第7步case持续更新与上一轮比较http对齐和验收安排)，[本批证据](../operations/evidence/case-update-http-20261115-01/README.md)包含28次真实读取、5轮Run/Result及3次无变化跳过，核前轮失败时保留该Run、不可退到更早成功结果，19类记录前后不变。真实读取发现并修正HTTP把核心结构化对象当字典的问题，原失败保留；8个替身场景已改用实际返回类型并通过。Case investigations已完成真实执行及终态回放，41请求中21类记录不变；周期样本47 GET中两批各23类记录不变。Run顶层observed_at是每次查询时间，可推进；冻结comparison_context及原始内容保持不变。
 
-默认每页50、最多100，来自显式[配置文件](../../deploy/http-service/run-records.json)，不是数据库表字段。部署时用`SOCAI2_RUN_RECORDS_CONFIG_FILE`选择绝对路径，见[配置及发布清单](../../deploy/http-service/README.md#完整步骤和原件读取本地实施待统一发布)。修改每页数量不必改代码。未知或重复查询参数返回422。
+默认每页50、最多100，来自显式[配置文件](../../deploy/http-service/run-records.json)，不是数据库表字段。部署时用`SOCAI2_RUN_RECORDS_CONFIG_FILE`选择绝对路径，见[配置及发布清单](../../deploy/http-service/README.md#显式配置)。修改每页数量不必改代码。未知或重复查询参数返回422。
 
 ### Case使用了事件结论时如何核对范围
 
@@ -127,6 +127,4 @@ step_id过滤包括该步骤直接产生，以及该步骤input/output/reused ID
 
 ## 验证及剩余边界
 
-[本批回执](../operations/evidence/run-records-20261114-01/README.md)：本机隔离PG新数据、66次ASGI请求；Case的1001步骤分11页、201原件分3页读全，另核A/I无Case记录、跨Run及无Run来源正文、过滤、错误和空态。GET前后行内容摘要一致，无模型或工具调用。ASGI是程序内HTTP验证，不冒充正式TCP或21验收。
-
-当前候选Swagger和服务已使用80操作统一合同，正式发布仍在整个change交付/审计收口后进行。上述原批次OpenAPI保留历史时点；统一Run列表和调度已有本机程序验证，本轮21真实A/I保存与读取已通过（模型质量NOT_PASSED），Case链及完整结束审计仍待。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/run-records-http.md)保留当时的接口和现场限制。

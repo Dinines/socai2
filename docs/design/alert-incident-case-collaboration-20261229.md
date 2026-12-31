@@ -1,5 +1,7 @@
 # 从一条告警到人工交班
 
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
+
 2026-12-29 · 目标设计，未切换接口、页面和调度。与[告警及持续调查方案](alert-investigation-refactor-20261229.md)、[案件工作台](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/case-workspace-and-advice.md)配套。本文管三个工作台之间如何交接和回写，案件内部复用同一套题、任务、回应和判断。[实施合同与验收](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/alert-investigation-implementation-20261229.md)归原调查变更。
 
 ## 1　从需求到办理入口

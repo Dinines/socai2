@@ -1,5 +1,7 @@
 # socai2 告警、事件与持续调查的整体重构方案
 
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
+
 2026-12-29 · 分步实施设计。现行流程见[流程核对](alert-lifecycle-20261229.md)，风险见[独立审计](alert-lifecycle-audit-20261229.md)。下文为目标行为，实际切换以[任务记录](../../openspec/changes/complete-socai2-investigation-chain/tasks.md#告警到持续调查重构-r1r6)为准。
 
 [内部接口、数据、对外合同和逐步验收](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/alert-investigation-refactor-20261229.md) · [案件链路专题](case-attack-path-proposal-20261229.md) · [人工协作与交班](alert-incident-case-collaboration-20261229.md) · [实施合同与验收](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/alert-investigation-implementation-20261229.md)

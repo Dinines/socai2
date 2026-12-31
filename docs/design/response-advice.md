@@ -1,6 +1,8 @@
 # 告警、事件与调查的响应建议设计说明
 
-2026-12-28 · `codex/case-workspace-advice` · 三层建议本地验收完成，正式站点尚未发布。适用于 socai2 调查服务和 SpiritHub 产品前端。
+[读取合同](../integration/response-advice.md) · [三层样例](../integration/backend-handoff-20261230/examples/advice.json) · [21 运行核对](../operations/evidence/flow-enable-21-20261230-01/README.md)
+
+告警、事件、案件由各自的有效来源决定可读建议。先验证 `source_state`。来源有效但尚未生成、执行失败、结果未知或缺少合适对象时，接口可以返回 `review_hint` 指引人工核查。程序提示不充当模型结论或已执行的处置。页面仅在当前来源匹配且任务排队、运行时刷新。
 
 ## 用户会看到什么
 
@@ -57,4 +59,4 @@
 - [查询与操作合同](../integration/response-advice.md)列出三条 GET、历史选择器、字段和版本约束。[公开交付](../integration/response-advice.delivery.json)、[内部操作](../integration/response-advice.operations.json)、[查询 OpenAPI](../integration/response-advice.openapi.json)供前后端和后续消费者核对。
 - [启动说明](../../deploy/local-investigation/README.md#告警响应建议)及[数据库授权](../../deploy/database/response_advice.sql)适用于新装与升级。示例默认关闭。主开关启用告警，事件和案件各有独立开关。案件 HTTP 写端和调度器要选同一策略。旧站点仅有表并不代表授权或消费已启用。
 - [任务及落库](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/response-advice-tasks.md) · [告警验证](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/response-advice-alert.md) · [事件验证](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/response-advice-incident.md) · [调查与三层页面验证](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/response-advice-case.md)。真实模型验证限定在记录中的调用环节。未取得独立业务真值，不给出准确率。
-- 攻击链构建、逐节点和关系复核、修订后报告与建议联动另行讨论。当前建议不依赖推测路径，尚无链版本联动。
+- [攻击链复核](../integration/case-attack-chain.md)及[报告版本](../integration/case-workspace-actions.md)分别维护。案件可展示关联复核记录，推测路径本身不能触发处置。

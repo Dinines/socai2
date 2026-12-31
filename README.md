@@ -1,30 +1,33 @@
-# socai2 · stingAISOC
+# socai2 · 安全调查服务
 
-本仓库负责告警分诊、事件诊断、案件调查及相应的保存和查询服务。平台后端先看[交接清单](docs/integration/backend-handoff-20261230/README.md)，页面字段和已有流程查[前后端交接指南](FRONTEND_BACKEND_HANDOFF.md)。
+socai2 负责告警入站后的归并、分诊、事件诊断和案件调查。平台负责页面、身份与租户上下文，以及业务接口转发。分析由后台任务执行，读取页面不会发起新调查。
 
-[运营指标与首页](docs/integration/backend-handoff-20261230/statistics.md) · [BDW 管理与接入](docs/integration/backend-handoff-20261230/boundary.md) · [安全助手功能场景](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md) · [接口索引](docs/integration/backend-handoff-20261230/routes.csv)
+**平台后端从[交接清单](docs/integration/backend-handoff-20261230/README.md)开始。** [设计与流程](docs/design/README.md) · [接口与调用顺序](docs/integration/README.md) · [当前进展](PROGRESS.md) · [运行与部署](deploy/README.md)
 
-当前部署与验证范围见 [PROGRESS](PROGRESS.md)。历史批次的接口数量和示例环境仅用于追溯。
+## 接口从哪里查
 
-2026-11-17 历史验收发布processing-20261117-r1、完整HTTP acceptance-http-20261117-r1、同版Swagger及4177 r8（0.6.1），正式aisoc保持32表521列。[完整服务发布](docs/operations/evidence/acceptance-release-20261117-01/README.md)后，[新两段正常流程](docs/operations/evidence/acceptance-fullflow-21-20261117-01/README.md)以2条告警/3份上下文形成同一事件、同一Case两轮，冻结成员1→2；7任务、6Run、48步骤、142工件及477次HTTP成功回执已核。8次真实模型均stop，5项质量问题保留。随后[4b发布](docs/operations/evidence/workbench-4b-release-20261117-01/README.md)通过报告精确Case/Run跳转、紫色逐轮来源及原件读回和7组限定独审；整个change仍未完成。
+| 调用方 | 使用的合同 | 核对范围 |
+|---|---|---|
+| Web、平台业务调用方 | [平台调查 OpenAPI](docs/integration/spirithub-socai2.openapi.json) | 平台前缀 `/api/v1/socai2` 下 147 个操作，含 3 个 501 预留 |
+| 平台后端接调查服务 | [调查服务 OpenAPI](docs/design/socai2-independent-api-v2.openapi.json) | 148 个操作，含 2 个 501 预留。与平台有 142 个相同的方法和路径，字段仍按调用侧核对 |
+| 安全助手、知识管理 | [通用会话与调查经验 OpenAPI](docs/integration/spirithub-assistant.openapi.json) | 平台另有 30 个助手操作和 4 个调查经验操作 |
+| 数据与部署维护 | [现行字段字典](docs/design/socai2-data-contract-current.json) · [迁移说明](deploy/database/CURRENT.md) | 调查迁移到 161。数据库记录、页面返回和模型输入分别定义 |
 
-工作台默认Case，事件、告警分别列出，每轮展示流程、HTTP接入、具体领域、组件和原答。独立[Docker验收CLI](tools/testdata/ACCEPTANCE.md)负责材料转换、检查、显式发送/追加、等待及报告汇总；新测试来源以lyc开头，后台来源与tenant关联保留，控制标记不进入模型。
+以上范围按 2026-12-31 的代码和 21 实际服务结构核对。操作数包含同一路径的不同方法。接口登记、功能可用、页面使用及现场验收分别判断。
 
-告警入站后自动登记首次分诊，事件诊断和Case首轮/更新由唯一联合调度器执行。建案HTTP返回受理任务，后续沿task、attempt、Run、结果和原件查询；旧手动告警及Case prepare/start入口已退役。[任务读取](docs/integration/analysis-tasks-http.md)、[异步提交](docs/integration/analysis-submission-http.md)、[Case首轮](docs/integration/case-initial-http.md)、[完整步骤/工件](docs/integration/run-records-http.md)说明具体合同。
+## 按业务找资料
 
-| 内容 | 入口 |
-| --- | --- |
-| 对接总入口 | [平台后端交接清单](docs/integration/backend-handoff-20261230/README.md) · [前后端交接指南](FRONTEND_BACKEND_HANDOFF.md) |
-| 页面功能与产品规则 | [125 项功能清单](deliverables/investigation-validation-20261106/frontend-feature-list.md)：告警 22 项、事件 15 项、调查 88 项，包含目的、结果、后端实现状态和接口；[产品说明](docs/design/alert-incident-case-product-requirements.md)、[已确认的七类规则](docs/design/investigation-product-decisions.md) |
-| HTTP 接口与字段 | [历史接口交接包](deliverables/investigation-validation-20261106/http-handoff/README.md)、[逐接口说明](deliverables/investigation-validation-20261106/http-handoff/endpoints.md)、[页面字段与跳转](deliverables/investigation-validation-20261106/frontend-data-navigation-contract.md) |
-| 对外与内部接口边界 | [调用分类与代码归属](docs/design/investigation-http-boundary.md)：对外查询/业务操作与内部步骤、内部HTTP分开；分离架构继续保持，列表新增参数及两个封套字段见当前交接 |
-| Swagger 配置 | [Docker 安装与配置](deploy/api-docs/README.md) · [接口索引](docs/integration/backend-handoff-20261230/routes.csv) |
-| Kafka 与其他组件 | [当前组件对接说明](docs/integration/component-handoff-current.md)：Topic、生产者/消费者、消息示例、数据库、模型与知识服务 |
-| 测试数据与操作 | [Docker验收CLI](tools/testdata/ACCEPTANCE.md)、[21两段流程](docs/operations/evidence/acceptance-fullflow-21-20261117-01/README.md)、[4177部署与配置](deploy/investigation-test/README.md) |
-| 调查数据 | [表职责与写入范围](docs/investigation/investigation-table-scope.md)、[当前字段字典](docs/design/socai2-data-contract-current.json)、[数据库安装入口](deploy/database/CURRENT.md) |
-| 服务配置与部署 | [独立 HTTP 服务](deploy/http-service/README.md)、[全模块部署](deploy/README.md)、[21 部署](deploy/aisoc21/README.md)、[SSH 接入](docs/operations/mac-ssh-relay-20261107.md) |
-| 当前进度与待办 | [PROGRESS](PROGRESS.md)、[未实现功能计划](docs/investigation/http-implementation-plan-20261112.md)、[问题清单](docs/investigation/current-issues.md) |
-| 开发约定 | [AGENTS](AGENTS.md)、[OpenSpec](openspec/README.md)、[当前调查任务](openspec/changes/complete-socai2-investigation-chain/tasks.md)、[文档导航](docs/README.md) |
-| 历史资料 | [归档索引](docs/handoff/history/README.md)、[11-14整理及路径映射](docs/handoff/history/2026-11-14-investigation-cleanup/README.md)；旧设计和执行回执按原批次解释 |
+| 用户要做什么 | 阅读入口 |
+|---|---|
+| 从一条告警找到所属事件、补证并判断是否升案 | [主流程](docs/design/alert-lifecycle-20261229.md) · [告警、事件、案件交接](FRONTEND_BACKEND_HANDOFF.md) |
+| 新建主动案，跟进在办调查，复核判断与报告 | [调查模块](docs/investigation/README.md) · [案件操作](docs/integration/case-workspace-actions.md) · [攻击链](docs/integration/case-attack-chain.md) |
+| 回查历史经验、记忆与建议 | [知识和记忆](docs/investigation/knowledge-memory.md) · [响应建议](docs/integration/response-advice.md) |
+| 接首页统计、助手及 BDW | [运营指标](docs/integration/backend-handoff-20261230/statistics.md) · [助手场景](docs/integration/backend-handoff-20261230/assistant-functional-scenarios.md) · [BDW 分工与查询草案](docs/integration/backend-handoff-20261230/boundary.md) |
 
-业务后端通过HTTP对接，资产库存由业务后端维护，调查服务只读取匹配结果。未解决问题随调查结论展示，需人工核实时由用户创建任务。当前服务配置、数据边界及未完成事项见[前后端交接](FRONTEND_BACKEND_HANDOFF.md)。旧4173静态样例、旧UUID与历史模型失败只作离线追溯，不回灌已清理的活动环境。
+## 开发与验证
+
+- [需求原件与范围](docs/requirements/README.md) · [文档目录](docs/README.md) · [项目约定](AGENTS.md) · [OpenSpec](openspec/README.md)
+- [独立 HTTP 应用](services/api/investigation_http/README.md) · [Fusion 归并与接入](services/fusion/README.md) · [21 运行配置](deploy/aisoc21/flow-runtime.md) · [离线安装](docs/operations/offline-deployment-steps.md)
+- [测试数据工具](tools/testdata/README.md) · [流程验收](tools/testdata/ACCEPTANCE.md) · [历史回执](docs/handoff/history/README.md)
+
+响应执行及独立处置报告由响应模块负责。BDW 管理路径仍供评审。示例、历史验收和接口草案不能作为当前已上线清单。

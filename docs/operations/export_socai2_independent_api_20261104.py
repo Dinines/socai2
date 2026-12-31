@@ -8,18 +8,20 @@ sys.path.insert(0, str(ROOT / "services/api"))
 
 
 def main():
-    from app.socai2_main import app
+    from investigation_http.main import app
 
     document = app.openapi()
     paths = document["paths"]
     for required in (
-        "/api/v1/socai2/alerts/{alert_id}/analyze",
+        "/api/v1/socai2/alerts/{alert_id}/analysis",
         "/api/v1/socai2/incidents/{incident_id}/diagnose",
         "/api/v1/socai2/cases/{case_id}/tasks",
-        "/api/v1/socai2/cases/{case_id}/baseline/prepare",
+        "/api/v1/socai2/cases/{case_id}/plan-start",
     ):
         assert required in paths, required
-    for legacy in ("/api/v1/alerts", "/api/v1/cases", "/api/v1/lake/sql"):
+    for legacy in ("/api/v1/alerts", "/api/v1/cases", "/api/v1/lake/sql",
+                   "/api/v1/socai2/alerts/{alert_id}/analyze",
+                   "/api/v1/socai2/cases/{case_id}/baseline/prepare"):
         assert legacy not in paths, legacy
     target = ROOT / "docs/design/socai2-independent-api-v2.openapi.json"
     target.write_text(json.dumps(document, ensure_ascii=False, indent=2)+"\n", "utf-8")

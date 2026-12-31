@@ -1,5 +1,7 @@
 # 案件调查工作台整体规划
 
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
+
 2026-12-29 · 功能评审稿 · [信息组织和接入评估](case-detail-layout-20261229.md)
 
 **一名调查员中途接手，应该能独立说清发生了什么、目前能确认到哪一步、还缺什么、谁在跟进、下一步做什么。** 需要复核时，他能拿出依据。需要交接时，他能给出准确版本的报告。这是决定优先级的标准。

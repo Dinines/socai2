@@ -14,6 +14,8 @@
 
 ## 平台投递和回执
 
+投放前先用同一批候选逐条检查两条路径。平台规则能够生成告警时，湖侧仍可能因为缺少来源标题而阻塞。模拟普通活动时核对 `is_alert` 的真实语义。确需同时验证湖告警时，应提供符合当前来源约定的完整投影。若 `adapt_alert` 返回 `source_title_missing`，先修正合成输入再投放。已入站数据按原回执处理，不改写历史正文。见[本次合成批验证](../../docs/operations/evidence/module-contracts-21-20261231-01/README.md)。
+
 平台 projector 读取 `SPIRITHUB_DETECTION_DELIVERY` 的 JSON。其字段为 `tenant_id`、`source`、`connector_type`、`connector_id`、`topic`、`timeout_seconds` 和 `poll_seconds`。租户必须等于选定的调查目标。若调查专用绑定和平台旧账户租户不同，显式配置 `SPIRITHUB_DETECTION_INVESTIGATION_TENANT_ID` 为已经核对过的调查租户，原 `SPIRITHUB_SOC_TENANT_ID` 仍负责平台投影。未单选时沿用原一致性约束。
 
 新命中在投影事务中写投递表。发送确认后状态是 `sent`。核对 Fusion 接收时在受控环境为现有 `spirithub.detections.receipts` 命令注入 `SPIRITHUB_DETECTION_RECEIPTS_DATABASE_URL`，使用只读连接，按投递 ID 调用。命令核对同源、连接器、告警身份、告警版本与投递回执，确认后写 `consumed`。结果未知时先读回，不盲重发。当前未安装常驻回执对账作业。

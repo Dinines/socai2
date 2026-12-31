@@ -8,6 +8,8 @@
 | [BDW 边界管理](boundary.md) | 已有探针、采集服务和数据表。告警接入后复用 Fusion 和调查链 | 新增 **5 个 GET 和 1 个后台接入任务**。绑定来源，提供安装包、设备与告警查询，保存接收进度和平台告警映射 | 同一源事件的两条告警分别可追溯。重读不新增，未确认关联时禁用跳转 |
 | [安全助手功能场景](assistant-functional-scenarios.md) | 10 个快捷入口、通用会话、单警研判、事件补证、案件复盘和交班 | 围绕 20 个办案问题完善回答，先核对 9 个高频场景和统计追问。沿用现有业务入口办理 | 从告警追问到事件和案件，分清当轮覆盖、后到告警、当前判断、部分报告和建议状态。只读问答不改变案件 |
 
+[模块设计](../../design/README.md) · [接口目录与调用顺序](../README.md) · [平台 OpenAPI](../spirithub-socai2.openapi.json) · [调查服务 OpenAPI](../../design/socai2-independent-api-v2.openapi.json) · [会话与知识 OpenAPI](../spirithub-assistant.openapi.json)
+
 ## 1. 直接调用与待补能力
 
 页面从平台访问业务接口，示例省略域名。[接口索引](routes.csv)按方法和路径列出已登记、预留、仅调查服务提供和旧合同残留的操作。登记表示有这条路由，是否已在页面使用、是否有数据需分别核对。
@@ -47,6 +49,6 @@
 
 ## 3. 核对范围
 
-2026-12-31 整理，依据 socai2 `b967a105c`、SpiritHub `d78c17f4`、[原始需求](../../requirements/ai-soc2-requirements.md)和[21 调查链验收](../../operations/evidence/flow-enable-21-20261230-01/README.md)。平台 `/api/v1/socai2` 下登记 147 个操作，其中 3 个为 501 预留。索引中还有 30 个助手路由、6 个调查服务独有操作和 1 项仅在旧桥接合同出现的记录。平台与调查服务的同名路径按各自合同解释。
+2026-12-31 整理，依据 socai2 `b967a105c`、SpiritHub `d78c17f4`、[原始需求](../../requirements/ai-soc2-requirements.md)和[21 调查链验收](../../operations/evidence/flow-enable-21-20261230-01/README.md)。平台 `/api/v1/socai2` 下登记 147 个操作，其中 3 个为 501 预留。索引中另有 30 个助手路由、4 个平台经验操作、6 个调查服务独有操作和 1 项仅在旧桥接合同出现的记录。本轮[结构与合成联调核对](../../operations/evidence/module-contracts-21-20261231-01/README.md)列出现场通过与失败项。平台与调查服务的同名路径按各自合同解释。
 
 文件名含 `proposed` 的是讨论稿，供评审和模拟。示例均为合成数据。示例中的 `request` 和 `response` 用于展示 HTTP 往返，实际调用只发送相应请求头和请求体。统计示例直接给出响应体。BDW 管理和助手连续问答尚未做端到端验收。

@@ -1,5 +1,9 @@
 # SOC 运营指标与查询接口
 
+[81 项定义与状态](backend-handoff-20261230/metrics.csv) · [首页分工和时间计算](backend-handoff-20261230/statistics.md) · [告警统计示例](backend-handoff-20261230/examples/statistics-alerts.json)
+
+平台和调查服务均登记了目录与六类查询。5 项依赖处置结果的指标尚未开放。展示时按指标可用性区分未知、无样本和零值。首页需要接入的 8 项及后续分布、运营简报另见上述分工。
+
 按 [OpenAPI](soc-operations-metrics.openapi.json) 接入。[完整指标目录](soc-operations-metrics.catalog.json)列出每个指标的代码、公式、单位和可分组维度。统计来自 socai2 的同租户数据，和旧平台告警、历史 SLA 报表分开。GET 只读，页面可先取 `/api/v1/socai2/statistics/catalog`，再用其中的资源名、指标名和维度查询。各资源均在 `/api/v1/socai2/statistics/` 下。
 
 | GET 路径 | 可直接使用的筛选 | 查看内容 |

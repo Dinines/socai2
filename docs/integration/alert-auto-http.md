@@ -1,10 +1,8 @@
 # 告警自动分诊：后端查询指南
 
-更新于2026-11-15。当前21候选API为`http://192.168.1.21:18424`，Swagger为`http://192.168.1.21:18480/`，实际80个业务操作、默认内部可信、无鉴权；旧18024/18080已停止。[S01-r3入站35次GET](../operations/evidence/streaming-ingress-http-20261115-02/README.md)已确认3条告警及4条A/I任务可读，[真实A/I的62次TCP读回](../operations/evidence/streaming-ai-http-20261115-01/README.md)已通过，任务/Run/分诊及原答同源；模型正文质量NOT_PASSED（A理由仅“告”）保留。步骤按[HTTP联验计划](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#已有ai任务执行后的http联验2026-11-15)执行。历史本机联验保留原适用范围，不能据历史记录代替本轮真实验证；本机旧服务本轮未操作。
+告警入站即登记首次分诊，查阅页面只读取已有结果。对照[接入流程](../../services/fusion/README.md)、[分析状态](analysis-status.openapi.json)和[反馈复核](alert-feedback-reviews.openapi.json)。
 
-告警保存后，调查服务登记分析任务，后台执行分诊并保存结果。业务后端只需按告警ID查询进度及结果，无需另调用“分析告警”。候选已移除旧E36 `POST /alerts/{alert_id}/analyze`；该路径返回404，不提供兼容入口，内部执行器继续供调度调用。该删除已在21候选生效，正式发布仍待。
-
-对外服务默认内部可信，请求无需登录、Token或角色信息。以下路径均省略`/api/v1/socai2`。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 读取顺序与用途
 
@@ -39,8 +37,4 @@
 
 ## 本轮联验边界
 
-[本地联验回执](../operations/evidence/alert-auto-http-20261115-01/README.md)：受控模型批28次无凭据GET、真实模型批最终30次GET通过，任务/Run/分诊同源，材料与原件正文按数据库原值返回，十类记录前后摘要相同。真实样本的5个步骤、13份Run工件及1份告警级入站原件均可查询。HTTP未调用模型、未创建业务数据。
-
-真实样本模型正文质量为**NOT_PASSED**，接口保留原答；不把`completed`或HTTP成功当作结论质量通过。9项HTTP边界、无鉴权及独立应用检查、Ruff/OpenSpec strict已通过。[80操作候选OpenAPI](../operations/evidence/alert-auto-http-20261115-01/candidate-openapi.json)只反映候选源码，不是正式在线Swagger。
-
-事件异步诊断已接实际执行器并完成本地提交→消费→保存→读回，候选E37已切202，见[提交指南](analysis-submission-http.md)。当前候选已包含该异步合同；正式旧服务保持停止，联调使用顶部候选入口。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/alert-auto-http.md)保留当时的接口和现场限制。

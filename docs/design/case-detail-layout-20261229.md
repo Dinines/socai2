@@ -1,5 +1,7 @@
 # 案件工作台信息组织和接入评估
 
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
+
 2026-12-29 · 整体规划配套稿 · 先读[调查员的工作与优先级](case-detail-functions-20261229.md)
 
 这份评估说明每项工作由哪里承接，什么信息共用，什么内容必须分开。它取代前面将调查、操作并入时间线的草案。保留第二轮简明的布局方向，先不定菜单数量、宽度和具体控件。本轮没有变更正式产品或接口。

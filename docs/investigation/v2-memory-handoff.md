@@ -1,5 +1,7 @@
 # 调查 V2 重构与记忆设计交接
 
+当前案内记忆、知识检索与人工经验见[使用和核对顺序](knowledge-memory.md)及[办理接口](../integration/case-workspace-actions.md)。下文是原设计与协议，按其版本解释。
+
 2026-12-13 · 01 负责设计与调用核对 · [本机产品分工](../../openspec/changes/complete-socai2-investigation-chain/investigation_interfaces/product-alignment.md) · [问题顺序](current-issues.md#调查-v2-主流程) · [唯一任务清单](../../openspec/changes/complete-socai2-investigation-chain/tasks.md#当前范围与顺序) · [本轮核对记录](../operations/evidence/investigation-v2-site-20261212-01/01.md)
 
 [流程与入口](#六个模块如何交接) · [写入与复核](#六类变化及触发者) · [记忆与压缩](#记忆保留失效与压缩) · [逐轮模型计划](#每轮取材和模型调用计划) · [War Room](#war-room-的产品读链与字段) · [图谱与报告](#调查图谱和阶段报告) · [证据](#已有证据能证明到哪一步) · [首题与续查验收](#首题与续查验收)

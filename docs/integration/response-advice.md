@@ -4,7 +4,7 @@
 
 本规范面向告警、事件、调查的独立响应建议会话及其下游消费者。第一份正式协议为 `socai2.response-advice.v1`。三层共用类型目录，分别取材，每次只针对一份已提交的判断。当前只交付建议，不承诺动作已接入执行器。
 
-开发接入以[动作目录](response-advice.catalog.json)和[下游 JSON Schema](response-advice.delivery.json)为准。目录按 `actions[action_type]` 查阅，`required_facts` 需全部成立，非空的 `one_of_facts` 至少一项成立。两份文件由[同一实现](../../services/api/app/socai2/response_advice_schema.py)导出。调查服务已实现三条只读 GET，见[OpenAPI 片段](response-advice.openapi.json)。仅在本地隔离验证，尚未在站点启用生成。
+开发接入以[动作目录](response-advice.catalog.json)和[下游 JSON Schema](response-advice.delivery.json)为准。目录按 `actions[action_type]` 查阅，`required_facts` 需全部成立，非空的 `one_of_facts` 至少一项成立。两份文件由[同一实现](../../services/api/app/socai2/response_advice_schema.py)导出。调查服务已实现三条只读 GET，见[OpenAPI 片段](response-advice.openapi.json)。平台与原生服务均已登记。21 的[业务发布核对](../operations/evidence/flow-enable-21-20261230-01/README.md)与[调用样例](backend-handoff-20261230/examples/advice.json)分别说明现场验证范围和返回结构。生成取决于对应判断、配置及任务状态。
 
 ## 服务端交接结构
 
@@ -27,6 +27,7 @@ AdviceView / CaseAdviceView
 │  ├─ material_revision, diagnosis_revision
 │  └─ assessment_id, assessment_revision, scope_revision
 ├─ state, task_id, attempt, error_code
+├─ review_hint  (可空的程序复核提示)
 ├─ advice  (ResponseAdvice | null)
 │  ├─ AdviceSource 的全部字段，平铺在该对象中
 │  ├─ schema_version, generated_at, status, gaps[]

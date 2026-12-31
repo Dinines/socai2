@@ -1,5 +1,7 @@
 # 案件关系图：保存与恢复
 
+[现行接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [调查服务合同](../design/socai2-independent-api-v2.openapi.json)。早期操作编号仅用于历史对照。
+
 用途：用户展开案件线索、调整画布后保存，下次继续上次的探索。保存不加入案件成员，不产生调查，不采用结论。明确加入仍调用 E08，AI 对话继续暂缓。这里提供后端 HTTP 能力，画布由调用方绘制。
 
 | 操作 | HTTP（前缀 `/api/v1/socai2`） | 输入 | 输出与结果 |

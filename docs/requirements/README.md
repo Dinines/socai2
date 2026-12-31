@@ -1,8 +1,10 @@
-# 需求原件
+# 需求原件与当前交付范围
 
-当前项目对照（2026-10-22）：[标书符合性、模块迁移评价与后续推进](../operations/tender-requirements-assessment-20261022.md)，以及 [35 子组与164条功能细项矩阵](socai2-requirements-matrix-20261022.md)。按本项目源码和实证重新判断，未沿用下列旧工程覆盖状态；技术迁移接通不等于标书完整满足。
+[AI SOC2.docx](AI%20SOC2.docx)是需求原件。请按[业务流程](../design/alert-lifecycle-20261229.md)、[模块接口](../integration/README.md)和[当前进度](../../PROGRESS.md)核对实际交付。socai2 负责已接收告警的归并、分诊、事件诊断、案件调查和相关查询。平台侧统计接入、助手场景和 BDW 管理见[后端清单](../integration/backend-handoff-20261230/README.md)。
 
-本目录保留完整产品需求，原文及历史覆盖表不为本轮范围调整而改写。**socai2当前只负责告警及后续数据处理服务端**；职责见[模块范围](../operations/alert-processing-scope.md)，实施路线见[服务端规划](../operations/service-roadmap.md)。前端、采集、原始事件检测等更广需求仍保留在原件中，但不自动成为本仓库本轮任务，也不推定外部团队已完成。
+[12 月需求差距分析](socai2-functional-gaps-20261228.md)、[初始评估](../operations/tender-requirements-assessment-20261022.md)和[35 个子组、164 条功能细项](socai2-requirements-matrix-20261022.md)保留各次对照时点。原件中的全产品要求与本服务的实现范围分别核对。
+
+## 来源与提取记录
 
 - 日常阅读：[需求全文 Markdown](ai-soc2-requirements.md)，从同一原件完整提取正文、表格与3张插图，保留 Pnnn 定位。
 - 之前已整理的版本：[标书明确需求与覆盖对照](ai-soc2-requirements-coverage.md)，含35个功能子组、164条功能细项及 REQ-P 编号。旧工程覆盖状态仅作历史对照，不继承为新项目进度。

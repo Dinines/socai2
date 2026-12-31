@@ -1,6 +1,6 @@
 # 案件空间的人工操作与接口取舍
 
-适用范围为本地分支 `codex/case-workspace-advice` 的案件列表、详情、题目与任务、判断、报告和图谱。按 SpiritHub 的 `app/router.tsx`、`shared/api/generated/live.ts`、实际调用组件，以及 [socai2 路由](../../services/api/investigation_http/external_routes/) 核对。下表的取舍是页面设计，未接入能力单独标明。交付范围按[实施记录](../../openspec/changes/complete-socai2-investigation-chain/tasks.md) 20m–20s 、[案件分类验证](../operations/evidence/case-classification-20261229-01/README.md)及[本机验证](../operations/evidence/case-workspace-actions-20261229-01/README.md)判定。
+适用于案件列表、详情、问题与协作、判断、报告和图谱。按[平台调查 OpenAPI](spirithub-socai2.openapi.json)核对方法与路径，按[调查服务合同](../design/socai2-independent-api-v2.openapi.json)说明服务端能力。页面与助手分工另见[办案场景](backend-handoff-20261230/assistant-functional-scenarios.md)。
 
 ## 办案主流程
 
@@ -42,9 +42,34 @@
 
 ## 逐项清单
 
-以下路径统一省略 `/api/v1/socai2`。共 58 个路径、70 个方法与路径组合，其中 41 项 GET、24 项 POST、3 项 PUT、2 项 PATCH。前四组 39 项覆盖管理和日常协作，后面 31 项用于厘清判断、调查、链路和响应的边界。包含查询、后台步骤和三项明确返回 501 的预留操作，不能将接口数当作用户需要看到的按钮数。
+以下路径省略 `/api/v1/socai2`。平台案件前缀下共 73 条路径、87 个操作，包括 51 项 GET、31 项 POST、3 项 PUT 和 2 项 PATCH。其中 82 项与原生服务同方法同路径。平台另有文件上传、下载和 3 项旧响应方案操作。案件专用消息、消息保存、旧方案同步这 3 项预留 501。
 
-[原生外部路由](../../services/api/investigation_http/external_routes/)包含 65 项，平台自有的文件和响应路由包含 6 项。附件登记 `POST /cases/{case_id}/attachments` 在两层都有实现，表中只列一次。按方法与路径逐项比较，两个服务的并集与前端合同一致。
+### 主动案、扩围与执行状态（8）
+
+| 接口 | 使用时机 | 核对结果 |
+|---|---|---|
+| `POST /cases/proactive` | 主动立案 | 可没有成员。先保存目标、范围和准备状态 |
+| `GET /cases/{case_id}/preparation` | 查看准备进度 | 材料是否可用、待核事项和准备失败原因。已启动后查看调查任务 |
+| `GET /cases/{case_id}/investigation-plan` | 读调查计划 | 核对范围、版本和拟解决的问题 |
+| `GET /cases/{case_id}/plan-start` | 核对是否已启动 | 已返回任务时直接跟进，不重复确认 |
+| `POST /cases/{case_id}/plan-start` | 人工确认主动案计划 | 按当前版本提交，跟进首次调查 |
+| `POST /cases/{case_id}/scope` | 人工调整或确认扩围 | 记录范围版本。确认增量后检查续查任务，在途轮次保持原有输入 |
+| `POST /cases/{case_id}/select-alert` | 选入查询到的已有告警 | 核对新增成员。仅列作证据时不调用 |
+| `GET /cases/{subject_id}/analysis-status` | 刷新分析状态 | 区分后台执行与人工委托 |
+
+### 后续变化、补查及报告（9）
+
+| 接口 | 使用时机 | 核对结果 |
+|---|---|---|
+| `GET /cases/{subject_id}/update-status` | 检查新告警、事件或人工判断的影响 | 核对后到变化与本轮覆盖 |
+| `GET /cases/{subject_id}/clues` | 线索回查 | 分清成员、证据和延伸线索 |
+| `POST /cases/{case_id}/war-room/questions/{question_id}/rechecks` | 原题补查 | 保留原题与办理标识 |
+| `GET /cases/{case_id}/war-room/questions/{question_id}/rechecks/{work_id}` | 查看补查 | 按原题和办理编号核对状态 |
+| `POST /cases/{case_id}/war-room/questions/{question_id}/rechecks/{work_id}/answer` | 提交补查答复 | 原题答复不替换正式整案判断 |
+| `GET /cases/{case_id}/investigations/{run_id}/partial-report` | 缺少完整报告或交付不齐 | 展示现有结果、失败位置和仍需补证的内容 |
+| `GET /cases/{case_id}/results/{result_id}/reports` | 报告列表 | 区分原件和复核版 |
+| `POST /cases/{case_id}/results/{result_id}/reports` | 生成人工复核版 | 保留原报告及该次核改依据 |
+| `GET /cases/{case_id}/results/{result_id}/reports/{report_id}` | 阅读指定版本 | 同时限定案件、结果和报告 |
 
 ### 案件管理与成员范围（15）
 
@@ -158,7 +183,7 @@
 - **外部助手**的「交给安全助手复盘」打开独立助手上下文。它不会登记 War Room 问题。旧 `?ask` 只解释案内对话不可用。缺少对象提问能力时不把对象问题降为全案问题。
 - **原有响应计划**　`investigations/RunViews.tsx` 在案件内只提供「查看响应记录」。点击后才读取原提议的审阅与执行回执。独立工作台仍可从 `CaseResponseProposal` 进入原有计划操作及 `/responses/{plan_id}`。与[响应建议](response-advice.md)分开。新的建议不会自动导入计划，历史回执也不能算作本次执行。
 - **旧页面与接口** `SocCaseListPage` 和 `soc-cases/api.ts` 引用 `/soc/cases`，当前案件主路由挂载的是 `CaseWorkbenchList` 与 `CaseWorkbenchDetail`。旧详情、旧 PUT 管理包装不能当作第二套在用管理流程。旧任务和评论地址作为直接定位保留。知识库案件导入及检索不属于本次案件操作。
-- **零告警案件的界面依赖**　目前 `CaseInfo.isTrueEmpty` 和 `CaseDossierPane` 的新案提示以成员告警为起点。没有成员、没有采用判断且未读到调查记录时会提示补充告警或事件。此处仅记录当前页面的假设，不能据此判定零告警案件无效。本轮没有新增建案来源或调整建案合同。
+- **零告警主动案**　按准备、确认、任务与结果判断当前进度。已启动的案件优先显示调查结论和证据缺口。同范围再次调查可沿用已保存的范围，无需人为补一条成员告警。
 - **保留范围**未见主路由调用只表示在本次核对范围内没有找到入口，不能推断没有其他消费者。本轮不删除服务接口、不迁移历史记录、不变更告警合同，不单独增加角色或审批配置。
 
 ## 实现定位与核对方法

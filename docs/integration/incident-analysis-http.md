@@ -1,16 +1,12 @@
 # 事件诊断：本轮范围与实际覆盖查询
 
-2026-11-15：当前21候选18424 API/18480 Swagger为80操作、无鉴权，旧18024/18080已停止。事件专用范围/覆盖和异步提交已纳入候选代码；[S01-r3真实入站](../operations/evidence/streaming-ingress-http-20261115-02/README.md)已核新事件与4条accepted任务，[真实A/I结果62次GET](../operations/evidence/streaming-ai-http-20261115-01/README.md)已通过，I选入/覆盖3条、采用的A及原答与保存一致；正文仍为“A”，质量NOT_PASSED。按[HTTP联验计划](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#已有ai任务执行后的http联验2026-11-15)推进。原103次HTTP/12项直接检查属于此前隔离PG批次，不能代替本轮21真实模型验收。提交/轮询方法见[事件异步接口](analysis-submission-http.md)，当前整体状态见[交接指南](../../FRONTEND_BACKEND_HANDOFF.md)。
+事件详情以已发布诊断为准，历史尝试独立展示。`input_selection` 记录当轮选入成员，`analysis_coverage` 记录结论实际覆盖。案件使用时保留来源范围及本案交集。另见[更新](change-updates.openapi.json)及[联合研判](joint-runs.openapi.json)。
 
-S04新增A04后，事件全量及新Run选入变为4；模型输出达到本次I配置3000并截断，新Run/诊断failed，analysis_coverage为unknown。旧current_pointer保留，但current.freshness=stale、valid_for_current_input=false。[44次失败路径读取](../operations/evidence/streaming-s04-http-20261115-01/README.md)已核错误、原答、停止检查及两Case原记录；没有Case后轮，不能据GET成功判S04正向链通过。
-
-这两个对象回答不同问题：`input_selection`说明本轮选了哪些告警；`analysis_coverage`说明实际结论覆盖了多少。事件保存的全部成员不会因为单次选入上限而被删除。
-
-F1修复后，Case使用I结论也保存这份来源的选入、覆盖及Case交集，不能把整个事件成员都当作已分析；后续新I不改写旧Case输入。读取位置见[Case冻结事件范围](run-records-http.md#case使用了事件结论时如何核对范围)，[同源22次HTTP读回](../operations/evidence/incident-case-scope-fix-20261115-01/http-readback.md)已通过，已进入21候选但未正式发布。当前候选80操作，Case异步POST已挂载并联验；本页原103次批次仍保留其当时验证范围。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 请求与结果位置
 
-以下接口默认内部可信，不需要登录、Token或角色信息；路径省略`/api/v1/socai2`。
+路径省略`/api/v1/socai2`。
 
 | GET接口 | 输入 | 返回与操作结果 |
 | --- | --- | --- |
@@ -64,6 +60,4 @@ F1修复后，Case使用I结论也保存这份来源的选入、覆盖及Case交
 
 ## 验收与接入状态
 
-已完成[真实保存及HTTP读回核对](../operations/evidence/incident-async-http-20261115-01/README.md)：常规事件、260成员选入100/遗漏160、容量失败、unknown、跨期首试失败及已结束的真实模型样本。每个事件Entry的输入和诊断来自同一Run原件；全部只读阶段的12类记录前后摘要一致。真实部分覆盖样本为100条全部待核，接口返回analyzed=0、unresolved=100、not_analyzed=0、state=partial；前文80/20只是字段解释示例。
-
-E37已异步202，真实check无变化不产生Run，rerun生成新Run及诊断、保留旧记录；终态重复提交仍返回原受理回执。实际模型样本虽然执行/保存成功，但正文为“N/A”，质量NOT_PASSED，接口保留原文，不把coverage=complete当作质量通过。该103次批次当时Case新POST未开放，现第7步已挂载并联验，F1–F5本机修复及接口验证均已完成。该103次历史批次未部署、推送或新增真实模型调用；当前候选及真实链验证进度见页首。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/incident-analysis-http.md)保留当时的接口和现场限制。

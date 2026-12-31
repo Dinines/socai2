@@ -1,14 +1,6 @@
-> 当前交接口径（2026-11-12）：本文件描述产品设计，现有页面仅作测试，不作为本轮待修改交付。各功能实际实现、接口及缺口见[125项功能清单](../../deliverables/investigation-validation-20261106/frontend-feature-list.md)；后端接入、组件和测试数据统一见[交接指南](../../FRONTEND_BACKEND_HANDOFF.md)。
-
 # 告警、事件与调查产品需求说明
 
-更新日期：2026-11-12。
-
-本文是告警、事件与 Case 调查的统一产品需求入口，面向产品、设计、研发和验收人员。内容按当前业务规则与用户流程组织；页面功能、操作结果、跳转及验收要求在对应章节描述。逐项功能、目的、操作结果与实现状态统一见[逐页功能清单](../../deliverables/investigation-validation-20261106/frontend-feature-list.md)；[规则确认记录](investigation-product-decisions.md)记录已确认的 D01–D07 全部规则，第 16 节保留边界。
-
-当前交付保留默认本地演示模式，并在同一页面入口增加显式服务模式。两者共用原有全局导航、Case 左侧目录、案件资料布局和单轮调查五个阅读页签；不另做简化工作台。服务模式已接入 Case 队列、案件判断与依据、成员关联／移动、基础调查准备／启动、历史结果与材料、人工任务及版本接口；演示数据和浏览器本地记录不充当服务对象。
-
-当前交付状态：**A/I/Case 流程已部署 21，生产读取及 Case/H 正常身份写读已核验，模型正文质量和完整产品页面验收仍未通过。** Case HTTP 写入口已开放；本机两轮调查及人工修订传递有[直接验收证据](../../openspec/changes/archive/2026-11-11-enable-case-human-http-flow/validation.md)。本文保留完整产品目标；已有服务合同、本地页面接线和正式产品验收分别记录，Q、探索及其他未开放业务见[问题清单](../investigation/current-issues.md)。
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
 
 ## 1 产品目标与范围
 

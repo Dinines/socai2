@@ -1,8 +1,8 @@
 # 采用调查结果：后端调用指南
 
-本批接口与发布进度见[交付记录](../../openspec/changes/archive/2026-11-13-adopt-investigation-results/validation.md)。路径前缀为`/api/v1/socai2`，后端使用21的`18024`；当前服务及Swagger版本以[总交接指南](../../FRONTEND_BACKEND_HANDOFF.md)为准。
+采用把已保存的本案结果设为当前判断，保留历史版本。直接填写[人工判断](case-human-assessment.openapi.json)和生成[复核版报告](case-report-editions.openapi.json)分别办理。
 
-“采用”就是用户选择一份已经保存的调查结果，作为该案件目前认可的判断。例如几轮调查有不同结论，用户对比后选择其中符合当前依据的一轮。它不重新执行模型，不结案，也不会把未完成任务标成完成。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 人工另写判断
 

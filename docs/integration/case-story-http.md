@@ -1,5 +1,7 @@
 # 案件故事查询：后端调用指南
 
+[现行接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [调查服务合同](../design/socai2-independent-api-v2.openapi.json)。早期操作编号仅用于历史对照。
+
 本轮实现 E65 `GET /api/v1/socai2/cases/{case_id}/story`。用途是把本案告警、历次基础调查和人工完成结果按实际时间集中读取。AI对话已暂缓，本接口只读已有数据，不生成分析或改变案件。正式环境状态见[交接入口](../../FRONTEND_BACKEND_HANDOFF.md)；本机验收证据见[本批记录](../operations/evidence/case-story-20261113-01/README.md)。
 
 ## 输入与调用

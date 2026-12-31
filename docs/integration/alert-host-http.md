@@ -1,5 +1,7 @@
 # 告警详情：同主机最近告警
 
+[现行接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [调查服务合同](../design/socai2-independent-api-v2.openapi.json)。早期操作编号仅用于历史对照。
+
 E71供告警详情→概况→相关告警区域使用。查看当前告警涉及的主机最近还发生了什么，返回最近7条其他告警；7是条数，不是7天。
 
 `GET /api/v1/socai2/alerts/{alert_id}/same-host-alerts`

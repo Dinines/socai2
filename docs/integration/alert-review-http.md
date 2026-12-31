@@ -1,5 +1,7 @@
 # 告警页：相似历史告警复核
 
+[现行接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [调查服务合同](../design/socai2-independent-api-v2.openapi.json)。早期操作编号仅用于历史对照。
+
 E70 用于人工判定前后查找值得对照的历史告警。返回的是候选及匹配依据，不自动把当前判定应用到其他告警，不调用模型。
 
 `GET /api/v1/socai2/alerts/{alert_id}/review-candidates`

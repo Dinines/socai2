@@ -1,5 +1,7 @@
 # 从告警流程到案件攻击路径的设计讨论
 
+本文记录设计讨论和原定范围。现行流程查[模块设计](README.md)与[告警处理](alert-lifecycle-20261229.md)。案件、[攻击链](../integration/case-attack-chain.md)及[协作操作](../integration/case-workspace-actions.md)按[当前接口](../integration/README.md)核对。下文的待开发和验收标记保留原时点。
+
 2026-12-29 · 讨论稿。请先读[自有流程](alert-lifecycle-20261229.md)和[独立审计](alert-lifecycle-audit-20261229.md)。下文是建议的重构方向，尚未改变现行接口、数据表、模型或页面。保持人工决定首案，自动续案沿用已有规则。
 
 ## 一　先把三种关联讲清楚

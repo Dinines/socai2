@@ -6,11 +6,9 @@
 
 ## 页面入口
 
-[本机不同会话案例](http://127.0.0.1:51190/distinct)有两项独立活动。展开「复核记录」可见第 2 项转为待补证。[调查报告](http://127.0.0.1:51190/cases/493003aa-c91e-4055-96ad-32f88005fbb7/investigations?run=d38fb3e6-876f-49ae-a461-ec0c65c6af44&result=f36afb76-c173-41e7-9464-7619a4019519&view=report)保留第 1 版，点两项活动可分别核对当时所见。[采用后的三条建议](http://127.0.0.1:51190/cases/493003aa-c91e-4055-96ad-32f88005fbb7/case-info?assessment_id=beb02a48-98e0-4f5e-b5bc-d781ff85d825&run_id=d38fb3e6-876f-49ae-a461-ec0c65c6af44&result=f36afb76-c173-41e7-9464-7619a4019519#response-advice)按同一判断固定回看。[生成与存读回执](../operations/evidence/case-sf-timeouts-20261229-01/README.md)列出时限、三个未采用案和实际限制。
+从案件详情选择「攻击链路」。核对当前轮次、原版与人工复核版，再按活动或关系回查依据。已有案件中未形成链路时，仍可查看该轮[调查报告与已保存的部分结果](README.md#案件调查与复核)。[完整路径和字段](case-attack-chain.openapi.json) · [人工操作](case-workspace-actions.md)
 
-本机对照可打开[真实模型案例](http://127.0.0.1:51190/live)和[同案建议](http://127.0.0.1:51190/cases/3e1c37a5-d691-4d00-8e1e-0feacf31e74b/case-info)。两个活动共用会话仍待复核。[不同会话的另一案](../operations/evidence/case-network-boundary-20261229-01/README.md)未形成正式结果，C5 建图草稿不开放复核，当前链路显示尚无采用判断。可从[查看调查历史](../operations/evidence/case-interrupted-chain-20261229-01/README.md)回看中断状态。选择轮次只列已完成的全案调查。建议只展示文字，操作随任务保存，详见[记录与局限](../operations/evidence/case-attack-full-sf-20261229-01/README.md)。
-
-本机从「案件调查 → 案件详情 → 攻击链路」进入。图只读取同一版本的 `process.activities` 和 `process.relations`。按 `kind` 用认证、网络、进程、告警线索和通用活动五类图标。未知大类显示通用活动，保留原文。登录失败、爆破或异地登录等标题不参与选图或建边。
+图只读取同一版本的 `process.activities` 和 `process.relations`。按 `kind` 用认证、网络、进程、告警线索和通用活动五类图标。未知大类显示通用活动，保留原文。登录失败、爆破或异地登录等标题不参与选图或建边。
 
 同会话无箭头，有向父子进程才画箭头。已确认联系使用实线，未确认联系使用虚线。交叉点没有业务含义。点节点只突出直接相关项，点线或下方关系查看依据与复核。缺少有效端点、证据缺失、存在冲突、已排除、待补证或告警线索不能串成可用路径。其余记录可在明细查阅。「对象关系」复用原图，报告的原版活动及调查记录中本轮原版只读。时间用北京时间，详情保留 UTC 及原始小数秒。
 

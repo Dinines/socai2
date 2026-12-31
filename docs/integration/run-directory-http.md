@@ -1,8 +1,8 @@
 # 统一分析记录查询接口
 
-21 正式服务已提供 `GET /api/v1/socai2/analysis-runs`。以[同版 OpenAPI](../../deploy/aisoc21/c173-release-20261121-04/contract/openapi.json)为准。
+`GET /api/v1/socai2/analysis-runs` 提供跨主体目录。用 `run_id` 进入[单轮记录](run-records-http.md)。当前关联、当轮输入和正式判断分别查询。
 
-接口属于独立对外HTTP服务，通过只读用例读取调查模块保存的数据。它不受理任务、不启动调查、不调用模型；任务执行、调度和业务表由调查模块负责。此项为[OpenSpec任务2.7](../../openspec/changes/schedule-streaming-investigation-updates/tasks.md)中的R1。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 功能和调用结果
 
@@ -10,7 +10,7 @@
 
 ## 输入参数
 
-所有参数都可省略。不需要登录或Token，租户和记录身份使用服务配置。
+所有参数都可省略。
 
 | 参数 | 含义和规则 |
 | --- | --- |
@@ -89,6 +89,4 @@ GET /api/v1/socai2/analysis-runs?subject_type=alert&intent=initial&limit=1
 
 ## 数据依赖和验证
 
-需同一目标数据库已应用调查侧迁移128，并使用配套ORM；不检测缺表后回退旧版。读取runs、analysis_attempts、analysis_tasks及主体、成员、输入工件和结果表，不创建/维护它们。迁移保证非空(tenant_id,run_id)只关联一个attempt；同任务重试的新Run各自保留，真实无关联的历史Run返回null。
-
-[2026-11-14 历史回执](../operations/evidence/run-directory-http-20261114-01/README.md)覆盖当时的核心任务受理、运行保存、分页筛选、历史空值及结果跳转。最新联调版本和验收范围见[后端交接清单](c173-backend-handoff-20261121.md)。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/run-directory-http.md)保留当时的接口和现场限制。

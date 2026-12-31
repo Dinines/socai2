@@ -1,5 +1,7 @@
 # 案件关系图候选查询：后端调用指南
 
+[现行接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [调查服务合同](../design/socai2-independent-api-v2.openapi.json)。早期操作编号仅用于历史对照。
+
 E66 `GET /api/v1/socai2/cases/{case_id}/exploration-candidates` 已实现。用途是从真实告警对象查一层关联候选，返回每一条为什么匹配及原材料出处。实现/发布证据见[本批验收](../operations/evidence/case-exploration-20261113-01/README.md)，实际部署见[交接入口](../../FRONTEND_BACKEND_HANDOFF.md)。查询不调用模型、不改图、不加入成员；AI对话继续暂缓。
 
 ## 从告警对象到候选

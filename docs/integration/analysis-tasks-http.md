@@ -1,12 +1,8 @@
 # 分析任务列表与详情接口
 
-2026-11-21 正式版的任务 GET 返回任务和尝试的入队时间、服务端观察时间、实际执行步骤与耗时。结构见本版 OpenAPI，旧回执仍按各自版本解释。[正式交接](c173-backend-handoff-20261121.md) · [正式读回](../../docs/operations/evidence/c173-bounded-json-20261121-01/README.md)
+任务列表及明细按主体限定。页面可先用[分析状态](analysis-status.openapi.json)判断是否需要刷新，再沿任务、尝试和[运行记录](run-records-http.md)定位结果。
 
-2026-11-15更新：六个GET已纳入当前21候选18424及18480 Swagger，实际80操作、无鉴权，旧18024/18080已停止。[S01-r3的4条initial任务](../operations/evidence/streaming-ingress-http-20261115-02/README.md)已完成实际TCP非空读取，该入站时为accepted、无attempt/Run；后续[62次真实A/I读回](../operations/evidence/streaming-ai-http-20261115-01/README.md)已核4任务各1attempt/Run并completed、旧4任务closed_before_start及1天资格截止时间。模型正文质量仍NOT_PASSED；步骤按[本步HTTP计划](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#已有ai任务执行后的http联验2026-11-15)完成，两Case首轮随后已真实保存并完成58GET，整个change审计仍待。此前隔离PG/ASGI验证保留原范围；最终正式发布与整个change验收仍待。本机旧服务本轮未操作。
-
-11-15[告警自动分诊查询联验](alert-auto-http.md)已完成，候选移除旧E36；当前[第7步80操作合同](../operations/evidence/case-update-http-20261115-01/candidate-openapi.json)已包含Case check/rerun提交及读回。[Case首轮执行和读取](case-initial-http.md)沿既有入口；第8–10步定向、手动综合和知识后台异步维护后置，不因任务枚举已存在就开放入口。第7步审计F1–F5已有本机修复及同源HTTP证据，最终21端到端及独立结束审计仍待，不代表正式服务已更新。
-
-S04实际[失败路径44次GET](../operations/evidence/streaming-s04-http-20261115-01/README.md)已通过：新增A04 task完成，I check因model_response_not_complete失败且retryable=false、retry_count=0、next_retry_at=null；后3个check为skipped/automatic_attempts_stopped，无attempt/Run。事件update_state.eligible=false、ineligible_reason为原失败原因；单看next_check_at不代表仍会执行。没有Case新任务或后轮，S04成功更新仍未通过。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 功能和入口
 
@@ -18,7 +14,7 @@ S04实际[失败路径44次GET](../operations/evidence/streaming-s04-http-202611
 | 事件 | `/api/v1/socai2/incidents/{subject_id}/analysis-tasks` | `/api/v1/socai2/incidents/{subject_id}/analysis-tasks/{task_id}` |
 | 案件 | `/api/v1/socai2/cases/{subject_id}/analysis-tasks` | `/api/v1/socai2/cases/{subject_id}/analysis-tasks/{task_id}` |
 
-subject_id和task_id均为UUID。任务须属于路径中的对象。无需登录或Token，使用服务显式配置的内部可信业务上下文。
+subject_id和task_id均为UUID。任务须属于路径中的对象。
 
 列表接受可选limit、cursor：默认每页50，最多100，均来自任务policy；cursor为上页next_cursor，最长4096字符，不能跨对象/租户使用。按submitted_at DESC、task_id DESC排序，可改变合法页大小。详情不接收查询参数；未知或重复参数均422。
 
@@ -38,7 +34,7 @@ subject_id和task_id均为UUID。任务须属于路径中的对象。无需登�
 
 ### 不同检查请求和无变化结果
 
-F4已完成[89次同源HTTP读回](../operations/evidence/case-trigger-fix-20261115-01/http-readback.md)，本项本机直接验证通过，整体change尚未验收或正式发布；代码已进入21候选。业务后端按以下语义处理原任务，不自行合并：
+根据受理回执查询每个原任务。请求合并、等待与跳过由服务端判断。
 
 - 同一个 operation_key、相同请求内容：重放原受理回执；最新进度仍 GET 原 task_id。
 - 新的 operation_key：独立任务，同一案件串行；等待期间对外仍为 accepted，不新增 pending 状态。
@@ -140,8 +136,4 @@ update_state与任务状态分别表示，**不表示自动调度器已经启用
 
 ## 配置、实现与验证边界
 
-通过`SOCAI2_ANALYSIS_TASKS_CONFIG_FILE`显式选择[任务policy](../../deploy/local-investigation/analysis-tasks.json)的绝对路径。列表读default_limit/max_limit，资格摘要沿核心窗口策略；HTTP不另建一套策略。统一发布时本机填冻结运行包的绝对路径，21为`/app/config/analysis-tasks.json`，两端数据库与CPU架构分别保留。未提供配置返回503，不切换其他库。
-
-需同一目标库的迁移128和配套核心。HTTP端口/适配器只调用核心read_task/list_tasks；来源为analysis_tasks、analysis_attempts、analysis_subject_state和实际结果/主体表，不复制表、不修改执行器。发布片段见[HTTP任务读侧清单](../../deploy/http-service/analysis-tasks-release-fragment.json)，需与核心生命周期及R1/R3片段一起并入最终profile；本轮未执行发布。
-
-[本批证据](../operations/evidence/analysis-task-http-20261114-01/README.md)：38次ASGI请求，9任务/5Run/三类真实保存结果；14类记录读取前后摘要一致。503测试使用真实依赖缺配置，未模拟数据库宕机。没有模型/工具调用；归并关系是显式合成保存，用来验证读取，不证明自动归并调度已实现。未改业务页面，未提交/推送或重启正式服务。
+配置、开关及验收范围见[运行说明](../../deploy/aisoc21/flow-runtime.md)和[项目进展](../../PROGRESS.md)。[原批次验证记录](https://github.com/Dinines/socai2/blob/6a58c925cb55d2f7b03984746c5a0cdd7c1f1aa3/docs/integration/analysis-tasks-http.md)保留当时的接口和现场限制。

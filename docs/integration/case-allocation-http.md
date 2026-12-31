@@ -1,12 +1,8 @@
 # Case成员分配与关联查询接口
 
-2026-11-15：当前21候选18424 API/18480 Swagger为80操作、无鉴权，旧18024/18080已停止。成员分配及Case首轮合同已进入候选；原第5步72次隔离PG/ASGI请求与23项直接检查保留原批次范围。S01真实A/I保存及62次GET已通过（正文质量NOT_PASSED）；本轮[整事件与A01固定范围创建请求](../operations/evidence/streaming-case-http-20261115-01/README.md)已按顺序完成2次POST/5次GET受理验证，返回两个独立Case及真实initial任务；受理时无Run；随后[首轮结果58次GET](../operations/evidence/streaming-case-result-http-20261115-01/README.md)已通过，两案各1个Run/Result，冻结范围3/1、当前判断及首轮比较空态与保存一致。两结果accepted/uncertain/partial，不以执行完成代表质量通过。当前状态以[交接指南](../../FRONTEND_BACKEND_HANDOFF.md)为准。
+本页说明已有告警和事件的成员分配、容量续建及接收关系。事件直接升案见[调查建案](incident-investigation-cases.openapi.json)。主动案可没有成员，查到的既有告警作为证据保留，选入案内另用 `POST cases/{case_id}/select-alert`。
 
-第7步F4已补[事件诊断完成后容量续建的直接验收](../operations/evidence/case-trigger-fix-20261115-01/http-readback.md)：新案只有实际新增告警，保存自己的initial任务/Run/Result，关联与事件接收目标可读；测试容量2来自该批配置，正式默认100保持，尚未发布。
-
-这组接口解决三个问题：一次选择的告警实际放进哪些案件；案件达到容量后续建到了哪里；一个事件后续的新告警由哪个案件接收。分配由调查核心完成，HTTP只接收业务输入、返回保存结果，不调用模型或调度器。默认内部可信，无登录、Token和角色校验；租户和记录操作人由服务配置提供。
-
-路径均省略`/api/v1/socai2`。
+[模块接口与调用顺序](README.md) · [平台合同](spirithub-socai2.openapi.json) · [原生合同](../design/socai2-independent-api-v2.openapi.json)
 
 ## 四个写操作
 
@@ -110,8 +106,4 @@ CaseView增加`continuation={root_case_id,previous_case_id,receiving_case_id}`�
 
 配置文件由`SOCAI2_CASE_ALLOCATION_CONFIG_FILE`明确指定，包含容量、来源读取批量及关联列表默认/最大页数；任务策略沿已有`SOCAI2_ANALYSIS_TASKS_CONFIG_FILE`，身份沿`SOCAI2_HTTP_CONTEXT_FILE`。核心和HTTP使用相同版本，不添加旧回执兼容分支。
 
-先应用核心增量129再加载本版ORM/读写代码；正式环境本轮未迁移。统一打包依赖见[HTTP发布片段](../../deploy/http-service/case-allocation-release-fragment.json)，本地和21各自沿明确profile，不因架构不同共用启动文件。片段不是可单独执行的部署profile。
-
-本步安排和最终结果见[OpenSpec 8.18](../../openspec/changes/schedule-streaming-investigation-updates/http-workflow-contract-20261114.md#818-第5步case成员分配与受理http配合安排)。99+5、完整263成员事件、多案历史回执、替换/移动/排除、关系分页和游标失效、事件接收资格均已真实保存读回。Case详情/列表/管理GET及管理回执的continuation一致；只读阶段13类记录摘要保持。核心显式分配和跟随用例已验，周期跟随尚未接入。
-
-**第5步历史边界：** 本批新案只登记initial任务，均accepted、无attempt/Run，零模型/Redis/Case执行调用。后续[第6步独立批](case-initial-http.md)已执行首轮并读回；Case investigations仍404，待第7步。普通AI对话继续暂停，未部署、提交或推送。
+成员分配从迁移 129 引入，跟随和排除依赖后续增量。现行数据库以[迁移说明](../../deploy/database/CURRENT.md)为准。普通案读取[首轮任务](case-initial-http.md)，主动立案改读[准备与计划](case-workspace-actions.md)。
